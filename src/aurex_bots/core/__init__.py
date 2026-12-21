@@ -29,7 +29,7 @@ from aurex_bots.core.errors import (
     TimezoneError,
     ValidationError,
 )
-from aurex_bots.core.fees import FeeSchedule, FeeTier
+from aurex_bots.core.fees import FeeSchedule, FeeTier, load_fee_schedule
 from aurex_bots.core.market import Candle, MarketSnapshot, PublicTrade, Quote
 from aurex_bots.core.models import (
     Account,
@@ -104,5 +104,6 @@ __all__ = [
     "TimezoneError",
     "ValidationError",
     "ensure_utc",
+    "load_fee_schedule",
     "to_decimal",
 ]

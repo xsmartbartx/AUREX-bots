@@ -13,7 +13,7 @@ from typing import Any, Self
 
 import httpx
 
-from aurex_bots.core import Clock, Quote, SystemClock
+from aurex_bots.core import Clock, FeeSchedule, Quote, SystemClock
 from aurex_bots.integration.kraken.errors import (
     KrakenApiError,
     KrakenParseError,
@@ -25,6 +25,7 @@ from aurex_bots.integration.kraken.parsers import (
     TradesPage,
     decode_json,
     epoch_to_utc,
+    parse_altnames,
     parse_asset_pairs,
     parse_ohlc,
     parse_ticker,
@@ -34,7 +35,8 @@ from aurex_bots.integration.kraken.parsers import (
 from aurex_bots.platform.logging import get_logger
 
 REST_URL = "https://api.kraken.com"
-_USER_AGENT = "aurex-bots/0.1 (+market-data)"
+# Nazwa ogólna: nie zdradzamy giełdzie projektu ani właściciela.
+_USER_AGENT = "market-data-client/0.1"
 _RETRY_STATUS = {429, 500, 502, 503, 504, 520, 522, 524}
 
 _log = get_logger("integration.kraken.rest")
@@ -44,7 +46,7 @@ class KrakenRestClient:
     """Synchroniczny klient REST. Instrumenty podaje się jako ``BTC/USD.KRAKEN``.
 
     Kraken przyjmuje w parametrze ``pair`` nazwy alternatywne (``XBTUSD``), więc klient
-    trzyma mapę instrument → ``altname`` uzupełnianą przez :meth:`asset_pairs`.
+    trzyma mapę instrument → ``altname`` pobieraną z AssetPairs przy pierwszym użyciu.
     """
 
     def __init__(
@@ -131,13 +133,12 @@ class KrakenRestClient:
     def server_time(self) -> datetime:
         return epoch_to_utc(self.public("Time")["unixtime"])
 
-    def asset_pairs(self, pairs: list[str] | None = None) -> list[KrakenPair]:
-        """Pary spot z regułami handlu i opłatami. ``pairs`` to nazwy Krakena (``XBTUSD``)."""
+    def asset_pairs(self, pairs: list[str] | None = None, *, fees: FeeSchedule) -> list[KrakenPair]:
+        """Pary spot z regułami handlu. ``pairs`` to nazwy Krakena (``XBTUSD``)."""
         params = {"pair": ",".join(pairs)} if pairs else None
-        parsed = parse_asset_pairs(self.public("AssetPairs", params))
-        for pair in parsed:
-            self._altnames[pair.instrument.instrument_id] = pair.altname
-        return parsed
+        result = self.public("AssetPairs", params)
+        self._altnames.update(parse_altnames(result))
+        return parse_asset_pairs(result, fees=fees)
 
     def register_pair(self, instrument_id: str, altname: str) -> None:
         """Ręczne mapowanie instrumentu na nazwę REST (np. z zapisanej migawki AssetPairs)."""
@@ -145,7 +146,7 @@ class KrakenRestClient:
 
     def _pair(self, instrument_id: str) -> str:
         if instrument_id not in self._altnames:
-            self.asset_pairs()
+            self._altnames.update(parse_altnames(self.public("AssetPairs")))
         try:
             return self._altnames[instrument_id]
         except KeyError as exc:

@@ -1,8 +1,8 @@
 # Fixtury Krakena
 
-Przykłady **zgodne z dokumentacją API Krakena** (REST i WebSocket v2, stan na 12.2026),
-napisane ręcznie, bo sieć środowiska CI nie łączy się z Krakenem. Liczby są wymyślone.
+- Pliki w tym katalogu są **napisane ręcznie** według dokumentacji API (REST i WebSocket v2)
+  i mają wymyślone, okrągłe liczby. Służą testom, które sprawdzają konkretne wartości.
+- `recorded/` to **prawdziwe odpowiedzi** nagrane 21.12.2026. Test kontraktowy
+  (`test_kraken_recorded.py`) sprawdza, że parsery je przyjmują.
 
-Do zastąpienia nagraniem prawdziwych odpowiedzi:
-`uv run aurex-bots kraken record-fixtures --out tests/fixtures/kraken/recorded`
-(wymaga dostępu do `api.kraken.com` i `ws.kraken.com`).
+Odświeżenie nagrań REST: `uv run aurex-bots kraken record-fixtures`.

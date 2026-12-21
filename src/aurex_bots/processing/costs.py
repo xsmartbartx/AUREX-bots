@@ -2,8 +2,8 @@
 
 Koszt jednego wykonania = opłata giełdy + połowa spreadu + poślizg (+ finansowanie dla
 kontraktów perpetual). Model nie ma wartości domyślnych: backtest bez jawnych założeń
-kosztowych nie wystartuje (zasada z metodologii walidacji). Opłaty pochodzą z
-harmonogramu giełdy (Kraken AssetPairs), spread kalibruje się z kwotowań.
+kosztowych nie wystartuje (zasada z metodologii walidacji). Opłaty pochodzą z datowanego
+cennika giełdy (``config/fees``), spread kalibruje się z kwotowań.
 """
 
 from __future__ import annotations
@@ -150,7 +150,7 @@ def calibrate_half_spread_bps(quotes: Iterable[Quote]) -> Decimal:
 
 
 class CostAssumptions(DomainModel):
-    """Założenia z pliku YAML; opłaty dochodzą osobno z harmonogramu giełdy."""
+    """Założenia z pliku YAML; opłaty dochodzą osobno z cennika giełdy."""
 
     instrument_id: InstrumentId
     instrument_type: InstrumentType

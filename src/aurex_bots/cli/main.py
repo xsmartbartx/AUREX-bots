@@ -16,7 +16,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO
 
-from aurex_bots.core import Clock, Liquidity, OrderSide, Quote, SystemClock, ensure_utc
+from aurex_bots.core import (
+    Clock,
+    Liquidity,
+    OrderSide,
+    Quote,
+    SystemClock,
+    ensure_utc,
+    load_fee_schedule,
+)
 from aurex_bots.integration.kraken import (
     KrakenRestClient,
     KrakenWsClient,
@@ -25,8 +33,6 @@ from aurex_bots.integration.kraken import (
 )
 from aurex_bots.integration.kraken.parsers import (
     OHLC_INTERVALS,
-    KrakenPair,
-    decode_json,
     parse_asset_pairs,
 )
 from aurex_bots.integration.kraken.ws import Connected, Disconnected
@@ -47,6 +53,7 @@ from aurex_bots.processing import (
 
 DEFAULT_DB = Path("data/market.duckdb")
 DEFAULT_PAIRS = Path("data/kraken/asset_pairs.json")
+DEFAULT_FEES = Path("config/fees/kraken-spot.yaml")
 #: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
 DEFAULT_OHLCVT_PAIRS = {"XBTUSD": "BTC/USD.KRAKEN", "ETHUSD": "ETH/USD.KRAKEN"}
 
@@ -61,7 +68,7 @@ class Context:
     out: TextIO = field(default_factory=lambda: sys.stdout)
 
     def echo(self, text: str = "") -> None:
-        print(text, file=self.out)
+        print(text, file=self.out, flush=True)
 
 
 # --- pomocnicze -------------------------------------------------------------------------
@@ -79,13 +86,6 @@ def utc_arg(value: str) -> datetime:
     return ensure_utc(parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC))
 
 
-def _pairs_from_snapshot(path: Path) -> list[KrakenPair]:
-    if not path.exists():
-        msg = f"Brak {path}. Najpierw uruchom: aurex-bots kraken instruments"
-        raise SystemExit(msg)
-    return parse_asset_pairs(decode_json(path.read_bytes()))
-
-
 def _json_default(value: object) -> str:
     if isinstance(value, Decimal):
         return str(value)
@@ -99,7 +99,7 @@ def cmd_instruments(args: argparse.Namespace, ctx: Context) -> int:
     params = {"pair": args.pairs} if args.pairs else None
     with ctx.rest_factory() as kraken:
         raw = kraken.public("AssetPairs", params)
-    pairs = parse_asset_pairs(raw)
+    pairs = parse_asset_pairs(raw, fees=load_fee_schedule(args.fees))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(raw, default=_json_default, indent=1), encoding="utf-8")
     ctx.echo(f"{'instrument':<20} {'altname':<10} {'tick':>10} {'min qty':>12} {'taker':>7} status")
@@ -181,7 +181,14 @@ def cmd_record_fixtures(args: argparse.Namespace, ctx: Context) -> int:
     with ctx.rest_factory() as kraken:
         calls: dict[str, tuple[str, dict[str, str | int]]] = {
             "asset_pairs": ("AssetPairs", {"pair": "XBTUSD,ETHUSD"}),
-            "ohlc_60": ("OHLC", {"pair": "XBTUSD", "interval": 60}),
+            "ohlc_60": (
+                "OHLC",
+                {
+                    "pair": "XBTUSD",
+                    "interval": 60,
+                    "since": int((ctx.clock.now() - timedelta(hours=6)).timestamp()),
+                },
+            ),
             "trades": ("Trades", {"pair": "XBTUSD", "count": 20}),
             "ticker": ("Ticker", {"pair": "XBTUSD"}),
         }
@@ -249,7 +256,7 @@ def cmd_backfill_trades(args: argparse.Namespace, ctx: Context) -> int:
         )  # fmt: skip
         built = {
             interval: store.build_candles_from_trades(
-                args.instrument, interval * 60, start=args.since, end=until
+                args.instrument, interval * 60, start=args.since, end=result.complete_until
             )
             for interval in args.build
         }
@@ -292,12 +299,12 @@ def cmd_export_parquet(args: argparse.Namespace, ctx: Context) -> int:
 
 
 def cmd_costs(args: argparse.Namespace, ctx: Context) -> int:
-    pairs = {p.instrument.instrument_id: p for p in _pairs_from_snapshot(args.pairs)}
     assumptions = {a.instrument_id: a for a in load_cost_assumptions(args.assumptions)}
-    if args.instrument not in pairs or args.instrument not in assumptions:
-        ctx.echo(f"Brak {args.instrument} w migawce par albo w założeniach kosztowych")
+    if args.instrument not in assumptions:
+        ctx.echo(f"Brak {args.instrument} w założeniach kosztowych {args.assumptions}")
         return 1
-    model = build_cost_model(assumptions[args.instrument], pairs[args.instrument].fees)
+    fees = load_fee_schedule(args.fees)
+    model = build_cost_model(assumptions[args.instrument], fees)
     notional = Decimal(args.notional)
     adv = Decimal(args.adv)
     cost = model.estimate(
@@ -310,6 +317,7 @@ def cmd_costs(args: argparse.Namespace, ctx: Context) -> int:
     ctx.echo(f"  razem     {cost.total:.4f} ({cost.total_bps:.2f} bps)")
     ctx.echo(f"  w obie strony: {model.round_trip_bps(notional, adv_notional=adv):.2f} bps")
     ctx.echo(f"  latencja w backteście: {model.latency_ms} ms")
+    ctx.echo(f"  cennik: {fees.source}, sprawdzony {fees.checked_on}")
     return 0
 
 
@@ -320,9 +328,10 @@ def _add_kraken(groups: Any) -> None:
     kraken = groups.add_parser("kraken", help="dane publiczne Krakena").add_subparsers(
         dest="command", required=True
     )
-    p = kraken.add_parser("instruments", help="pary, reguły handlu i opłaty (AssetPairs)")
+    p = kraken.add_parser("instruments", help="pary i reguły handlu (AssetPairs)")
     p.add_argument("--pairs", help="np. XBTUSD,ETHUSD (domyślnie wszystkie)")
     p.add_argument("--out", type=Path, default=DEFAULT_PAIRS)
+    p.add_argument("--fees", type=Path, default=DEFAULT_FEES, help="cennik opłat")
     p.set_defaults(func=cmd_instruments)
 
     p = kraken.add_parser("stream", help="kwotowania na żywo i świeżość danych")
@@ -388,7 +397,7 @@ def _add_costs(groups: Any) -> None:
     p.add_argument(
         "--assumptions", type=Path, default=Path("config/costs/kraken-spot.example.yaml")
     )
-    p.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS)
+    p.add_argument("--fees", type=Path, default=DEFAULT_FEES)
     p.set_defaults(func=cmd_costs)
 
 

@@ -217,6 +217,43 @@ class TestBackfill:
         assert second.close == Decimal(77)
         assert store.sources(BTC, 3600) == {"kraken_ohlcvt": 1, "trades": 1}
 
+    def test_interrupted_backfill_never_leaves_cut_candles(self, store: MarketStore) -> None:
+        clock = FixedClock(NOW)
+        part = backfill_trades(
+            FakeSource(list(self.pages)), store, BTC, since=T0, until=NOW, clock=clock, max_pages=1
+        )
+        assert part.complete_until == T0 + timedelta(minutes=10)
+        # Godzina 9:00 jest pobrana tylko do 9:10, więc świeca nie powstaje.
+        assert store.build_candles_from_trades(BTC, 3600, start=T0, end=part.complete_until) == 0
+        rest = backfill_trades(
+            FakeSource(list(self.pages[1:])), store, BTC, since=T0, until=NOW, clock=clock
+        )
+        assert rest.finished
+        assert rest.complete_until == NOW
+        store.build_candles_from_trades(BTC, 3600, start=T0, end=rest.complete_until)
+        assert store.candles(BTC, 3600)[0].trades == 3
+        # Początek w środku godziny też nie daje niepełnej świecy.
+        fresh = MarketStore()
+        fresh.save_trades_page([trade(1, T0 + timedelta(minutes=40))], job="j", cursor="c", at=NOW)
+        assert (
+            fresh.build_candles_from_trades(BTC, 3600, start=T0 + timedelta(minutes=30), end=NOW)
+            == 0
+        )
+
+    def test_candles_from_trades_are_rebuilt_when_more_trades_arrive(
+        self, store: MarketStore
+    ) -> None:
+        end = T0 + timedelta(hours=1)
+        store.save_trades_page([trade(1, T0)], job="j", cursor="a", at=NOW)
+        store.build_candles_from_trades(BTC, 3600, start=T0, end=end)
+        store.save_trades_page(
+            [trade(2, T0 + timedelta(minutes=1), "105")], job="j", cursor="b", at=NOW
+        )
+        store.build_candles_from_trades(BTC, 3600, start=T0, end=end)
+        (rebuilt,) = store.candles(BTC, 3600)
+        assert rebuilt.close == Decimal(105)
+        assert rebuilt.trades == 2
+
 
 class TestQuality:
     def test_report_flags_gaps_history_and_outliers(self, store: MarketStore) -> None:

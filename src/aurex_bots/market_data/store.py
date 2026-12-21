@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Self
 
 import duckdb
 
 from aurex_bots.core import Candle, OrderSide, PublicTrade, ensure_utc
+from aurex_bots.market_data.candles import align
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _NUM = "DECIMAL(38,18)"
@@ -368,10 +369,16 @@ class MarketStore:
     def build_candles_from_trades(
         self, instrument_id: str, interval_s: int, *, start: datetime, end: datetime
     ) -> int:
-        """Świece z zapisanych transakcji w ``[start, end)``; nie nadpisuje istniejących.
+        """Świece z transakcji dla pełnych interwałów w ``[start, end)``.
 
-        Kolejność wewnątrz interwału wyznacza ``trade_id`` (u Krakena rośnie z czasem).
+        Niepełne interwały na brzegach są pomijane, żeby urwane pobieranie nie zostawiło
+        uciętej świecy. Świec z plików i REST nie nadpisuje. Kolejność wewnątrz interwału
+        wyznacza ``trade_id`` (u Krakena rośnie z czasem).
         """
+        first = align(start, interval_s)
+        if first < start:
+            first += timedelta(seconds=interval_s)
+        last = align(end, interval_s)
         before = self.count_candles(instrument_id, interval_s)
         self._con.execute(
             f"""INSERT INTO candles
@@ -386,8 +393,9 @@ class MarketStore:
             WHERE instrument_id = $1 AND ts >= $3 AND ts < $4
             GROUP BY instrument_id, bucket
             HAVING sum(quantity) > 0
-            ON CONFLICT (instrument_id, interval_s, start) DO NOTHING""",
-            [instrument_id, interval_s, start, end],
+            ON CONFLICT (instrument_id, interval_s, start)
+                {_UPDATE_CANDLE} WHERE candles.source = 'trades'""",
+            [instrument_id, interval_s, first, last],
         )
         return self.count_candles(instrument_id, interval_s) - before
 

@@ -25,90 +25,8 @@
     4,
     5
    ],
-   "fees": [
-    [
-     0,
-     0.4
-    ],
-    [
-     10000,
-     0.35
-    ],
-    [
-     50000,
-     0.24
-    ],
-    [
-     100000,
-     0.22
-    ],
-    [
-     250000,
-     0.2
-    ],
-    [
-     500000,
-     0.18
-    ],
-    [
-     1000000,
-     0.16
-    ],
-    [
-     2500000,
-     0.14
-    ],
-    [
-     5000000,
-     0.12
-    ],
-    [
-     10000000,
-     0.1
-    ]
-   ],
-   "fees_maker": [
-    [
-     0,
-     0.25
-    ],
-    [
-     10000,
-     0.2
-    ],
-    [
-     50000,
-     0.14
-    ],
-    [
-     100000,
-     0.12
-    ],
-    [
-     250000,
-     0.1
-    ],
-    [
-     500000,
-     0.08
-    ],
-    [
-     1000000,
-     0.06
-    ],
-    [
-     2500000,
-     0.04
-    ],
-    [
-     5000000,
-     0.02
-    ],
-    [
-     10000000,
-     0.0
-    ]
-   ],
+   "fees": [],
+   "fees_maker": [],
    "fee_volume_currency": "ZUSD",
    "margin_call": 80,
    "margin_stop": 40,
@@ -141,26 +59,8 @@
     4,
     5
    ],
-   "fees": [
-    [
-     0,
-     0.4
-    ],
-    [
-     10000,
-     0.35
-    ]
-   ],
-   "fees_maker": [
-    [
-     0,
-     0.25
-    ],
-    [
-     10000,
-     0.2
-    ]
-   ],
+   "fees": [],
+   "fees_maker": [],
    "fee_volume_currency": "ZUSD",
    "margin_call": 80,
    "margin_stop": 40,
@@ -183,19 +83,15 @@
    "lot_multiplier": 1,
    "leverage_buy": [],
    "leverage_sell": [],
-   "fees": [
-    [
-     0,
-     0.4
-    ]
-   ],
+   "fees": [],
    "fee_volume_currency": "ZUSD",
    "margin_call": 80,
    "margin_stop": 40,
    "ordermin": "13",
    "costmin": "0.5",
    "tick_size": "0.0000001",
-   "status": "cancel_only"
+   "status": "cancel_only",
+   "fees_maker": []
   },
   "XXBTZUSD.d": {
    "altname": "XBTUSD.d",
@@ -208,15 +104,11 @@
    "pair_decimals": 1,
    "lot_decimals": 8,
    "lot_multiplier": 1,
-   "fees": [
-    [
-     0,
-     0.36
-    ]
-   ],
+   "fees": [],
    "fee_volume_currency": "ZUSD",
    "ordermin": "0.00005",
-   "status": "online"
+   "status": "online",
+   "fees_maker": []
   }
  }
 }

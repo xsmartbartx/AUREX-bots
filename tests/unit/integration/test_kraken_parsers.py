@@ -3,11 +3,12 @@ from decimal import Decimal
 
 import pytest
 
-from aurex_bots.core import InstrumentStatus, Liquidity, OrderSide
+from aurex_bots.core import InstrumentStatus, OrderSide
 from aurex_bots.integration.kraken.errors import KrakenApiError, KrakenParseError
 from aurex_bots.integration.kraken.parsers import (
     decode_json,
     epoch_to_utc,
+    parse_altnames,
     parse_asset_pairs,
     parse_ohlc,
     parse_ticker,
@@ -20,7 +21,7 @@ from aurex_bots.integration.kraken.symbols import (
     ws_symbol_for,
     ws_symbol_from_wsname,
 )
-from tests.unit.integration.conftest import FIXTURES
+from tests.unit.integration.conftest import FEES, FIXTURES
 
 BTC = "BTC/USD.KRAKEN"
 T0 = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
@@ -70,7 +71,8 @@ class TestEnvelope:
 class TestAssetPairs:
     def test_pairs_parsed_and_dark_pool_skipped(self) -> None:
         pairs = {
-            p.instrument.instrument_id: p for p in parse_asset_pairs(result("asset_pairs.json"))
+            p.instrument.instrument_id: p
+            for p in parse_asset_pairs(result("asset_pairs.json"), fees=FEES)
         }
         assert sorted(pairs) == ["BTC/USD.KRAKEN", "DOGE/USD.KRAKEN", "ETH/USD.KRAKEN"]
         btc = pairs[BTC]
@@ -83,27 +85,31 @@ class TestAssetPairs:
         assert inst.size_increment == Decimal("0.00000001")
         assert inst.min_quantity == Decimal("0.00005")
         assert inst.min_notional == Decimal("0.5")
-        assert inst.taker_fee_rate == Decimal("0.004")
+        assert inst.taker_fee_rate == Decimal("0.008")
         assert inst.status is InstrumentStatus.ACTIVE
         assert pairs["DOGE/USD.KRAKEN"].instrument.status is InstrumentStatus.HALTED
 
-    def test_fee_schedule(self) -> None:
-        pairs = {p.altname: p for p in parse_asset_pairs(result("asset_pairs.json"))}
-        fees = pairs["XBTUSD"].fees
-        assert fees.volume_currency == "USD"
-        assert len(fees.tiers) == 10
-        tier = fees.tier_for(Decimal(60_000))
-        assert tier.taker_rate == Decimal("0.0024")
-        assert tier.maker_rate == Decimal("0.0014")
-        assert fees.tiers[-1].rate(Liquidity.MAKER) == 0
-        # Bez fees_maker stawka maker = taker.
-        assert pairs["XDGUSD"].fees.tiers[0].maker_rate == Decimal("0.004")
+    def test_fees_come_from_the_given_schedule(self) -> None:
+        # Kraken zwraca puste fees; stawka w instrumencie nie może po cichu być zerem.
+        raw = result("asset_pairs.json")
+        assert raw["XXBTZUSD"]["fees"] == []
+        assert all(
+            p.instrument.taker_fee_rate == Decimal("0.008")
+            for p in parse_asset_pairs(raw, fees=FEES)
+        )
+
+    def test_altnames(self) -> None:
+        assert parse_altnames(result("asset_pairs.json")) == {
+            "BTC/USD.KRAKEN": "XBTUSD",
+            "ETH/USD.KRAKEN": "ETHUSD",
+            "DOGE/USD.KRAKEN": "XDGUSD",
+        }
 
     def test_broken_pair_raises(self) -> None:
         data = result("asset_pairs.json")
         del data["XXBTZUSD"]["lot_decimals"]
         with pytest.raises(KrakenParseError, match="XXBTZUSD"):
-            parse_asset_pairs(data)
+            parse_asset_pairs(data, fees=FEES)
 
 
 class TestOhlc:

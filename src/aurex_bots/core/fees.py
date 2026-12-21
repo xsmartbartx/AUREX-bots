@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from itertools import pairwise
+from pathlib import Path
 from typing import Self
 
 from pydantic import Field, model_validator
 
+from aurex_bots.core.config import load_yaml
 from aurex_bots.core.enums import Liquidity
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.types import NonNegativeAmount
@@ -35,8 +38,14 @@ class FeeTier(DomainModel):
 
 
 class FeeSchedule(DomainModel):
-    """Progi uporządkowane rosnąco po ``min_volume``; pierwszy zaczyna się od zera."""
+    """Progi uporządkowane rosnąco po ``min_volume``; pierwszy zaczyna się od zera.
 
+    ``source`` i ``checked_on`` mówią, skąd i z jakiego dnia są stawki: cenniki giełd się
+    zmieniają, a nieaktualny cennik fałszuje cały backtest.
+    """
+
+    source: str = Field(min_length=1)
+    checked_on: date
     volume_currency: str = Field(min_length=1, max_length=16)
     tiers: tuple[FeeTier, ...] = Field(min_length=1)
 
@@ -63,4 +72,8 @@ class FeeSchedule(DomainModel):
         return chosen
 
 
-__all__ = ["FeeSchedule", "FeeTier"]
+def load_fee_schedule(path: Path) -> FeeSchedule:
+    return FeeSchedule.model_validate(load_yaml(path, what="cennika opłat"))
+
+
+__all__ = ["FeeSchedule", "FeeTier", "load_fee_schedule"]

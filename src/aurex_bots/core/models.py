@@ -85,7 +85,8 @@ class Instrument(DomainModel):
     min_quantity: PositiveAmount
     min_notional: NonNegativeAmount = ZERO
     multiplier: PositiveAmount = Decimal(1)
-    taker_fee_rate: NonNegativeAmount = ZERO
+    #: Wymagane: zero po cichu zaniżałoby ryzyko liczone przez silnik ryzyka.
+    taker_fee_rate: NonNegativeAmount
     status: InstrumentStatus = InstrumentStatus.ACTIVE
 
     @model_validator(mode="after")

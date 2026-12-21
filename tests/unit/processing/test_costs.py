@@ -1,5 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from aurex_bots.core import (
     Liquidity,
     OrderSide,
     Quote,
+    load_fee_schedule,
 )
 from aurex_bots.processing import (
     CostModel,
@@ -23,9 +25,12 @@ from aurex_bots.processing import (
 )
 
 BTC = "BTC/USD.KRAKEN"
-CONFIG = Path(__file__).resolve().parents[3] / "config" / "costs" / "kraken-spot.example.yaml"
+ROOT = Path(__file__).resolve().parents[3]
+CONFIG = ROOT / "config" / "costs" / "kraken-spot.example.yaml"
 
 FEES = FeeSchedule(
+    source="test",
+    checked_on=date(2026, 12, 21),
     volume_currency="USD",
     tiers=(
         FeeTier(min_volume=Decimal(0), taker_rate=Decimal("0.004"), maker_rate=Decimal("0.0025")),
@@ -69,6 +74,8 @@ class TestFeeSchedule:
     def test_validation(self, tiers: list[tuple[str, str, str]], match: str) -> None:
         with pytest.raises(ValidationError, match=match):
             FeeSchedule(
+                source="test",
+                checked_on=date(2026, 12, 21),
                 volume_currency="USD",
                 tiers=tuple(
                     FeeTier(min_volume=Decimal(v), taker_rate=Decimal(t), maker_rate=Decimal(m))
@@ -142,6 +149,18 @@ class TestCostModel:
                        adv_notional=Decimal(1), holding_hours=Decimal(-1))  # fmt: skip
         with pytest.raises(ValueError, match="obrót"):
             SlippageModel(base_bps=Decimal(0), impact_bps=Decimal(1)).bps(Decimal(1), Decimal(0))
+
+
+def test_kraken_fee_file() -> None:
+    fees = load_fee_schedule(ROOT / "config" / "fees" / "kraken-spot.yaml")
+    assert fees.tiers[0].taker_rate == Decimal("0.008")
+    assert fees.tiers[0].maker_rate == Decimal("0.004")
+    assert fees.tier_for(Decimal(60_000)).taker_rate == Decimal("0.003")
+    assert fees.source.startswith("https://www.kraken.com/")
+    # Wyższy wolumen nigdy nie jest droższy: wychwytuje literówki w cenniku.
+    for lower, higher in pairwise(fees.tiers):
+        assert higher.taker_rate <= lower.taker_rate
+        assert higher.maker_rate <= lower.maker_rate
 
 
 def test_calibrate_half_spread() -> None:

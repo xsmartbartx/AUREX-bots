@@ -48,6 +48,8 @@ class BackfillResult:
     last_trade_at: datetime | None
     cursor: str
     finished: bool
+    #: Do tej chwili transakcje są kompletne, więc tylko do niej wolno budować świece.
+    complete_until: datetime
 
 
 def backfill_trades(
@@ -81,7 +83,8 @@ def backfill_trades(
         if caught_up or (last_at is not None and last_at >= until):
             finished = True
             break
-    return BackfillResult(pages, saved, last_at, cursor, finished)
+    complete_until = until if finished else (last_at or since)
+    return BackfillResult(pages, saved, last_at, cursor, finished, complete_until)
 
 
 __all__ = ["BackfillResult", "TradePage", "TradeSource", "backfill_trades", "to_nanos"]

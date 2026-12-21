@@ -6,7 +6,11 @@ from typing import Any
 
 import pytest
 
-FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "kraken"
+from aurex_bots.core import load_fee_schedule
+
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = ROOT / "tests" / "fixtures" / "kraken"
+FEES = load_fee_schedule(ROOT / "config" / "fees" / "kraken-spot.yaml")
 
 
 def load(name: str) -> Any:

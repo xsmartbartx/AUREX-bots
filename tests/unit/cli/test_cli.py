@@ -73,25 +73,17 @@ def test_args() -> None:
 
 def test_instruments_and_costs(ctx: Context, tmp_path: Path) -> None:
     pairs = tmp_path / "pairs.json"
-    assert main(["kraken", "instruments", "--out", str(pairs)], ctx) == 0
+    fees = ["--fees", str(ROOT / "config/fees/kraken-spot.yaml")]
+    assert main(["kraken", "instruments", "--out", str(pairs), *fees], ctx) == 0
     assert "BTC/USD.KRAKEN" in output(ctx)
     assert "Zapisano 3 par" in output(ctx)
-    args = ["costs", "--instrument", "BTC/USD", "--notional", "1000", "--adv", "100000000"]
-    args += [
-        "--pairs",
-        str(pairs),
-        "--assumptions",
-        str(ROOT / "config/costs/kraken-spot.example.yaml"),
-    ]
-    assert main(args, ctx) == 0
+    assert pairs.exists()
+    tail = ["--notional", "1000", "--adv", "100000000", *fees]
+    tail += ["--assumptions", str(ROOT / "config/costs/kraken-spot.example.yaml")]
+    assert main(["costs", "--instrument", "BTC/USD", *tail], ctx) == 0
     assert "w obie strony" in output(ctx)
-    assert main([*args[:2], "SOL/USD", *args[3:]], ctx) == 1
-
-
-def test_costs_without_snapshot(ctx: Context, tmp_path: Path) -> None:
-    with pytest.raises(SystemExit, match="instruments"):
-        main(["costs", "--instrument", "BTC/USD", "--notional", "1", "--adv", "1",
-              "--pairs", str(tmp_path / "none.json")], ctx)  # fmt: skip
+    assert "sprawdzony 2026-12-21" in output(ctx)
+    assert main(["costs", "--instrument", "SOL/USD", *tail], ctx) == 1
 
 
 def test_history_pipeline(ctx: Context, tmp_path: Path) -> None:

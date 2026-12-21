@@ -26,35 +26,43 @@ znają Krakena, `integration` nie zna risk. Składa je dopiero `cli`.
 REST OHLC Krakena zwraca tylko 720 ostatnich świec (dla 1 h to 30 dni), więc dwa lata
 składamy z trzech źródeł. Każda świeca w bazie ma zapisane źródło.
 
-1. **Pliki OHLCVT Krakena** (podstawa). Kraken udostępnia pełną historię świec jako ZIP na
-   stronie pomocy „Downloadable historical OHLCVT data” (serwer `assets.kraken.com`):
-   archiwum całej historii i paczki kwartalne. Pliki mają nazwy `XBTUSD_60.csv` (para,
+1. **Pliki OHLCVT Krakena** (podstawa). Kraken udostępnia pełną historię świec na
+   [stronie pomocy](https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data)
+   (serwer `assets.kraken.com`): archiwum całej historii w pięciu częściach (razem ok. 9,5 GB,
+   stan na 30.09.2026) i paczki kwartalne. Pliki mają nazwy `XBTUSD_60.csv` (para,
    interwał w minutach) i kolumny: czas, open, high, low, close, volume, trades. Interwał bez
    transakcji jest w nich pominięty.
 2. **Transakcje z REST** dla okresu po ostatniej paczce kwartalnej. Kraken zwraca do 1000
-   transakcji na zapytanie; dla BTC/USD to zwykle od jednej do kilku godzin pobierania na
-   kwartał. Przerwane pobieranie rusza od zapisanego kursora.
-3. **REST OHLC** dla ostatnich 30 dni świec 1 h (szybkie domknięcie do dziś).
+   transakcji na zapytanie, a limit to jedno zapytanie na sekundę. Okres 1.10–21.11.2026 to
+   ok. 7600 zapytań dla BTC/USD (ponad 2 godziny) i ok. 2700 dla ETH/USD (ok. 45 minut).
+   Przerwane pobieranie rusza od zapisanego kursora, a świece powstają tylko z w pełni
+   pobranych interwałów.
+3. **REST OHLC**: 720 ostatnich świec, czyli 30 dni dla 1 h, 120 dni dla 4 h i prawie 2 lata
+   dla świec dziennych. Świece 4 h i 1 d nie potrzebują więc pobierania transakcji.
 
-Pliki Krakena nadpisują inne źródła, a świece z transakcji tylko uzupełniają brakujące
-interwały.
+Świece z plików i z REST zapisują się w kolejności uruchamiania komend (późniejsza nadpisuje
+wcześniejszą), a świece z transakcji tylko uzupełniają brakujące interwały. Oba źródła są
+zgodne: na 1736 wspólnych świecach 4 h i 1 d różniły się dwie, i to tylko nieznacznie wolumenem
+i liczbą transakcji (BTC/USD, 9–10.09.2026).
 
 ## Kolejność komend
 
 ```bash
 uv sync
 
-# 1. Pary, reguły handlu i opłaty (zapis do data/kraken/asset_pairs.json)
+# 1. Pary i reguły handlu (zapis do data/kraken/asset_pairs.json)
 uv run aurex-bots kraken instruments --pairs XBTUSD,ETHUSD
 
-# 2. Pliki OHLCVT pobrane ręcznie ze strony Krakena (ZIP albo rozpakowany katalog)
-uv run aurex-bots history import-ohlcvt ~/Pobrane/Kraken_OHLCVT.zip --interval 60 --interval 1440
-uv run aurex-bots history import-ohlcvt ~/Pobrane/Kraken_OHLCVT_Q3_2026.zip --interval 60
+# 2. Pliki OHLCVT ze strony Krakena (ZIP albo rozpakowany katalog); pełne archiwum najpierw
+#    trzeba złączyć z części, a paczki kwartalne (np. Kraken_OHLCVT_2026Q3.zip) działają od razu
+cat Kraken_OHLCVT_Full.zip.part0* > Kraken_OHLCVT_Full.zip
+uv run aurex-bots history import-ohlcvt Kraken_OHLCVT_Full.zip \
+  --interval 60 --interval 240 --interval 1440
 
 # 3. Okres po ostatniej paczce: transakcje, z których od razu powstają świece 1 h
 uv run aurex-bots history backfill-trades --instrument BTC/USD --since 2026-10-01 --build 60
 
-# 4. Ostatnie 30 dni prosto z REST
+# 4. Ostatnie 720 świec prosto z REST (tak samo --interval 240 i 1440)
 uv run aurex-bots history fetch-ohlc --instrument BTC/USD --interval 60
 
 # 5. Raport jakości (kod wyjścia 2, gdy bramka nie przechodzi)
@@ -85,10 +93,16 @@ oznacza brak danych, nie brak handlu.
 Koszt jednego wykonania = opłata giełdy + połowa spreadu + poślizg (+ finansowanie dla
 perpetual). Model nie ma wartości domyślnych: backtest bez jawnych założeń nie wystartuje.
 
-- **Opłaty** biorą się z harmonogramu w AssetPairs (`fees`, `fees_maker`), z progiem
-  według 30-dniowego wolumenu. Nie wpisujemy ich ręcznie.
+- **Opłaty** są w [`config/fees/kraken-spot.yaml`](../config/fees/kraken-spot.yaml): stawki
+  ze strony [kraken.com/pro/fees](https://www.kraken.com/pro/fees) z datą sprawdzenia. Kraken
+  od 8.09.2026 zwraca w publicznym API puste `fees` i `fees_maker`
+  ([changelog](https://docs.kraken.com/exchange/changelog)), więc cennik trzeba przeglądać
+  ręcznie, najlepiej co miesiąc i przed każdą decyzją o awansie strategii. Stawki dla
+  konkretnego konta poda prywatny endpoint TradeVolume, gdy dojdzie klucz API (krok 16).
 - **Połowa spreadu**: mediana z kwotowań na żywo,
-  `uv run aurex-bots kraken calibrate-spread --instrument BTC/USD --seconds 600`.
+  `uv run aurex-bots kraken calibrate-spread --instrument BTC/USD --seconds 600`. Pomiar z
+  21.12.2026 (5 minut): 0,011 bps dla BTC/USD i 0,034 bps dla ETH/USD, czyli bardzo mało wobec
+  opłaty 80 bps. To krótka próbka ze spokojnego rynku, dlatego narzut `base_bps` zostaje.
 - **Poślizg**: `base_bps + impact_bps * sqrt(nominał / średni dzienny obrót)`. Współczynniki
   w [`config/costs/kraken-spot.example.yaml`](../config/costs/kraken-spot.example.yaml) to
   ostrożne założenia startowe; skalibrujemy je na wykonaniach z paper tradingu.
@@ -99,16 +113,19 @@ perpetual). Model nie ma wartości domyślnych: backtest bez jawnych założeń 
 Szybkie sprawdzenie, ile kosztuje zlecenie:
 
 ```bash
-uv run aurex-bots costs --instrument BTC/USD --notional 1000 --adv 100000000
+uv run aurex-bots costs --instrument BTC/USD --notional 1000 --adv 360000000
 ```
+
+Na najniższym progu opłat (maker 0,40%, taker 0,80%) wejście i wyjście zleceniami taker za
+1000 USD kosztuje ok. 1,65% nominału. Strategia musi więc zarabiać na transakcji wyraźnie
+więcej, żeby cokolwiek zostało; częsty handel na tym progu jest nieopłacalny.
 
 ## Ograniczenia i co dalej
 
-- **Sieć.** Środowisko, w którym powstał ten kod, nie łączy się z serwerami Krakena, więc
-  testy używają ręcznie napisanych odpowiedzi zgodnych z dokumentacją API
-  (`tests/fixtures/kraken`). Po otwarciu dostępu do `api.kraken.com`, `ws.kraken.com` i
-  `assets.kraken.com` trzeba nagrać prawdziwe odpowiedzi
-  (`uv run aurex-bots kraken record-fixtures`) i pobrać historię według kolejności wyżej.
+- **Zmiany po stronie Krakena.** Parsery sprawdza test kontraktowy na prawdziwych
+  odpowiedziach REST i WebSocket z 21.12.2026 (`tests/fixtures/kraken/recorded`). Testy nie
+  łączą się z siecią, więc zmianę API wykryje dopiero ponowne nagranie:
+  `uv run aurex-bots kraken record-fixtures`.
 - **TimescaleDB.** Na etapie badań wystarcza plik DuckDB. Stały zapis danych na żywo do
   TimescaleDB wejdzie razem z paper tradingiem (krok 15).
 - **Perpetual.** Klient obsługuje na razie rynek spot. Kraken Futures ma osobne API

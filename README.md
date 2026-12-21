@@ -14,7 +14,7 @@ backtest, paper trading, pilot z minimalnym kapitałem, skalowanie.
 | Faza | Zakres | Stan |
 | --- | --- | --- |
 | F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: giełda wybrana (Kraken, ADR-B05) |
-| F1 | `core`, dane rynkowe, historia, model kosztów | `core`, dane Krakena, narzędzia historii i model kosztów gotowe; pobranie 2 lat danych czeka na dostęp sieciowy |
+| F1 | `core`, dane rynkowe, historia, model kosztów | `core`, dane Krakena, narzędzia historii i model kosztów gotowe; 2 lata świec 4 h i dziennych pobrane, świece 1 h w trakcie uzupełniania |
 | F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk` gotowy (silnik ryzyka i kill switch) |
 | F3 | Pilot techniczny na żywo | Nie rozpoczęty, wymaga Twojej zgody |
 | F4–F6 | Sygnały, modele ML, skalowanie | Nie rozpoczęte |

@@ -17,7 +17,6 @@ from typing import Any
 from aurex_bots.core import (
     Candle,
     FeeSchedule,
-    FeeTier,
     Instrument,
     InstrumentStatus,
     InstrumentType,
@@ -31,11 +30,9 @@ from aurex_bots.integration.kraken.errors import KrakenApiError, KrakenParseErro
 from aurex_bots.integration.kraken.symbols import (
     VENUE,
     instrument_id_for,
-    normalize_asset,
     ws_symbol_from_wsname,
 )
 
-_PERCENT = Decimal(100)
 _MICROS = Decimal(1_000_000)
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -86,40 +83,24 @@ def _single_series(result: Mapping[str, Any]) -> tuple[str, list[Any]]:
 
 @dataclass(frozen=True, slots=True)
 class KrakenPair:
-    """Para z AssetPairs: nasz ``Instrument`` plus nazwy i opłaty Krakena."""
+    """Para z AssetPairs: nasz ``Instrument`` plus nazwy Krakena."""
 
     rest_name: str
     altname: str
     ws_symbol: str
     instrument: Instrument
-    fees: FeeSchedule
     raw_status: str
 
 
 _STATUS = {"online": InstrumentStatus.ACTIVE, "delisted": InstrumentStatus.DELISTED}
 
 
-def _fee_schedule(info: Mapping[str, Any]) -> FeeSchedule:
-    taker = [(_d(v), _d(r) / _PERCENT) for v, r in info.get("fees") or []]
-    maker = [(_d(v), _d(r) / _PERCENT) for v, r in info.get("fees_maker") or []] or taker
-    if not taker:
-        msg = f"Para {info.get('altname')} nie ma harmonogramu opłat"
-        raise KrakenParseError(msg)
+def parse_asset_pair(rest_name: str, info: Mapping[str, Any], *, fees: FeeSchedule) -> KrakenPair:
+    """Jedna para z AssetPairs → :class:`KrakenPair`.
 
-    def rate_at(table: list[tuple[Decimal, Decimal]], volume: Decimal) -> Decimal:
-        return [rate for vol, rate in table if vol <= volume][-1]
-
-    volumes = sorted({v for v, _ in taker} | {v for v, _ in maker})
-    tiers = tuple(
-        FeeTier(min_volume=v, taker_rate=rate_at(taker, v), maker_rate=rate_at(maker, v))
-        for v in volumes
-    )
-    currency = normalize_asset(str(info.get("fee_volume_currency", "USD")).removeprefix("Z"))
-    return FeeSchedule(volume_currency=currency, tiers=tiers)
-
-
-def parse_asset_pair(rest_name: str, info: Mapping[str, Any]) -> KrakenPair:
-    """Jedna para z AssetPairs → :class:`KrakenPair`."""
+    Opłaty trzeba podać z zewnątrz: od 8.09.2026 Kraken zwraca puste ``fees`` i
+    ``fees_maker`` dla każdej pary.
+    """
     try:
         ws_symbol = ws_symbol_from_wsname(str(info["wsname"]))
         base, quote = ws_symbol.split("/")
@@ -128,7 +109,6 @@ def parse_asset_pair(rest_name: str, info: Mapping[str, Any]) -> KrakenPair:
         price_increment = (
             _d(tick) if tick is not None else Decimal(1).scaleb(-int(info["pair_decimals"]))
         )
-        fees = _fee_schedule(info)
         raw_status = str(info.get("status", "online"))
         instrument = Instrument(
             instrument_id=instrument_id_for(ws_symbol),
@@ -152,18 +132,26 @@ def parse_asset_pair(rest_name: str, info: Mapping[str, Any]) -> KrakenPair:
         altname=str(info["altname"]),
         ws_symbol=ws_symbol,
         instrument=instrument,
-        fees=fees,
         raw_status=raw_status,
     )
 
 
-def parse_asset_pairs(result: Mapping[str, Any]) -> list[KrakenPair]:
+def parse_asset_pairs(result: Mapping[str, Any], *, fees: FeeSchedule) -> list[KrakenPair]:
     """Wszystkie pary z ``wsname`` (pary dark pool ``*.d`` nie mają go i są pomijane)."""
     return [
-        parse_asset_pair(name, info)
+        parse_asset_pair(name, info, fees=fees)
         for name, info in sorted(result.items())
         if isinstance(info, Mapping) and info.get("wsname")
     ]
+
+
+def parse_altnames(result: Mapping[str, Any]) -> dict[str, str]:
+    """Mapa instrument → nazwa REST (``BTC/USD.KRAKEN`` → ``XBTUSD``)."""
+    return {
+        instrument_id_for(ws_symbol_from_wsname(str(info["wsname"]))): str(info["altname"])
+        for info in result.values()
+        if isinstance(info, Mapping) and info.get("wsname")
+    }
 
 
 # --- OHLC ----------------------------------------------------------------------
@@ -278,6 +266,7 @@ __all__ = [
     "TradesPage",
     "decode_json",
     "epoch_to_utc",
+    "parse_altnames",
     "parse_asset_pair",
     "parse_asset_pairs",
     "parse_ohlc",

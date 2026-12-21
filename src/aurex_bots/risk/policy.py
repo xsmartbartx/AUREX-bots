@@ -11,10 +11,10 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Self
 
-import yaml
 from pydantic import Field, model_validator
 
-from aurex_bots.core.errors import ConfigurationError, RiskPolicyError
+from aurex_bots.core.config import load_yaml
+from aurex_bots.core.errors import RiskPolicyError
 from aurex_bots.core.models import BotConfig, BotRiskConfig, DomainModel
 from aurex_bots.core.types import Fraction, InstrumentId, Percent, PositiveAmount, UtcDatetime
 
@@ -212,29 +212,8 @@ def apply_due_changes(
 
 
 def load_policy(path: Path) -> RiskPolicy:
-    try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        msg = f"Nie można wczytać polityki ryzyka z {path}: {exc}"
-        raise ConfigurationError(msg) from exc
-    return RiskPolicy.model_validate(_stringify_numbers(raw))
+    return RiskPolicy.model_validate(load_yaml(path, what="polityki ryzyka"))
 
 
 def load_bot_config(path: Path) -> BotConfig:
-    try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        msg = f"Nie można wczytać konfiguracji bota z {path}: {exc}"
-        raise ConfigurationError(msg) from exc
-    return BotConfig.model_validate(_stringify_numbers(raw))
-
-
-def _stringify_numbers(value: object) -> object:
-    """YAML zamienia ``0.25`` na float; kwoty przekazujemy dalej jako tekst."""
-    if isinstance(value, float):
-        return repr(value)
-    if isinstance(value, dict):
-        return {k: _stringify_numbers(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_stringify_numbers(v) for v in value]
-    return value
+    return BotConfig.model_validate(load_yaml(path, what="konfiguracji bota"))

@@ -10,6 +10,7 @@ from aurex_bots.core.enums import (
     IntentAction,
     KillSwitchLevel,
     Lifecycle,
+    Liquidity,
     OrderSide,
     OrderStatus,
     OrderType,
@@ -28,6 +29,8 @@ from aurex_bots.core.errors import (
     TimezoneError,
     ValidationError,
 )
+from aurex_bots.core.fees import FeeSchedule, FeeTier
+from aurex_bots.core.market import Candle, MarketSnapshot, PublicTrade, Quote
 from aurex_bots.core.models import (
     Account,
     AuditEvent,
@@ -57,9 +60,12 @@ __all__ = [
     "BotMode",
     "BotRiskConfig",
     "BotSignalsConfig",
+    "Candle",
     "Clock",
     "ConfigurationError",
     "Direction",
+    "FeeSchedule",
+    "FeeTier",
     "Fill",
     "FixedClock",
     "Initiator",
@@ -72,6 +78,8 @@ __all__ = [
     "KillSwitchLevel",
     "KillSwitchTrigger",
     "Lifecycle",
+    "Liquidity",
+    "MarketSnapshot",
     "Order",
     "OrderSide",
     "OrderStatus",
@@ -81,6 +89,8 @@ __all__ = [
     "Position",
     "PositionIntent",
     "PrecisionError",
+    "PublicTrade",
+    "Quote",
     "RiskCheck",
     "RiskDecision",
     "RiskOutcome",

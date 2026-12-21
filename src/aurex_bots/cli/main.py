@@ -1,0 +1,415 @@
+"""Komendy ``aurex-bots``: instrumenty Krakena, historia świec, raport jakości i koszty.
+
+Tylko dane publiczne i obliczenia lokalne. Żadna komenda nie składa zleceń.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, TextIO
+
+from aurex_bots.core import Clock, Liquidity, OrderSide, Quote, SystemClock, ensure_utc
+from aurex_bots.integration.kraken import (
+    KrakenRestClient,
+    KrakenWsClient,
+    Subscription,
+    instrument_id_for,
+)
+from aurex_bots.integration.kraken.parsers import (
+    OHLC_INTERVALS,
+    KrakenPair,
+    decode_json,
+    parse_asset_pairs,
+)
+from aurex_bots.integration.kraken.ws import Connected, Disconnected
+from aurex_bots.integration.kraken.ws_messages import Heartbeat, TickerEvent
+from aurex_bots.market_data import (
+    FreshnessMonitor,
+    MarketStore,
+    QualityThresholds,
+    backfill_trades,
+    build_report,
+    import_ohlcvt,
+)
+from aurex_bots.processing import (
+    build_cost_model,
+    calibrate_half_spread_bps,
+    load_cost_assumptions,
+)
+
+DEFAULT_DB = Path("data/market.duckdb")
+DEFAULT_PAIRS = Path("data/kraken/asset_pairs.json")
+#: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
+DEFAULT_OHLCVT_PAIRS = {"XBTUSD": "BTC/USD.KRAKEN", "ETHUSD": "ETH/USD.KRAKEN"}
+
+
+@dataclass
+class Context:
+    """Zależności komend; testy podmieniają zegar, klienta REST i wyjście."""
+
+    clock: Clock = field(default_factory=SystemClock)
+    rest_factory: Callable[[], KrakenRestClient] = KrakenRestClient
+    ws_factory: Callable[[Sequence[Subscription]], KrakenWsClient] = KrakenWsClient
+    out: TextIO = field(default_factory=lambda: sys.stdout)
+
+    def echo(self, text: str = "") -> None:
+        print(text, file=self.out)
+
+
+# --- pomocnicze -------------------------------------------------------------------------
+
+
+def instrument_arg(value: str) -> str:
+    """``BTC/USD`` albo ``BTC/USD.KRAKEN`` → ``BTC/USD.KRAKEN``."""
+    text = value.strip().upper()
+    return text if text.endswith(".KRAKEN") else instrument_id_for(text)
+
+
+def utc_arg(value: str) -> datetime:
+    """Data ``2026-10-01`` albo czas ISO; bez strefy oznacza UTC."""
+    parsed = datetime.fromisoformat(value)
+    return ensure_utc(parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC))
+
+
+def _pairs_from_snapshot(path: Path) -> list[KrakenPair]:
+    if not path.exists():
+        msg = f"Brak {path}. Najpierw uruchom: aurex-bots kraken instruments"
+        raise SystemExit(msg)
+    return parse_asset_pairs(decode_json(path.read_bytes()))
+
+
+def _json_default(value: object) -> str:
+    if isinstance(value, Decimal):
+        return str(value)
+    raise TypeError(type(value).__name__)
+
+
+# --- kraken -------------------------------------------------------------------------------
+
+
+def cmd_instruments(args: argparse.Namespace, ctx: Context) -> int:
+    params = {"pair": args.pairs} if args.pairs else None
+    with ctx.rest_factory() as kraken:
+        raw = kraken.public("AssetPairs", params)
+    pairs = parse_asset_pairs(raw)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(raw, default=_json_default, indent=1), encoding="utf-8")
+    ctx.echo(f"{'instrument':<20} {'altname':<10} {'tick':>10} {'min qty':>12} {'taker':>7} status")
+    for pair in pairs:
+        inst = pair.instrument
+        ctx.echo(
+            f"{inst.instrument_id:<20} {pair.altname:<10} {inst.price_increment!s:>10} "
+            f"{inst.min_quantity!s:>12} {inst.taker_fee_rate * 100:>6}% {pair.raw_status}"
+        )
+    ctx.echo(f"\nZapisano {len(pairs)} par do {args.out}")
+    return 0
+
+
+async def _collect_quotes(
+    ctx: Context, instrument_id: str, seconds: float, on_event: Callable[[Any], None]
+) -> list[Quote]:
+    symbol = instrument_id.removesuffix(".KRAKEN")
+    client = ctx.ws_factory([Subscription("ticker", (symbol,), {"event_trigger": "bbo"})])
+    quotes: list[Quote] = []
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    events = client.events()
+    try:
+        while (remaining := deadline - loop.time()) > 0:
+            try:
+                event = await asyncio.wait_for(anext(events), timeout=remaining)
+            except (TimeoutError, StopAsyncIteration):
+                break
+            on_event(event)
+            if isinstance(event, TickerEvent):
+                quotes.extend(u.quote for u in event.updates)
+    finally:
+        await events.aclose()
+    return quotes
+
+
+def cmd_stream(args: argparse.Namespace, ctx: Context) -> int:
+    monitor = FreshnessMonitor(ctx.clock, max_age=timedelta(seconds=args.max_age))
+
+    def show(event: Any) -> None:
+        if isinstance(event, Connected):
+            monitor.on_connected()
+            ctx.echo(f"{event.at:%H:%M:%S} połączono z {event.url}")
+        elif isinstance(event, Disconnected):
+            monitor.on_disconnected()
+            ctx.echo(f"{event.at:%H:%M:%S} rozłączono ({event.reason}), próba {event.attempt}")
+        elif isinstance(event, Heartbeat):
+            monitor.on_message(event.received_at)
+        elif isinstance(event, TickerEvent):
+            for update in event.updates:
+                monitor.on_quote(update.quote)
+                q = update.quote
+                fresh = "świeże" if monitor.is_fresh(q.instrument_id) else "NIEŚWIEŻE"
+                ctx.echo(
+                    f"{q.received_at:%H:%M:%S} {q.instrument_id} bid {q.bid} ask {q.ask} "
+                    f"(spread {q.half_spread_bps * 2:.2f} bps, {fresh})"
+                )
+
+    asyncio.run(_collect_quotes(ctx, args.instrument, args.seconds, show))
+    return 0
+
+
+def cmd_calibrate_spread(args: argparse.Namespace, ctx: Context) -> int:
+    quotes = asyncio.run(_collect_quotes(ctx, args.instrument, args.seconds, lambda _: None))
+    if not quotes:
+        ctx.echo("Brak kwotowań: sprawdź połączenie z ws.kraken.com")
+        return 1
+    median = calibrate_half_spread_bps(quotes)
+    ctx.echo(
+        f"{args.instrument}: mediana połowy spreadu {median:.4f} bps z {len(quotes)} kwotowań "
+        f"({args.seconds:g} s). Wpisz ją jako half_spread_bps w założeniach kosztowych."
+    )
+    return 0
+
+
+def cmd_record_fixtures(args: argparse.Namespace, ctx: Context) -> int:
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    with ctx.rest_factory() as kraken:
+        calls: dict[str, tuple[str, dict[str, str | int]]] = {
+            "asset_pairs": ("AssetPairs", {"pair": "XBTUSD,ETHUSD"}),
+            "ohlc_60": ("OHLC", {"pair": "XBTUSD", "interval": 60}),
+            "trades": ("Trades", {"pair": "XBTUSD", "count": 20}),
+            "ticker": ("Ticker", {"pair": "XBTUSD"}),
+        }
+        for name, (endpoint, params) in calls.items():
+            result = kraken.public(endpoint, params)
+            payload = {"error": [], "result": result}
+            text = json.dumps(payload, default=_json_default, indent=1)
+            (out / f"{name}.json").write_text(text + "\n", encoding="utf-8")
+            ctx.echo(f"Zapisano {out / f'{name}.json'}")
+    return 0
+
+
+# --- historia -----------------------------------------------------------------------------
+
+
+def _store(args: argparse.Namespace) -> MarketStore:
+    return MarketStore(args.db)
+
+
+def cmd_import_ohlcvt(args: argparse.Namespace, ctx: Context) -> int:
+    pairs = dict(DEFAULT_OHLCVT_PAIRS)
+    for item in args.pair or []:
+        altname, _, instrument = item.partition("=")
+        pairs[altname.upper()] = instrument_arg(instrument)
+    intervals = set(args.interval) if args.interval else None
+    with _store(args) as store:
+        results = import_ohlcvt(
+            store, args.source, pairs=pairs, imported_at=ctx.clock.now(), intervals=intervals
+        )
+    for r in results:
+        ctx.echo(
+            f"{r.file}: {r.instrument_id} {r.interval_s // 60} min, zapisano {r.rows_written}, "
+            f"odrzucono {r.rows_rejected}"
+        )
+    if not results:
+        ctx.echo("Nie znaleziono pasujących plików (oczekiwane nazwy np. XBTUSD_60.csv)")
+        return 1
+    return 0
+
+
+def cmd_fetch_ohlc(args: argparse.Namespace, ctx: Context) -> int:
+    with ctx.rest_factory() as kraken, _store(args) as store:
+        page = kraken.ohlc(args.instrument, args.interval)
+        written = store.upsert_candles(page.candles, source="kraken_rest")
+    first = page.candles[0].start if page.candles else None
+    ctx.echo(
+        f"{args.instrument}: zapisano {written} zamkniętych świec od {first} (REST, maks. 720)"
+    )
+    return 0
+
+
+def cmd_backfill_trades(args: argparse.Namespace, ctx: Context) -> int:
+    until = args.until or ctx.clock.now()
+
+    def progress(pages: int, last: datetime | None) -> None:
+        if pages % 50 == 0:
+            ctx.echo(f"  strona {pages}, ostatnia transakcja {last}")
+
+    with ctx.rest_factory() as kraken, _store(args) as store:
+        if args.restart:
+            store.clear_checkpoint(f"trades:{args.instrument}")
+        result = backfill_trades(
+            kraken, store, args.instrument, since=args.since, until=until, clock=ctx.clock,
+            max_pages=args.max_pages, on_page=progress,
+        )  # fmt: skip
+        built = {
+            interval: store.build_candles_from_trades(
+                args.instrument, interval * 60, start=args.since, end=until
+            )
+            for interval in args.build
+        }
+    state = "zakończone" if result.finished else "przerwane (wznowisz tą samą komendą)"
+    ctx.echo(
+        f"{args.instrument}: {result.pages} stron, {result.trades_saved} nowych transakcji, "
+        f"ostatnia {result.last_trade_at}; {state}"
+    )
+    for interval, count in built.items():
+        ctx.echo(f"  nowe świece {interval} min z transakcji: {count}")
+    return 0
+
+
+def cmd_report(args: argparse.Namespace, ctx: Context) -> int:
+    thresholds = QualityThresholds(
+        min_coverage_pct=Decimal(str(args.min_coverage)), min_days=args.days
+    )
+    with _store(args) as store:
+        report = build_report(
+            store, args.instrument, args.interval * 60, now=ctx.clock.now(), thresholds=thresholds
+        )
+    ctx.echo(report.to_markdown())
+    if args.out:
+        args.out.mkdir(parents=True, exist_ok=True)
+        stem = f"quality_{args.instrument.replace('/', '-').replace('.', '_')}_{args.interval}m"
+        (args.out / f"{stem}.md").write_text(report.to_markdown(), encoding="utf-8")
+        (args.out / f"{stem}.json").write_text(report.to_json() + "\n", encoding="utf-8")
+        ctx.echo(f"Zapisano {args.out / stem}.md i .json")
+    return 0 if report.passed else 2
+
+
+def cmd_export_parquet(args: argparse.Namespace, ctx: Context) -> int:
+    with _store(args) as store:
+        count = store.export_parquet(args.instrument, args.interval * 60, args.out)
+    ctx.echo(f"Wyeksportowano {count} świec do {args.out}")
+    return 0
+
+
+# --- koszty -------------------------------------------------------------------------------
+
+
+def cmd_costs(args: argparse.Namespace, ctx: Context) -> int:
+    pairs = {p.instrument.instrument_id: p for p in _pairs_from_snapshot(args.pairs)}
+    assumptions = {a.instrument_id: a for a in load_cost_assumptions(args.assumptions)}
+    if args.instrument not in pairs or args.instrument not in assumptions:
+        ctx.echo(f"Brak {args.instrument} w migawce par albo w założeniach kosztowych")
+        return 1
+    model = build_cost_model(assumptions[args.instrument], pairs[args.instrument].fees)
+    notional = Decimal(args.notional)
+    adv = Decimal(args.adv)
+    cost = model.estimate(
+        OrderSide.BUY, notional, Decimal(1), liquidity=Liquidity.TAKER, adv_notional=adv
+    )
+    ctx.echo(f"{args.instrument}, zlecenie taker o nominale {notional}:")
+    ctx.echo(f"  opłata    {cost.fee:.4f} ({model.fee_rate(Liquidity.TAKER) * 100}%)")
+    ctx.echo(f"  spread    {cost.spread:.4f}")
+    ctx.echo(f"  poślizg   {cost.slippage:.4f}")
+    ctx.echo(f"  razem     {cost.total:.4f} ({cost.total_bps:.2f} bps)")
+    ctx.echo(f"  w obie strony: {model.round_trip_bps(notional, adv_notional=adv):.2f} bps")
+    ctx.echo(f"  latencja w backteście: {model.latency_ms} ms")
+    return 0
+
+
+# --- parser -------------------------------------------------------------------------------
+
+
+def _add_kraken(groups: Any) -> None:
+    kraken = groups.add_parser("kraken", help="dane publiczne Krakena").add_subparsers(
+        dest="command", required=True
+    )
+    p = kraken.add_parser("instruments", help="pary, reguły handlu i opłaty (AssetPairs)")
+    p.add_argument("--pairs", help="np. XBTUSD,ETHUSD (domyślnie wszystkie)")
+    p.add_argument("--out", type=Path, default=DEFAULT_PAIRS)
+    p.set_defaults(func=cmd_instruments)
+
+    p = kraken.add_parser("stream", help="kwotowania na żywo i świeżość danych")
+    p.add_argument("--instrument", type=instrument_arg, default="BTC/USD.KRAKEN")
+    p.add_argument("--seconds", type=float, default=30)
+    p.add_argument("--max-age", type=float, default=5, help="próg świeżości w sekundach")
+    p.set_defaults(func=cmd_stream)
+
+    p = kraken.add_parser("calibrate-spread", help="mediana połowy spreadu z kwotowań")
+    p.add_argument("--instrument", type=instrument_arg, required=True)
+    p.add_argument("--seconds", type=float, default=600)
+    p.set_defaults(func=cmd_calibrate_spread)
+
+    p = kraken.add_parser("record-fixtures", help="nagraj odpowiedzi REST do testów")
+    p.add_argument("--out", type=Path, default=Path("tests/fixtures/kraken/recorded"))
+    p.set_defaults(func=cmd_record_fixtures)
+
+
+def _add_history(groups: Any) -> None:
+    history = groups.add_parser("history", help="historia świec").add_subparsers(
+        dest="command", required=True
+    )
+    p = history.add_parser("import-ohlcvt", help="import plików Kraken OHLCVT (ZIP/katalog/CSV)")
+    p.add_argument("source", type=Path)
+    p.add_argument("--pair", action="append", help="ALTNAME=INSTRUMENT, np. SOLUSD=SOL/USD")
+    p.add_argument("--interval", type=int, action="append", help="minuty, np. 60 (powtarzalne)")
+    p.set_defaults(func=cmd_import_ohlcvt)
+
+    p = history.add_parser("fetch-ohlc", help="ostatnie 720 świec z REST")
+    p.add_argument("--instrument", type=instrument_arg, required=True)
+    p.add_argument("--interval", type=int, choices=OHLC_INTERVALS, default=60)
+    p.set_defaults(func=cmd_fetch_ohlc)
+
+    p = history.add_parser("backfill-trades", help="uzupełnij historię z transakcji (wznawialne)")
+    p.add_argument("--instrument", type=instrument_arg, required=True)
+    p.add_argument("--since", type=utc_arg, required=True)
+    p.add_argument("--until", type=utc_arg)
+    p.add_argument("--max-pages", type=int)
+    p.add_argument("--restart", action="store_true", help="zignoruj zapisany kursor")
+    p.add_argument("--build", type=int, action="append", default=[], help="zbuduj świece (min)")
+    p.set_defaults(func=cmd_backfill_trades)
+
+    p = history.add_parser("report", help="raport jakości danych (Markdown i JSON)")
+    p.add_argument("--instrument", type=instrument_arg, required=True)
+    p.add_argument("--interval", type=int, default=60)
+    p.add_argument("--days", type=int, default=730)
+    p.add_argument("--min-coverage", type=float, default=99.0)
+    p.add_argument("--out", type=Path)
+    p.set_defaults(func=cmd_report)
+
+    p = history.add_parser("export-parquet", help="eksport świec do Parquet")
+    p.add_argument("--instrument", type=instrument_arg, required=True)
+    p.add_argument("--interval", type=int, default=60)
+    p.add_argument("--out", type=Path, required=True)
+    p.set_defaults(func=cmd_export_parquet)
+
+
+def _add_costs(groups: Any) -> None:
+    p = groups.add_parser("costs", help="koszt zlecenia z modelu kosztów")
+    p.add_argument("--instrument", type=instrument_arg, required=True)
+    p.add_argument("--notional", required=True, help="nominał w walucie kwotowanej")
+    p.add_argument("--adv", required=True, help="średni dzienny obrót w walucie kwotowanej")
+    p.add_argument(
+        "--assumptions", type=Path, default=Path("config/costs/kraken-spot.example.yaml")
+    )
+    p.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS)
+    p.set_defaults(func=cmd_costs)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="aurex-bots", description=__doc__)
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="plik DuckDB z historią")
+    groups = parser.add_subparsers(dest="group", required=True)
+    _add_kraken(groups)
+    _add_history(groups)
+    _add_costs(groups)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None, ctx: Context | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    handler: Callable[[argparse.Namespace, Context], int] = args.func
+    return handler(args, ctx or Context())
+
+
+def main_entry() -> None:
+    raise SystemExit(main())
+
+
+__all__ = ["Context", "build_parser", "instrument_arg", "main", "main_entry", "utc_arg"]

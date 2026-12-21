@@ -7,9 +7,15 @@ requires-python = ">=3.12"
 license = { text = "Proprietary" }
 authors = [{ name = "xsmartbartx" }]
 dependencies = [
+    "duckdb>=2.0.1",
+    "httpx>=0.29.0",
     "pydantic>=2.14,<3",
     "pyyaml>=6.0.5,<7",
+    "websockets>=17.4",
 ]
+
+[project.scripts]
+aurex-bots = "aurex_bots.cli.main:main_entry"
 
 [dependency-groups]
 dev = [
@@ -47,6 +53,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "ARG"]
+# SQL składany wyłącznie ze stałych modułu i ścieżek przez _sql_literal; wartości jako parametry.
+"src/aurex_bots/market_data/store.py" = ["S608"]
+"src/aurex_bots/market_data/quality.py" = ["S608"]
 
 # --- Types -----------------------------------------------------------------
 
@@ -89,10 +98,68 @@ root_package = "aurex_bots"
 name = "core nie zależy od żadnego innego modułu"
 type = "forbidden"
 source_modules = ["aurex_bots.core"]
-forbidden_modules = ["aurex_bots.risk", "aurex_bots.platform"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.platform",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.processing",
+    "aurex_bots.cli",
+]
 
 [[tool.importlinter.contracts]]
 name = "risk zależy tylko od core (czysty, deterministyczny)"
 type = "forbidden"
 source_modules = ["aurex_bots.risk"]
-forbidden_modules = ["aurex_bots.platform"]
+forbidden_modules = [
+    "aurex_bots.platform",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.processing",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "platform (logi) zależy tylko od core"
+type = "forbidden"
+source_modules = ["aurex_bots.platform"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.processing",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "integration (adaptery giełd) nie zna risk, danych ani strategii"
+type = "forbidden"
+source_modules = ["aurex_bots.integration"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.market_data",
+    "aurex_bots.processing",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "market_data nie zależy od konkretnej giełdy"
+type = "forbidden"
+source_modules = ["aurex_bots.market_data"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.integration",
+    "aurex_bots.processing",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "processing (koszty) nie zależy od giełdy ani od risk"
+type = "forbidden"
+source_modules = ["aurex_bots.processing"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.cli",
+]

@@ -13,8 +13,8 @@ backtest, paper trading, pilot z minimalnym kapitałem, skalowanie.
 
 | Faza | Zakres | Stan |
 | --- | --- | --- |
-| F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: czeka na wybór giełdy (ADR-B05) |
-| F1 | `core`, dane rynkowe, historia, model kosztów | `core` gotowy |
+| F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: giełda wybrana (Kraken, ADR-B05) |
+| F1 | `core`, dane rynkowe, historia, model kosztów | `core`, dane Krakena, narzędzia historii i model kosztów gotowe; pobranie 2 lat danych czeka na dostęp sieciowy |
 | F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk` gotowy (silnik ryzyka i kill switch) |
 | F3 | Pilot techniczny na żywo | Nie rozpoczęty, wymaga Twojej zgody |
 | F4–F6 | Sygnały, modele ML, skalowanie | Nie rozpoczęte |
@@ -28,7 +28,7 @@ ma. Skuteczność mierzymy wynikiem netto po kosztach i w relacji do ryzyka, nie
 trafionych transakcji.
 
 - **Kapitał:** wyłącznie właściciela. Brak środków klientów.
-- **Rynek na start:** krypto spot (później kontrakty perpetual) na giełdzie z zezwoleniem MiCA (CASP).
+- **Rynek na start:** krypto spot na Krakenie (zezwolenie MiCA CASP), BTC/USD i ETH/USD; kontrakty perpetual później.
 - **Horyzont:** od godzin do dni. Bez HFT.
 - **Automatyzacja:** start od L1 (bot proponuje, właściciel zatwierdza każde zlecenie).
 
@@ -45,9 +45,14 @@ src/aurex_bots/
   core/       modele domeny, kwoty Decimal, czas UTC, błędy (bez zależności)
   risk/       polityka ryzyka, silnik ryzyka, kill switch (zależy tylko od core)
   platform/   logi JSON w schemacie repozytorium z maskowaniem sekretów
+  integration/kraken/  publiczne REST i WebSocket v2 Krakena (bez kluczy)
+  market_data/  świeżość danych, świece, magazyn DuckDB, import historii, raport jakości
+  processing/   model kosztów transakcyjnych
+  cli/          komendy aurex-bots (składa moduły w całość)
 config/
   risk-policy.yaml          polityka ryzyka v1
   bots/*.example.yaml       przykładowe konfiguracje botów
+  costs/*.example.yaml      założenia kosztowe do kalibracji
 docs/                       architektura, polityka ryzyka, ADR-y, runbooki, plan
 tests/                      testy jednostkowe i testy własności (Hypothesis)
 ```
@@ -68,6 +73,16 @@ uv run lint-imports          # granice warstw
 
 Pełna sekwencja CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
+Dane rynkowe i historia (tylko dane publiczne, żadnych zleceń):
+
+```bash
+uv run aurex-bots kraken instruments --pairs XBTUSD,ETHUSD
+uv run aurex-bots kraken stream --instrument BTC/USD --seconds 30
+uv run aurex-bots history report --instrument BTC/USD --interval 60
+```
+
+Pełna kolejność pobierania 2 lat historii: [`docs/market-data.md`](docs/market-data.md).
+
 ## Bezpieczeństwo
 
 - Klucze giełdowe tylko do handlu (bez wypłat), z listą IP, w sejfie. Nigdy w repozytorium,
@@ -82,6 +97,7 @@ Pełna sekwencja CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 | [`docs/architecture.md`](docs/architecture.md) | Architektura, decyzja ADR-0013 |
 | [`docs/modules.md`](docs/modules.md) | Moduły i ich granice |
 | [`docs/risk-policy.md`](docs/risk-policy.md) | Limity, kill switch, zasada asymetrii |
+| [`docs/market-data.md`](docs/market-data.md) | Dane Krakena, 2 lata historii, raport jakości, model kosztów |
 | [`docs/validation-methodology.md`](docs/validation-methodology.md) | Backtest, walidacja, bramki B1–B4 |
 | [`docs/signal-sources.md`](docs/signal-sources.md) | Weryfikacja źródeł sygnałów |
 | [`docs/strategies-and-models.md`](docs/strategies-and-models.md) | Strategie bazowe i modele ML |

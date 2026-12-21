@@ -10,7 +10,7 @@ decyzja czeka na akceptację właściciela; kod może już ją realizować, jeś
 | [ADR-B02](ADR-B02-procesy-strefy-watchdog.md) | Procesy, strefy sieciowe, `watchdog` na osobnym serwerze | F0 | Proponowana |
 | [ADR-B03](ADR-B03-silnik-nautilustrader.md) | Silnik NautilusTrader, wersja przypięta, testy kontraktowe adapterów | F0 | Proponowana |
 | [ADR-B04](ADR-B04-magazyny-i-zdarzenia.md) | PostgreSQL z TimescaleDB, Valkey Streams, Parquet z DuckDB | F0 | Proponowana |
-| [ADR-B05](ADR-B05-pierwszy-rynek-i-gielda.md) | Pierwszy rynek i giełda | F0 | Czeka na wybór właściciela |
+| [ADR-B05](ADR-B05-pierwszy-rynek-i-gielda.md) | Pierwszy rynek i giełda | F0 | Zaakceptowany (Kraken) |
 | [ADR-B06](ADR-B06-risk-jedyna-droga-do-zlecen.md) | `risk` jako jedyna droga do zleceń | F0 | Proponowana; wdrożona w kodzie |
 | [ADR-B07](ADR-B07-klucze-i-sekrety.md) | Klucze i sekrety: tylko handel, lista IP, subkonta, sejf | F0 | Proponowana |
 | ADR-B08 | Metodyka walidacji i bramki cyklu życia | F2 | Planowana |

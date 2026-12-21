@@ -1,6 +1,6 @@
 # ADR-B05: Pierwszy rynek i giełda
 
-- **Status:** Czeka na wybór właściciela (21.12.2026). Rekomendacja: Kraken, start od spot.
+- **Status:** Zaakceptowany 21.12.2026. Właściciel wybrał wariant A: Kraken (spot, perpetual później).
 
 ## Kontekst
 
@@ -28,7 +28,18 @@ Stan zezwoleń trzeba sprawdzić w rejestrze ESMA przed pilotem na żywo.
 Kraken: zezwolenie CASP i regulowane derywaty w UE, gotowy adapter, handel 24/7. Start od
 spot (BTC/USD, ETH/USD), bez dźwigni; perpetual dopiero po pilocie i osobnej decyzji.
 
-## Konsekwencje po wyborze
+## Decyzja
 
-- Kroki 5–7 (dane rynkowe, historia, model kosztów) powstają dla wybranej giełdy.
-- `config/risk-policy.yaml` i przykładowe boty dostają właściwe identyfikatory instrumentów.
+Kraken. Pierwsze instrumenty: BTC/USD i ETH/USD na rynku spot, bez dźwigni. Kontrakty
+perpetual (do 10x dla klientów z UE) dopiero po pilocie i po osobnej decyzji właściciela.
+
+## Konsekwencje
+
+- Kroki 5–7 (dane rynkowe, historia, model kosztów) powstały dla Krakena: pakiet
+  `aurex_bots.integration.kraken` (publiczne REST i WebSocket v2), moduły `market_data` i
+  `processing.costs`. Opis w [`docs/market-data.md`](../market-data.md).
+- Identyfikatory instrumentów mają postać symbolu WebSocket v2 z dopiskiem giełdy:
+  `BTC/USD.KRAKEN`, `ETH/USD.KRAKEN`. Stare kody Krakena (`XBT`, `XDG`) są zamieniane na
+  `BTC`, `DOGE`.
+- `config/risk-policy.yaml` i przykładowy bot używają tych identyfikatorów.
+- Handel (zlecenia) pójdzie przez adapter NautilusTradera dla Krakena w kroku 8 i dalszych.

@@ -31,6 +31,13 @@ class OrderSide(StrEnum):
     SELL = "sell"
 
 
+class Liquidity(StrEnum):
+    """Strona płynności wykonania: taker zdejmuje zlecenia z arkusza, maker je dodaje."""
+
+    TAKER = "taker"
+    MAKER = "maker"
+
+
 class IntentAction(StrEnum):
     """Czy intencja otwiera/powiększa pozycję, czy ją zmniejsza/zamyka."""
 

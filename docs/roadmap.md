@@ -24,13 +24,13 @@ flowchart TB
 
 **Kroki budowy.** Każdy krok to jedna sesja pracy z jasnym wynikiem, realizowana po kolei.
 
-1. **F0.** Odpowiedzi na otwarte pytania, wybór rynku i giełdy, akceptacja ADR-0013. — _◐ w toku: pytania zadane, wybór giełdy czeka na właściciela_
+1. **F0.** Odpowiedzi na otwarte pytania, wybór rynku i giełdy, akceptacja ADR-0013. — _◐ w toku: giełda wybrana (Kraken, ADR-B05); pozostałe pytania otwarte_
 2. **F0.** Repozytorium `aurex-bots` w układzie standardów `COPILOT-PROMPTS` (z poprawkami z punktu 6.2 definicji AUREX) i CI z pełną sekwencją etapów. — _✓ zrobione; zgodność ze szczegółami `COPILOT-PROMPTS` do potwierdzenia, bo repozytorium standardów nie było dostępne w tej sesji_
 3. **F0.** ADR-B01 do ADR-B07 oraz polityka ryzyka v1 w `docs/risk-policy.md`. — _◐ w toku: ADR-B01–B07 jako propozycje, polityka ryzyka v1 do zatwierdzenia_
 4. **F1.** `core`: modele domeny, kwoty dziesiętne, czas UTC, błędy, schematy Pydantic. — _✓ zrobione_
-5. **F1.** `market-data`: strumień WebSocket i REST wybranej giełdy przez `integration`, zapis do TimescaleDB, kontrola świeżości i luk. — _○ do zrobienia_
-6. **F1.** Historia: co najmniej 2 lata danych w Parquet z DuckDB i raport jakości. — _○ do zrobienia_
-7. **F1.** Model kosztów: prowizje, spread, poślizg i finansowanie, skalibrowane do cennika giełdy. — _○ do zrobienia_
+5. **F1.** `market-data`: strumień WebSocket i REST wybranej giełdy przez `integration`, zapis do TimescaleDB, kontrola świeżości i luk. — _✓ zrobione dla Krakena (REST, WebSocket v2, świeżość, luki); zapis do DuckDB zamiast TimescaleDB, bo na etapie badań wystarcza plik lokalny. TimescaleDB wróci przy paper tradingu (krok 15), gdy dane na żywo będą zapisywane bez przerwy. Nagranie prawdziwych odpowiedzi Krakena czeka na dostęp sieciowy._
+6. **F1.** Historia: co najmniej 2 lata danych w Parquet z DuckDB i raport jakości. — _◐ narzędzia gotowe (import plików OHLCVT, uzupełnianie z transakcji, raport, eksport Parquet); samo pobranie danych wymaga dostępu do serwerów Krakena, patrz [`market-data.md`](market-data.md)_
+7. **F1.** Model kosztów: prowizje, spread, poślizg i finansowanie, skalibrowane do cennika giełdy. — _◐ model gotowy, opłaty z harmonogramu Krakena; spread i poślizg to założenia startowe do kalibracji na kwotowaniach i w paper_
 8. **F2.** Integracja NautilusTrader i pierwszy backtest strategii bazowej na naszych danych. — _○ do zrobienia_
 9. **F2.** `risk`: kontrole przed zleceniem, wielkość pozycji, limity, wyłączniki i testy własności. — _✓ zrobione wcześniej (nie zależy od giełdy): silnik ryzyka, kill switch, testy własności_
 10. **F2.** `execution`: adapter paper, idempotencja, rekonsyliacja. — _○ do zrobienia_
@@ -58,7 +58,7 @@ Dopóki właściciel nie odpowie inaczej, praca idzie według założeń domyśl
 
 | Pytanie | Założenie robocze | Status |
 | --- | --- | --- |
-| Rynek i miejsce wykonania | Krypto spot na giełdzie z zezwoleniem CASP; rekomendacja: Kraken | Czeka na wybór (ADR-B05) |
+| Rynek i miejsce wykonania | Kraken: spot na start, perpetual po pilocie | Wybór właściciela 21.12.2026 (ADR-B05) |
 | Kapitał | Wyłącznie właściciela | Założenie domyślne |
 | Horyzont | Od godzin do dni (świece 1h–4h) | Założenie domyślne |
 | Tryb startowy | L1: każde zlecenie zatwierdza właściciel | Założenie domyślne |

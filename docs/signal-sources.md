@@ -35,7 +35,7 @@ Wartości są przykładowe (instrument zmieniony z Binance na Kraken, zob. ADR-B
   "source_id": "tradingview-trend-btc",
   "received_at": "2026-12-21T09:15:02.481Z",
   "source_claimed_at": "2026-12-21T09:15:00Z",
-  "instrument_id": "BTCUSD.KRAKEN",
+  "instrument_id": "BTC/USD.KRAKEN",
   "direction": "long",
   "entry": {"type": "limit", "price": "100000.0"},
   "stop_loss": "98000.0",

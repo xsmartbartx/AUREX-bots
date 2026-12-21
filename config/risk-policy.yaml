@@ -22,4 +22,4 @@ limits:
   limit_increase_delay_hours: 24
 correlation_groups:
   # Przykład: główne kryptoaktywa są silnie skorelowane i liczą się jak jedna pozycja.
-  crypto-majors: ["BTCUSD.KRAKEN", "ETHUSD.KRAKEN"]
+  crypto-majors: ["BTC/USD.KRAKEN", "ETH/USD.KRAKEN"]

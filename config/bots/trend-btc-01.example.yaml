@@ -1,5 +1,5 @@
 # Przykładowa konfiguracja bota (załącznik E dokumentacji).
-# Giełda i symbol czekają na decyzję ADR-B05; KRAKEN to rekomendacja, nie wybór.
+# Giełda: Kraken (ADR-B05, wybór właściciela 21.12.2026). Symbole jak w WebSocket v2.
 bot_id: trend-btc-01
 strategy: time_series_momentum
 strategy_version: 0.1.0
@@ -7,7 +7,7 @@ mode: L1            # L0 alert, L1 zatwierdzanie, L2 automat
 lifecycle: draft    # draft, backtest, paper, pilot, live, paused, retired
 venue: KRAKEN
 account: sub-trend-01
-instruments: [BTCUSD]
+instruments: [BTC/USD]
 risk:
   risk_per_trade_pct: 0.25
   daily_loss_limit_pct: 2.0

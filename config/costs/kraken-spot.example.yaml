@@ -1,0 +1,33 @@
+# Założenia kosztowe dla backtestu i paper tradingu na Krakenie (spot).
+#
+# Opłaty NIE są tutaj: pochodzą z harmonogramu giełdy (AssetPairs: fees, fees_maker),
+# zapisanego komendą `aurex-bots kraken instruments`. Poniższe liczby to ostrożne
+# założenia startowe do skalibrowania; każda wartość ma źródło w polu `source`.
+#
+# Kalibracja:
+#   half_spread_bps  -> `aurex-bots kraken calibrate-spread --instrument BTC/USD --seconds 600`
+#   slippage         -> z własnych wykonań w paper/pilocie (porównanie ceny decyzji i fill)
+#   latency_ms       -> pomiar opóźnienia decyzja -> potwierdzenie zlecenia
+
+instruments:
+  - instrument_id: BTC/USD.KRAKEN
+    instrument_type: spot
+    volume_30d: 0            # nowy rachunek: najniższy próg opłat
+    half_spread_bps: 0.5     # do kalibracji; BTC/USD ma zwykle bardzo wąski spread
+    slippage:
+      base_bps: 2            # ostrożny narzut na zlecenia taker
+      impact_bps: 50         # bps przy zleceniu równym dziennemu obrotowi (sqrt)
+    latency_ms: 500
+    funding_rate_per_8h: 0   # spot: brak finansowania
+    source: "Założenie startowe 21.12.2026, do zastąpienia kalibracją z kwotowań i paper"
+
+  - instrument_id: ETH/USD.KRAKEN
+    instrument_type: spot
+    volume_30d: 0
+    half_spread_bps: 1
+    slippage:
+      base_bps: 3
+      impact_bps: 60
+    latency_ms: 500
+    funding_rate_per_8h: 0
+    source: "Założenie startowe 21.12.2026, do zastąpienia kalibracją z kwotowań i paper"

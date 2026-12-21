@@ -32,3 +32,6 @@ secrets/
 .idea/
 .vscode/
 .DS_Store
+
+# Raporty generowane lokalnie
+reports/

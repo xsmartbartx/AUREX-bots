@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from aurex_bots.core import (
+    ConfigurationError,
     Direction,
     FixedClock,
     KillSwitchLevel,
@@ -264,6 +265,27 @@ class TestGates:
         decision = evaluate(account=account)
         assert "consistency" in failed(decision)
         assert decision.kill_switch_triggers == ()
+
+    def test_monitor_reports_losses_without_an_intent(self) -> None:
+        triggers = f.engine().monitor(
+            bot=f.bot(),
+            account=f.account("8400", peak_equity="10000", day_start_equity="8400"),
+            bot_state=f.bot_state("8900", peak_equity="10000", day_start_equity="8900"),
+        )
+        assert [(t.level, t.scope, t.reason) for t in triggers] == [
+            (KillSwitchLevel.PAUSE_BOT, "bot", "obsunięcie bota"),
+            (KillSwitchLevel.FLATTEN, "account", "obsunięcie konta"),
+        ]
+
+    def test_monitor_is_silent_within_limits(self) -> None:
+        healthy = {"bot": f.bot(), "account": f.account(), "bot_state": f.bot_state()}
+        assert f.engine().monitor(**healthy) == ()  # type: ignore[arg-type]
+
+    def test_monitor_rejects_state_of_another_bot(self) -> None:
+        with pytest.raises(ConfigurationError, match="nie należy"):
+            f.engine().monitor(
+                bot=f.bot(), account=f.account(), bot_state=f.bot_state(bot_id="inny-bot")
+            )
 
     def test_bot_drawdown_pauses_bot(self) -> None:
         state = f.bot_state(equity="9000", day_start_equity="9000", peak_equity="10000")

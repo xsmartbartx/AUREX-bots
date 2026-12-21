@@ -117,12 +117,13 @@ class NautilusBot(NautilusStrategy):
         self.subscribe_bars(self._decision_bar)
 
     def on_bar(self, bar: Bar) -> None:
-        if bar.bar_type == self._price_bar:
-            self._last_price = (bar.close.as_decimal(), from_ns(bar.ts_event))
-            return
         if self._host is None:
             msg = "NautilusBot wymaga podłączonego hosta (attach)"
             raise RuntimeError(msg)
+        if bar.bar_type == self._price_bar:
+            self._last_price = (bar.close.as_decimal(), from_ns(bar.ts_event))
+            self._host.on_price()
+            return
         # Do strategii trafia świeca z bazy (pełna precyzja), a nie jej kopia z silnika.
         self._host.on_candle(self._candles_by_end(from_ns(bar.ts_event)))
 

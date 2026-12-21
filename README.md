@@ -15,7 +15,7 @@ backtest, paper trading, pilot z minimalnym kapitałem, skalowanie.
 | --- | --- | --- |
 | F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: giełda wybrana (Kraken, ADR-B05) |
 | F1 | `core`, dane rynkowe, historia, model kosztów | `core`, dane Krakena, narzędzia historii i model kosztów gotowe; 2 lata świec 4 h i dziennych pobrane, świece 1 h w trakcie uzupełniania |
-| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk` gotowy (silnik ryzyka i kill switch) |
+| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk` i silnik backtestu gotowe; pierwsza strategia nie przeszła bramki B2 ([wynik](docs/strategies/time-series-momentum.md#wynik-badania-21122026)) |
 | F3 | Pilot techniczny na żywo | Nie rozpoczęty, wymaga Twojej zgody |
 | F4–F6 | Sygnały, modele ML, skalowanie | Nie rozpoczęte |
 
@@ -47,12 +47,16 @@ src/aurex_bots/
   platform/   logi JSON w schemacie repozytorium z maskowaniem sekretów
   integration/kraken/  publiczne REST i WebSocket v2 Krakena (bez kluczy)
   market_data/  świeżość danych, świece, magazyn DuckDB, import historii, raport jakości
-  processing/   model kosztów transakcyjnych
+  processing/   model kosztów transakcyjnych, wskaźniki
+  strategies/   reguły strategii (czysta logika, bez giełdy i wielkości pozycji)
+  strategy_runtime/  prowadzi bota: świeca → strategia → risk → zlecenie; adapter NautilusTrader
+  quant_lab/    backtest, miary (Deflated Sharpe, PBO), badanie według karty, raport
   cli/          komendy aurex-bots (składa moduły w całość)
 config/
   risk-policy.yaml          polityka ryzyka v1
   bots/*.example.yaml       przykładowe konfiguracje botów
   costs/*.example.yaml      założenia kosztowe do kalibracji
+  research/*.yaml           zakres badań: daty, warianty i progi zapisane przed testem
 docs/                       architektura, polityka ryzyka, ADR-y, runbooki, plan
 tests/                      testy jednostkowe i testy własności (Hypothesis)
 ```
@@ -83,6 +87,13 @@ uv run aurex-bots history report --instrument BTC/USD --interval 60
 
 Pełna kolejność pobierania 2 lat historii: [`docs/market-data.md`](docs/market-data.md).
 
+Badanie strategii na pobranej historii (ok. 2 minut, wynik w `reports/`):
+
+```bash
+uv run aurex-bots backtest --study config/research/time-series-momentum.yaml \
+  --bot config/bots/trend-btc-01.example.yaml --bot config/bots/trend-eth-01.example.yaml
+```
+
 ## Bezpieczeństwo
 
 - Klucze giełdowe tylko do handlu (bez wypłat), z listą IP, w sejfie. Nigdy w repozytorium,
@@ -100,6 +111,7 @@ Pełna kolejność pobierania 2 lat historii: [`docs/market-data.md`](docs/marke
 | [`docs/market-data.md`](docs/market-data.md) | Dane Krakena, 2 lata historii, raport jakości, model kosztów |
 | [`docs/validation-methodology.md`](docs/validation-methodology.md) | Backtest, walidacja, bramki B1–B4 |
 | [`docs/signal-sources.md`](docs/signal-sources.md) | Weryfikacja źródeł sygnałów |
+| [`docs/strategies/`](docs/strategies/) | Karty strategii i wyniki badań |
 | [`docs/strategies-and-models.md`](docs/strategies-and-models.md) | Strategie bazowe i modele ML |
 | [`docs/security.md`](docs/security.md) | Klucze, strefy sieciowe, zagrożenia TB-01–TB-08 |
 | [`docs/compliance.md`](docs/compliance.md) | Regulacje w Polsce i UE |

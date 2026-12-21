@@ -27,7 +27,7 @@ from aurex_bots.core.models import KillSwitchEvent, KillSwitchTrigger
 from aurex_bots.core.types import new_id
 
 _ACCOUNT_LEVELS = frozenset({KillSwitchLevel.PAUSE_ACCOUNT, KillSwitchLevel.FLATTEN})
-_EXPIRY_REASON = "wygaśnięcie pauzy czasowej"
+EXPIRY_REASON = "wygaśnięcie pauzy czasowej"
 
 
 class KillSwitch:
@@ -193,7 +193,7 @@ class KillSwitch:
                     bot_id=bot_id,
                     previous=KillSwitchLevel.PAUSE_BOT,
                     level=KillSwitchLevel.NONE,
-                    trigger=_EXPIRY_REASON,
+                    trigger=EXPIRY_REASON,
                     initiator=Initiator.RISK_ENGINE,
                 )
                 del self._timed_bot_pauses[bot_id]
@@ -204,7 +204,7 @@ class KillSwitch:
                 bot_id=None,
                 previous=self._account_timed[0],
                 level=self._account_level,
-                trigger=_EXPIRY_REASON,
+                trigger=EXPIRY_REASON,
                 initiator=Initiator.RISK_ENGINE,
             )
             self._account_timed = None

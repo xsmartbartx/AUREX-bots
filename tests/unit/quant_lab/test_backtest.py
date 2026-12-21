@@ -141,6 +141,27 @@ def test_open_position_is_marked_to_market_not_closed() -> None:
     assert result.equity[-1].exposure == trade.quantity * 1200
 
 
+def test_account_drawdown_flattens_position_within_the_hour() -> None:
+    """Zysk urósł ponad kapitał, a potem oddany: limit obsunięcia zamyka pozycję."""
+    rally = {
+        day(6) + i * HOUR: ("1000", "50000", "1000", "50000") if i == 1 else ("50000",) * 4
+        for i in range(1, 24 * 6)
+    }
+    drop = day(8) + 5 * HOUR
+    rally[drop] = ("50000", "50000", "30000", "30000")
+    for i in range(1, 24 * 4):
+        rally[drop + i * HOUR] = ("30000", "30000", "30000", "30000")
+    result, _ = run({5: "900", 9: "20000"}, overrides=rally)
+    (trade,) = result.trades
+    assert trade.exit_kind == "kill_switch"
+    assert trade.exit_price == Decimal(30_000)
+    assert trade.closed_at == drop + HOUR + LATENCY
+    assert {e.trigger for e in result.kill_switch_events} >= {"obsunięcie konta"}
+    # Po poziomie 3 nic nie otwiera kolejnej pozycji.
+    assert result.open_trade is None
+    assert result.equity[-1].exposure == 0
+
+
 def test_same_input_gives_identical_result() -> None:
     crash = {day(7) + 5 * HOUR: ("1000", "1000", "850", "880")}
     first, _ = run({5: "900", 8: "850"}, overrides=crash)

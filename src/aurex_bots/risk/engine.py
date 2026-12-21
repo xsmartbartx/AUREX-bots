@@ -15,6 +15,7 @@ Zasady:
   switch ani limity strat. Wymaga tylko świeżych danych i ceny w paśmie.
 - Silnik nie zmienia stanu kill switcha. Zgłasza żądania (``kill_switch_triggers``),
   które wykonuje właściciel stanu, np. :class:`~aurex_bots.risk.kill_switch.KillSwitch`.
+- Limity strat sprawdza też :meth:`RiskEngine.monitor`, między intencjami.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from aurex_bots.core.enums import (
     OrderSide,
     RiskOutcome,
 )
+from aurex_bots.core.errors import ConfigurationError
 from aurex_bots.core.models import (
     BotConfig,
     Instrument,
@@ -183,6 +185,22 @@ class RiskEngine:
         if intent.action is IntentAction.CLOSE:
             return self._evaluate_close(ctx, checks)
         return self._evaluate_open(ctx, checks)
+
+    def monitor(
+        self, *, bot: BotConfig, account: AccountRiskState, bot_state: BotRiskState
+    ) -> tuple[KillSwitchTrigger, ...]:
+        """Sprawdza limity strat i obsunięcia bez czekania na intencję.
+
+        Otwarta pozycja może przekroczyć limit między decyzjami strategii, więc runtime
+        wywołuje tę metodę przy każdej nowej cenie, a nie tylko przed zleceniem.
+        """
+        if bot.bot_id != bot_state.bot_id or bot.account != account.account_id:
+            msg = f"Stan nie należy do bota {bot.bot_id} i jego konta"
+            raise ConfigurationError(msg)
+        checks = _Checks()
+        limits = effective_limits(bot.risk, self._policy.limits)
+        self._check_losses(bot_state, account, limits, checks)
+        return tuple(checks.triggers)
 
     # --- Otwarcie ------------------------------------------------------------
 

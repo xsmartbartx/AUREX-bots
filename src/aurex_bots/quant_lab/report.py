@@ -11,7 +11,7 @@ from decimal import Decimal
 from aurex_bots.core import Liquidity
 from aurex_bots.quant_lab.study import InstrumentStudy, StudyConfig, Variant
 from aurex_bots.quant_lab.trades import Trade
-from aurex_bots.risk import RiskPolicy
+from aurex_bots.risk import EXPIRY_REASON, RiskPolicy
 
 
 def _number(value: float | Decimal, digits: int = 2) -> str:
@@ -43,7 +43,13 @@ def _by_instrument(
     )
 
 
-def _verdict(studies: Sequence[InstrumentStudy]) -> str:
+def _verdict(studies: Sequence[InstrumentStudy], *, diagnostic: bool) -> str:
+    if diagnostic:
+        return (
+            "**To diagnostyka, a nie ocena strategii.** Ryzyko na transakcję zmniejszono tak, "
+            "żeby limit obsunięcia nie zatrzymał bota w połowie okresu. Widać wtedy wszystkie "
+            "sygnały, ale o bramce B2 decyduje wyłącznie badanie z właściwym ryzykiem."
+        )
     passed = [_symbol(s) for s in studies if s.passed]
     failed = [_symbol(s) for s in studies if not s.passed]
     if not failed:
@@ -53,13 +59,17 @@ def _verdict(studies: Sequence[InstrumentStudy]) -> str:
         )
     if not passed:
         return (
-            "**Strategia nie przechodzi bramki B2 na żadnym instrumencie. Nie trafia do paper "
-            "tradingu jako strategia zarabiająca, a okres zamrożony zostaje nieotwarty.**"
+            "**Strategia nie przechodzi bramki B2 na żadnym instrumencie, więc nie idzie do "
+            "paper tradingu, a okres zamrożony zostaje nieotwarty.**"
         )
     return (
         f"**Kryteria spełnia tylko {', '.join(passed)}; {', '.join(failed)} ich nie spełnia.** "
         "Do bramki B2 brakuje jeszcze dodatniego wyniku na okresie zamrożonym."
     )
+
+
+def _halted(variant: Variant) -> str:
+    return f"{variant.halted_at:%d.%m.%Y}" if variant.halted_at else "nie"
 
 
 def _summary(studies: Sequence[InstrumentStudy], capital: Decimal) -> list[str]:
@@ -99,6 +109,7 @@ def _summary(studies: Sequence[InstrumentStudy], capital: Decimal) -> list[str]:
             "Sharpe roczny",
             *pair(lambda s: (_number(s.base.performance.sharpe), _number(s.benchmark.sharpe))),
         ],
+        ["Bot zatrzymany na stałe przez `risk`", *pair(lambda s: (_halted(s.base), "nie dotyczy"))],
         ["Dni z pozycją", *pair(lambda s: (_percent(s.base.exposed_days, 0), "100%"))],
         [
             "Orientacyjnie: cały kapitał w każdej transakcji",
@@ -111,7 +122,7 @@ def _summary(studies: Sequence[InstrumentStudy], capital: Decimal) -> list[str]:
 def _criteria(studies: Sequence[InstrumentStudy]) -> list[str]:
     rows = []
     for index, check in enumerate(studies[0].checks):
-        cells = [check.name, check.threshold]
+        cells = [check.name, check.threshold.replace(".", ",")]
         for study in studies:
             item = study.checks[index]
             digits = 0 if float(item.value or 0).is_integer() and "Liczba" in item.name else 2
@@ -214,7 +225,8 @@ def _years(study: InstrumentStudy) -> list[str]:
             ]
         )
     return _table(
-        ["Rok zamknięcia", "Transakcje", "Suma R", "Wynik netto", f"Kurs {_symbol(study)}"], rows
+        ["Rok zamknięcia", "Transakcje", "Suma R", "Wynik netto", f"Trzymanie {_symbol(study)}"],
+        rows,
     )
 
 
@@ -229,18 +241,33 @@ def _variant_row(variant: Variant, *, is_base: bool) -> list[str]:
         _percent(variant.performance.total_return),
         _percent(variant.performance.max_drawdown),
         _percent(variant.compounded_return(), 0),
+        _halted(variant),
     ]
 
 
 def _variants(study: InstrumentStudy) -> list[str]:
     return _table(
-        ["Wariant", "Transakcje", "Sharpe", "Średnie R", "Zysk", "Obsunięcie", "Cały kapitał"],
+        [
+            "Wariant",
+            "Transakcje",
+            "Sharpe",
+            "Średnie R",
+            "Zysk",
+            "Obsunięcie",
+            "Cały kapitał",
+            "Zatrzymany",
+        ],
         [_variant_row(v, is_base=v is study.base) for v in study.variants],
     )
 
 
 def _trade_rows(study: InstrumentStudy) -> list[str]:
-    reasons = {"stop": "stop-loss", "signal": "sygnał", None: "otwarta na końcu okresu"}
+    reasons = {
+        "stop": "stop-loss",
+        "signal": "sygnał",
+        "kill_switch": "kill switch",
+        None: "otwarta na końcu okresu",
+    }
     rows = []
     trades = list(study.base.result.trades)
     if study.base.result.open_trade is not None:
@@ -270,11 +297,16 @@ def _events(studies: Sequence[InstrumentStudy]) -> list[str]:
     for study in studies:
         result = study.base.result
         rejected = [d for d in result.decisions if not d.approved]
+        events = [e for e in result.kill_switch_events if e.trigger != EXPIRY_REASON]
         lines.append(
             f"- {_symbol(study)}: decyzji `risk` {len(result.decisions)}, w tym odrzuconych "
-            f"{len(rejected)}; zdarzeń kill switch {len(result.kill_switch_events)}; "
+            f"{len(rejected)}; zdarzeń kill switch {len(events)}; "
             f"zleceń niewykonanych lub odrzuconych {len(result.problems)}."
         )
+        lines += [
+            f"  - {event.occurred_at:%Y-%m-%d %H:%M}: {event.level.name}, {event.trigger}"
+            for event in events
+        ]
         lines += [f"  - {problem}" for problem in result.problems]
     return lines
 
@@ -285,6 +317,7 @@ def render_report(
     studies: Sequence[InstrumentStudy],
     *,
     generated_at: datetime,
+    diagnostic: bool = False,
 ) -> str:
     """Raport w Markdown. Te same dane i konfiguracja dają ten sam tekst poza datą."""
     if not studies:
@@ -296,13 +329,14 @@ def render_report(
     costs = studies[0].source.costs
     fee = _percent(costs.fee_rate(Liquidity.TAKER), 2)
     lines = [
-        f"# Backtest: `{config.strategy}` {config.strategy_version}",
+        f"# {'Diagnostyka' if diagnostic else 'Backtest'}: `{config.strategy}` "
+        f"{config.strategy_version}",
         "",
         f"Wygenerowano {generated_at:%d.%m.%Y %H:%M} UTC. Okres badawczy: "
         f"{config.research.start:%d.%m.%Y} do północy {last_day:%d.%m.%Y} UTC. "
         f"Karta strategii: `{config.card}`.",
         "",
-        _verdict(studies),
+        _verdict(studies, diagnostic=diagnostic),
         "",
         "Wynik z przeszłości nie gwarantuje zysku. To symulacja, żadne zlecenie nie trafiło "
         "na giełdę.",
@@ -311,7 +345,7 @@ def render_report(
         "",
         *_summary(studies, config.capital),
         "",
-        f"Bot ryzykuje {_number(risk_pct)}% kapitału na transakcję, więc angażuje tylko małą "
+        f"Bot ryzykuje {_number(risk_pct, 2)}% kapitału na transakcję, więc angażuje tylko małą "
         "część pieniędzy, a reszta leży w gotówce. Dlatego kwoty zysku nie da się wprost "
         "porównać z trzymaniem za cały kapitał; do porównania służą Sharpe i ostatni wiersz. "
         "Ostatni wiersz to rachunek poza limitami `risk`, nie zalecenie.",
@@ -323,7 +357,8 @@ def render_report(
         f"Przetestowane warianty: {trials} na instrument. Deflated Sharpe Ratio to "
         "prawdopodobieństwo, że strategia ma prawdziwą przewagę, po odjęciu szczęścia z tylu "
         "prób. PBO to szansa, że wariant najlepszy na jednej połowie danych wypada poniżej "
-        "przeciętnej na drugiej.",
+        "przeciętnej na drugiej. Przy kilku lub kilkunastu transakcjach obie miary mówią "
+        "niewiele i mogą wypaść dobrze przypadkiem; dlatego jest osobny próg liczby transakcji.",
         "",
         "## Skąd wziął się wynik",
         "",
@@ -347,6 +382,8 @@ def render_report(
         f"sprawdzonego {costs.fees.checked_on:%d.%m.%Y}, także dla lat, gdy opłaty były niższe.",
         f"- Zlecenie z północy wykonuje się po {costs.latency_ms} ms po cenie otwarcia doby. "
         "Stop-loss wykonuje się po cenie aktywacji, a przy luce po cenie otwarcia.",
+        "- Limity strat i obsunięcia są sprawdzane co godzinę. Po trwałej pauzie lub kill "
+        "switchu poziomu 3 bot nie handluje do końca okresu, bo w symulacji nikt go nie wznawia.",
         "- Spread zmierzono raz, w spokojnym rynku; poślizg to założenie. Oba trzeba "
         "skalibrować w paper tradingu.",
         "- Wewnątrz godziny nie wiadomo, czy najpierw był dołek, czy szczyt; silnik zgaduje "

@@ -11,7 +11,7 @@ from aurex_bots.core import Fill
 @dataclass(frozen=True, slots=True)
 class RecordedFill:
     fill: Fill
-    #: ``entry``, ``signal`` (wyjście na sygnał strategii) albo ``stop`` (stop-loss).
+    #: ``entry``, ``signal`` (wyjście na sygnał), ``stop`` (stop-loss) albo ``kill_switch``.
     kind: str
     decision_id: str
     planned_stop: Decimal | None

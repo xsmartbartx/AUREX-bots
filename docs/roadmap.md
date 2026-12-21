@@ -31,9 +31,9 @@ flowchart TB
 5. **F1.** `market-data`: strumień WebSocket i REST wybranej giełdy przez `integration`, zapis do TimescaleDB, kontrola świeżości i luk. — _✓ zrobione dla Krakena (REST, WebSocket v2, świeżość, luki); zapis do DuckDB zamiast TimescaleDB, bo na etapie badań wystarcza plik lokalny. TimescaleDB wróci przy paper tradingu (krok 15), gdy dane na żywo będą zapisywane bez przerwy. Sprawdzone na żywym REST i WebSocket Krakena 21.12.2026._
 6. **F1.** Historia: co najmniej 2 lata danych w Parquet z DuckDB i raport jakości. — _◐ narzędzia gotowe i użyte na prawdziwych danych: świece 4 h i dzienne BTC/USD i ETH/USD za pełne 2 lata pobrane; dla świec 1 h trwa uzupełnianie okresu 1.10–21.11.2026 z transakcji, patrz [`market-data.md`](market-data.md)_
 7. **F1.** Model kosztów: prowizje, spread, poślizg i finansowanie, skalibrowane do cennika giełdy. — _◐ model gotowy, opłaty z cennika Krakena z 21.12.2026 (`config/fees/kraken-spot.yaml`); poślizg to założenie startowe do kalibracji w paper_
-8. **F2.** Integracja NautilusTrader i pierwszy backtest strategii bazowej na naszych danych. — _○ do zrobienia_
+8. **F2.** Integracja NautilusTrader i pierwszy backtest strategii bazowej na naszych danych. — _✓ zrobione: silnik, badanie według karty i raport. Strategia bazowa `time_series_momentum` 0.1.0 nie przeszła bramki B2, wynik: [`strategies/time-series-momentum.md`](strategies/time-series-momentum.md#wynik-badania-21122026)_
 9. **F2.** `risk`: kontrole przed zleceniem, wielkość pozycji, limity, wyłączniki i testy własności. — _✓ zrobione wcześniej (nie zależy od giełdy): silnik ryzyka, kill switch, testy własności_
-10. **F2.** `execution`: adapter paper, idempotencja, rekonsyliacja. — _○ do zrobienia_
+10. **F2.** `execution`: adapter paper, idempotencja, rekonsyliacja. — _○ do zrobienia; dopisać: gdy zlecenie wyjścia się nie wykona, przywrócić stop-loss, bo na rynku spot trzeba go anulować przed sprzedażą_
 11. **F2.** `ledger`: dziennik zdarzeń, wynik, raport dzienny. — _○ do zrobienia_
 12. **F2.** `watchdog` i kill switch na osobnym serwerze oraz pierwsze ćwiczenie trzech poziomów. — _○ do zrobienia_
 13. **F2.** Monitoring i alerty: Grafana, Telegram, telefon. — _○ do zrobienia_

@@ -73,6 +73,8 @@ class HostJournal:
 
     decisions: list[RiskDecision] = field(default_factory=list)
     equity: list[EquityPoint] = field(default_factory=list)
+    #: Decyzje o zamknięciu wymuszone kill switchem, a nie sygnałem strategii.
+    forced_exits: set[str] = field(default_factory=set)
 
 
 class BotHost:
@@ -111,17 +113,37 @@ class BotHost:
         self._day: tuple[datetime, Decimal] | None = None
         self._peak = ZERO
         self._order_times: list[datetime] = []
+        self._flattened_at: datetime | None = None
 
     def on_stop_filled(self) -> None:
         """Wykonanie zgłasza, że pozycję zamknął stop-loss."""
         self._stopped_out = True
 
+    def on_price(self) -> None:
+        """Nowa cena rynkowa: pilnuje limitów strat także między decyzjami strategii."""
+        now = self._clock.now()
+        if now < self._trade_from:
+            return
+        self.kill_switch.expire_timed_pauses()
+        equity = self._port.equity()
+        account, bot_state = self._states(now, equity)
+        self.kill_switch.apply_triggers(
+            self._risk.monitor(bot=self._bot, account=account, bot_state=bot_state),
+            bot_id=self._bot.bot_id,
+        )
+        if self.kill_switch.account_level is KillSwitchLevel.FLATTEN:
+            self._flatten(now, equity)
+
     def on_candle(self, candle: Candle) -> None:
+        """Zamknięta świeca decyzyjna strategii."""
         if candle.instrument_id != self._instrument.instrument_id:
             msg = f"Świeca {candle.instrument_id} nie należy do bota {self._bot.bot_id}"
             raise ValueError(msg)
         now = self._clock.now()
-        self._port.cancel_unfilled()
+        if now >= self._trade_from:
+            self.on_price()
+        if self._flattened_at != now:
+            self._port.cancel_unfilled()
         quantity = self._port.position_quantity()
         proposal = self._strategy.on_candle(
             candle,
@@ -132,30 +154,67 @@ class BotHost:
             return
 
         equity = self._port.equity()
-        self._mark(now, equity, quantity)
-        self.kill_switch.expire_timed_pauses()
-        if self.kill_switch.account_level is KillSwitchLevel.FLATTEN:
-            proposal = (
-                Proposal(action=IntentAction.CLOSE, rationale="kill switch poziomu 3")
-                if quantity != ZERO
-                else None
-            )
-        if proposal is not None:
+        exposure = abs(quantity) * self._port.market().mid * self._instrument.multiplier
+        self.journal.equity.append(EquityPoint(now, equity, exposure))
+        if proposal is not None and self.kill_switch.account_level is not KillSwitchLevel.FLATTEN:
             self._execute(proposal, now, equity, quantity)
 
     # --- wnętrze ---------------------------------------------------------------------
 
-    def _mark(self, now: datetime, equity: Decimal, quantity: Decimal) -> None:
+    def _flatten(self, now: datetime, equity: Decimal) -> None:
+        """Kill switch poziomu 3: anuluje zlecenia i zamyka pozycję, aż się uda."""
+        if self._flattened_at == now:
+            return
+        self._port.cancel_unfilled()
+        quantity = self._port.position_quantity()
+        if quantity == ZERO:
+            return
+        self._flattened_at = now
+        proposal = Proposal(action=IntentAction.CLOSE, rationale="kill switch poziomu 3")
+        self.journal.forced_exits.add(self._execute(proposal, now, equity, quantity).decision_id)
+
+    def _states(
+        self, now: datetime, equity: Decimal, quantity: Decimal = ZERO
+    ) -> tuple[AccountRiskState, BotRiskState]:
+        """Stan konta i bota dla ``risk``; bot jest jedynym na swoim subkoncie."""
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         if self._day is None or self._day[0] != midnight:
             self._day = (midnight, equity)
         self._peak = max(self._peak, equity)
-        exposure = abs(quantity) * self._port.market().mid * self._instrument.multiplier
-        self.journal.equity.append(EquityPoint(now, equity, exposure))
+        self._order_times = [t for t in self._order_times if now - t < _RATE_WINDOW]
+        positions = (
+            (
+                PositionState(
+                    instrument_id=self._instrument.instrument_id,
+                    quantity=quantity,
+                    mark_price=self._port.market().mid,
+                    multiplier=self._instrument.multiplier,
+                ),
+            )
+            if quantity != ZERO
+            else ()
+        )
+        account = AccountRiskState(
+            account_id=self._bot.account,
+            equity=equity,
+            day_start_equity=self._day[1],
+            peak_equity=self._peak,
+            kill_level=self.kill_switch.account_level,
+            positions=positions,
+        )
+        bot_state = BotRiskState(
+            bot_id=self._bot.bot_id,
+            equity=equity,
+            day_start_equity=self._day[1],
+            peak_equity=self._peak,
+            paused=self.kill_switch.is_bot_paused(self._bot.bot_id),
+            recent_order_times=tuple(self._order_times),
+        )
+        return account, bot_state
 
     def _execute(
         self, proposal: Proposal, now: datetime, equity: Decimal, quantity: Decimal
-    ) -> None:
+    ) -> RiskDecision:
         intent = PositionIntent(
             intent_id=self._new_id("int"),
             bot_id=self._bot.bot_id,
@@ -166,42 +225,14 @@ class BotHost:
             stop_loss=proposal.stop_loss,
             rationale=proposal.rationale,
         )
-        market = self._port.market()
-        day_start = self._day[1] if self._day else equity
-        self._order_times = [t for t in self._order_times if now - t < _RATE_WINDOW]
-        positions = (
-            (
-                PositionState(
-                    instrument_id=self._instrument.instrument_id,
-                    quantity=quantity,
-                    mark_price=market.mid,
-                    multiplier=self._instrument.multiplier,
-                ),
-            )
-            if quantity != ZERO
-            else ()
-        )
+        account, bot_state = self._states(now, equity, quantity)
         decision = self._risk.evaluate(
             intent,
             bot=self._bot,
             instrument=self._instrument,
-            market=market,
-            account=AccountRiskState(
-                account_id=self._bot.account,
-                equity=equity,
-                day_start_equity=day_start,
-                peak_equity=self._peak,
-                kill_level=self.kill_switch.account_level,
-                positions=positions,
-            ),
-            bot_state=BotRiskState(
-                bot_id=self._bot.bot_id,
-                equity=equity,
-                day_start_equity=day_start,
-                peak_equity=self._peak,
-                paused=self.kill_switch.is_bot_paused(self._bot.bot_id),
-                recent_order_times=tuple(self._order_times),
-            ),
+            market=self._port.market(),
+            account=account,
+            bot_state=bot_state,
         )
         self.journal.decisions.append(decision)
         self.kill_switch.apply_triggers(decision.kill_switch_triggers, bot_id=self._bot.bot_id)
@@ -210,6 +241,7 @@ class BotHost:
             self._port.submit(
                 Order.from_decision(decision, created_at=now, requires_approval=False)
             )
+        return decision
 
 
 __all__ = ["BotHost", "EquityPoint", "ExecutionPort", "HostJournal"]

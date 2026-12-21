@@ -23,6 +23,7 @@ from aurex_bots.core import (
     Candle,
     ConfigurationError,
     Instrument,
+    KillSwitchLevel,
     Lifecycle,
     Liquidity,
     OrderSide,
@@ -167,6 +168,14 @@ class Variant:
         """Ułamek dni z otwartą pozycją."""
         points = self.result.equity
         return sum(p.exposure > 0 for p in points) / len(points)
+
+    @property
+    def halted_at(self) -> datetime | None:
+        """Kiedy bot przestał otwierać pozycje na stałe; w symulacji nikt go nie wznawia."""
+        for event in self.result.kill_switch_events:
+            if event.level is not KillSwitchLevel.NONE and event.expires_at is None:
+                return event.occurred_at
+        return None
 
     def compounded_return(self) -> float:
         """Wynik, gdyby każda transakcja angażowała cały kapitał. Orientacyjnie, bez ``risk``."""

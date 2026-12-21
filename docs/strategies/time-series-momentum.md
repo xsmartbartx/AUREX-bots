@@ -78,3 +78,47 @@ najpewniej nie zbierze 200 transakcji w dziewięć lat. Wtedy nie przechodzi B2,
 zarabia. Nie obniżamy progu po fakcie; wniosek trafi do raportu.
 
 Punktem odniesienia jest „kup i trzymaj” z tymi samymi kosztami.
+
+## Wynik badania (21.12.2026)
+
+**Strategia nie przechodzi bramki B2 ani na BTC, ani na ETH.** Nie idzie do paper tradingu, a
+okres zamrożony pozostaje nieotwarty. Pełny raport z listą transakcji:
+[`results/time-series-momentum-0.1.0.md`](results/time-series-momentum-0.1.0.md).
+
+| Wariant bazowy | BTC/USD | ETH/USD | Próg |
+| --- | ---: | ---: | ---: |
+| Deflated Sharpe Ratio | 0,63 | 0,97 | ≥ 0,95 |
+| PBO | 0,09 | 0,50 | < 0,25 |
+| Zamknięte transakcje | 22 | 1 | ≥ 200 |
+| Średni wynik w R, dolna granica 95% | −0,03 | brak | > 0 |
+| Sharpe roczny (trzymanie monety) | 0,54 (1,07) | 0,75 (1,17) | |
+| Największe obsunięcie (trzymanie monety) | 9% (84%) | 15% (94%) | |
+
+Wnioski:
+
+1. **Za mało transakcji, żeby odróżnić przewagę od szczęścia.** Na BTC trzy z 22 transakcji dały
+   cały zysk (49 R z 47 R). Bez nich strategia traci.
+2. **Trzymanie monety miało lepszy stosunek zysku do zmienności**, za cenę obsunięcia 84–94%.
+   Strategia ograniczała spadki, ale oddawała za to większość wzrostu.
+3. **Koszty nie są głównym problemem.** Na BTC zjadły 83 USD z 1300 USD zysku, bo transakcje są
+   rzadkie.
+4. **Wygrywająca pozycja rośnie bez kontroli.** Limit ekspozycji działa tylko przy wejściu. Na ETH
+   w 2017 r. jedna pozycja urosła tak, że jej wahania przekroczyły limit obsunięcia: bot został
+   zatrzymany 7.05.2017, a pozycja zamknięta kill switchem 26.06.2017. Następna wersja musi
+   przycinać pozycję w trakcie trzymania.
+
+**Diagnostyka (dodana po pierwszym przebiegu, nie wpływa na ocenę).** Ten sam kod z ryzykiem
+0,02% na transakcję, żeby limit obsunięcia nie zatrzymał bota:
+[`results/time-series-momentum-0.1.0-diagnostyka.md`](results/time-series-momentum-0.1.0-diagnostyka.md).
+Na ETH daje 25 transakcji, DSR 0,84 i PBO 0,22, czyli też nie przechodzi. Trzy transakcje dały
+268 R z 270 R.
+
+**Poprawka po pierwszym przebiegu.** Pierwszy przebieg sprawdzał limity strat tylko przy decyzjach
+strategii, więc przeoczył obsunięcie ETH w trakcie trzymania pozycji (25% przy limicie 15%). To
+był błąd kodu niezgodny z polityką ryzyka, a nie zmiana reguł strategii. Po poprawce limity są
+sprawdzane co godzinę. Na BTC transakcje wariantu bazowego się nie zmieniły; na ETH z trzech
+została jedna. Werdykt był w obu przebiegach ten sam.
+
+**Sprawdzenie niezależne.** Osobny skrypt w numpy, bez kodu silnika, odtworzył 45 z 47 transakcji
+z diagnostyki co do dnia, powodu i ceny. Dwie różnice wynikają ze zlecenia z ceną graniczną: gdy
+otwarcie doby jest powyżej niej, silnik kupuje dopiero po powrocie ceny albo wcale.

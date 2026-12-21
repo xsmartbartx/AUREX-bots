@@ -4,7 +4,7 @@ Zależy wyłącznie od ``aurex_bots.core`` (kontrakt import-linter w ``pyproject
 """
 
 from aurex_bots.risk.engine import RiskEngine, max_quantity
-from aurex_bots.risk.kill_switch import KillSwitch
+from aurex_bots.risk.kill_switch import EXPIRY_REASON, KillSwitch
 from aurex_bots.risk.policy import (
     HARD_CEILINGS,
     EffectiveLimits,
@@ -27,6 +27,7 @@ from aurex_bots.risk.state import (
 )
 
 __all__ = [
+    "EXPIRY_REASON",
     "HARD_CEILINGS",
     "AccountRiskState",
     "BotRiskState",

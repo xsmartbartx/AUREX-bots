@@ -6,6 +6,8 @@ Założenia wykonania:
   ``latency_ms`` i wykonuje się po cenie otwarcia pierwszej świecy 1 h nowej doby.
 - Przebieg dnia odtwarzają świece 1 h. Stop-loss wykonuje się po cenie aktywacji, a gdy rynek
   otworzy się poniżej niej, po cenie otwarcia (luka działa na naszą niekorzyść).
+- Limity strat i obsunięcia z polityki ryzyka są sprawdzane co godzinę. Nikt nie wznawia
+  bota: po trwałej pauzie albo kill switchu poziomu 3 nie handluje do końca okresu.
 - Kurs w symulatorze nie ma spreadu. Opłatę, połowę spreadu i poślizg dolicza do każdego
   wykonania :class:`CostModel`, jako taker, z obrotem znanym w dniu transakcji.
 """
@@ -15,7 +17,7 @@ from __future__ import annotations
 import itertools
 from bisect import bisect_left
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -290,7 +292,9 @@ def run_backtest(
     finally:
         engine.dispose()
 
-    closed, still_open = build_trades(runner.fills, fee_rate=instrument.taker_fee_rate)
+    forced = host.journal.forced_exits
+    fills = [replace(f, kind="kill_switch") if f.decision_id in forced else f for f in runner.fills]
+    closed, still_open = build_trades(fills, fee_rate=instrument.taker_fee_rate)
     return BacktestResult(
         setup=setup,
         trades=closed,

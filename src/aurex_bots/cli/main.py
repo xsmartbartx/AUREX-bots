@@ -342,6 +342,9 @@ def cmd_backtest(args: argparse.Namespace, ctx: Context) -> int:
     studies = []
     for path in args.bot:
         bot = load_bot_config(path)
+        if args.diagnostic_risk_pct is not None:
+            risk = bot.risk.model_copy(update={"risk_per_trade_pct": args.diagnostic_risk_pct})
+            bot = bot.model_copy(update={"risk": risk})
         instrument_id = bot.instrument_ids[0]
         # Zapytanie kończy się razem z okresem badawczym: danych zamrożonych nie czytamy.
         with _store(args) as store:
@@ -367,7 +370,13 @@ def cmd_backtest(args: argparse.Namespace, ctx: Context) -> int:
             mark = "OK" if check.passed else "NIE"
             ctx.echo(f"  {mark:<3} {check.name}: {check.value} (próg {check.threshold})")
         studies.append(study)
-    text = render_report(config, policy, studies, generated_at=ctx.clock.now())
+    text = render_report(
+        config,
+        policy,
+        studies,
+        generated_at=ctx.clock.now(),
+        diagnostic=args.diagnostic_risk_pct is not None,
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text, encoding="utf-8")
     ctx.echo(f"Raport: {args.out}")
@@ -460,6 +469,11 @@ def _add_backtest(groups: Any) -> None:
     p.add_argument("--assumptions", type=Path, default=DEFAULT_ASSUMPTIONS)
     p.add_argument("--fees", type=Path, default=DEFAULT_FEES)
     p.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS, help="reguły handlu (AssetPairs)")
+    p.add_argument(
+        "--diagnostic-risk-pct",
+        type=Decimal,
+        help="inne ryzyko na transakcję; raport jest wtedy diagnostyką, a nie oceną",
+    )
     p.add_argument("--out", type=Path, default=Path("reports/backtest.md"))
     p.set_defaults(func=cmd_backtest)
 

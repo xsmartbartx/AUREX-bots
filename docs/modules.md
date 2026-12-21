@@ -8,6 +8,7 @@
 | `market-data` | Moduły | Strumienie cen i arkusza zleceń z giełdy, historia, kontrola jakości i świeżości | Podać przeterminowanych danych bez flagi |
 | `signal-hub` | Moduły | Pobieranie, normalizacja i deduplikacja sygnałów; wirtualny handel na każdym sygnale; karta wyników źródła | Przekazać sygnału ze źródła bez statusu „zatwierdzone” |
 | `quant-lab` | Moduły | Badania, backtest, cechy point-in-time, trening modeli, rejestr modeli | Wdrożyć modelu z pominięciem bramek |
+| `strategies` | Moduły | Reguły strategii jako czysta logika: zamknięta świeca na wejściu, propozycja na wyjściu | Znać giełdy, konta ani wielkości pozycji |
 | `strategy-runtime` | Moduły | Uruchamianie botów na silniku; wynikiem jest intencja pozycji, nie zlecenie | Wysyłać zleceń bezpośrednio |
 | `risk` | Moduły, krytyczny | Wielkość pozycji, limity, wyłączniki, kontrola przed każdym zleceniem | Zostać pominięty; zmieniać logiki strategii |
 | `execution` | Moduły, krytyczny | Zlecenia, idempotencja, rekonsyliacja z giełdą, adaptery paper i live | Przyjąć zlecenia bez decyzji `risk` |

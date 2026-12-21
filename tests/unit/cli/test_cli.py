@@ -215,3 +215,8 @@ criteria: { min_dsr: 0.95, max_pbo: 0.25, min_trades: 200 }
     # 45 dni do 15.02, a nie 60: okres zamrożony nie został przeczytany.
     assert "45 świec dziennych, 1080 godzinowych" in output(ctx)
     assert "nie przechodzi bramki B2" in out.read_text(encoding="utf-8")
+
+    assert main([*command, "--diagnostic-risk-pct", "0.05"], ctx) == 0
+    diagnostic = out.read_text(encoding="utf-8")
+    assert "To diagnostyka, a nie ocena strategii" in diagnostic
+    assert "Bot ryzykuje 0,05% kapitału" in diagnostic

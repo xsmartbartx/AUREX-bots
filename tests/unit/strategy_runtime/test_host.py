@@ -89,8 +89,8 @@ class Rig:
 
     def day(self, proposal: Proposal | None = None, *, instrument_id: str = f.BTC) -> None:
         """Zamyka dobę: przesuwa zegar na północ i podaje świecę."""
-        start = self.clock.now()
-        self.clock.advance(DAY)
+        start = self.clock.now().replace(hour=0)
+        self.clock.advance(start + DAY - self.clock.now())
         self.strategy.next = proposal
         price = self.port.price
         self.host.on_candle(
@@ -198,6 +198,57 @@ def test_flatten_closes_position_even_without_a_signal() -> None:
     rig.port.quantity = Decimal(0)
     rig.day(OPEN)
     assert len(rig.port.orders) == 1
+
+
+def test_drawdown_between_decisions_pauses_bot_at_once() -> None:
+    """Obsunięcie, które odrobi się przed kolejną decyzją, też zatrzymuje bota."""
+    rig = Rig()
+    rig.host.on_price()
+    rig.clock.advance(timedelta(hours=1))
+    rig.port.cash = Decimal(8_900)
+    rig.host.on_price()
+    assert rig.host.kill_switch.is_bot_paused("trend-btc-01")
+    rig.port.cash = Decimal(10_000)
+    rig.day(OPEN)
+    assert rig.port.orders == []
+
+
+def test_account_drawdown_closes_position_without_waiting_for_a_decision() -> None:
+    rig = Rig()
+    rig.host.on_price()
+    rig.port.quantity = Decimal("0.02")
+    rig.port.cash = Decimal(8_400)  # ponad 15% od szczytu
+    rig.clock.advance(timedelta(hours=1))
+    rig.host.on_price()
+    (order,) = rig.port.orders
+    assert (order.side, order.quantity) == (OrderSide.SELL, Decimal("0.02"))
+    assert rig.host.journal.forced_exits == {order.decision_id}
+    # Ta sama chwila nie wysyła drugiego zlecenia, następna ponawia niewykonane.
+    rig.host.on_price()
+    assert len(rig.port.orders) == 1
+    rig.clock.advance(timedelta(hours=1))
+    rig.host.on_price()
+    assert len(rig.port.orders) == 2
+
+
+def test_flatten_at_midnight_is_not_cancelled_by_the_daily_candle() -> None:
+    rig = Rig()
+    rig.host.on_price()
+    rig.port.quantity = Decimal("0.02")
+    rig.port.cash = Decimal(8_400)
+    rig.day(CLOSE)
+    assert len(rig.port.orders) == 1
+    assert rig.port.calls == ["cancel", "submit"]
+
+
+def test_prices_before_the_trading_window_are_ignored() -> None:
+    rig = Rig(trade_from=START + 3 * DAY)
+    rig.port.cash = Decimal(20_000)
+    rig.host.on_price()
+    rig.port.cash = Decimal(10_000)
+    rig.clock.advance(3 * DAY)
+    rig.host.on_price()
+    assert rig.host.kill_switch.events == ()
 
 
 def test_rejects_wrong_strategy_instrument_and_candle() -> None:

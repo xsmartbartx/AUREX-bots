@@ -221,3 +221,87 @@ def test_console_can_end_timed_pause_early(ks: KillSwitch) -> None:
     )
     ks.resume_bot("b1", initiator=Initiator.USER_CONSOLE, reauthenticated=True, reason="przegląd")
     assert not ks.is_bot_paused("b1")
+
+
+def test_flatten_never_expires_on_its_own() -> None:
+    clock = FixedClock(f.NOW)
+    ks = KillSwitch(clock, id_factory=f.sequential_ids)
+    event = ks.engage_account(
+        KillSwitchLevel.FLATTEN,
+        initiator=Initiator.WATCHDOG,
+        trigger="dd",
+        expires_at=f.NOW + timedelta(hours=1),
+    )
+    assert event is not None
+    assert event.expires_at is None
+    clock.advance(timedelta(days=2))
+    assert ks.account_level is KillSwitchLevel.FLATTEN
+    assert ks.is_bot_blocked("any-bot")
+    assert ks.expire_timed_pauses() == []
+    ks.release_account(
+        KillSwitchLevel.NONE,
+        initiator=Initiator.USER_CONSOLE,
+        reauthenticated=True,
+        reason="po przeglądzie",
+    )
+    assert not ks.is_bot_blocked("any-bot")
+
+
+def test_expiry_is_recorded_before_timer_is_replaced() -> None:
+    clock = FixedClock(f.NOW)
+    ks = KillSwitch(clock, id_factory=f.sequential_ids)
+    hour = timedelta(hours=1)
+    ks.pause_bot("b", initiator=Initiator.RISK_ENGINE, trigger="dzień 1", expires_at=f.NOW + hour)
+    ks.engage_account(
+        KillSwitchLevel.PAUSE_ACCOUNT,
+        initiator=Initiator.RISK_ENGINE,
+        trigger="dzień 1",
+        expires_at=f.NOW + hour,
+    )
+    clock.advance(2 * hour)
+    # Nowe pauzy przychodzą, zanim ktokolwiek zapisał wygaśnięcie poprzednich.
+    until = clock.now() + hour
+    ks.pause_bot("b", initiator=Initiator.RISK_ENGINE, trigger="dzień 2", expires_at=until)
+    ks.engage_account(
+        KillSwitchLevel.PAUSE_ACCOUNT,
+        initiator=Initiator.RISK_ENGINE,
+        trigger="dzień 2",
+        expires_at=until,
+    )
+    levels = [(e.scope, e.level) for e in ks.events]
+    assert levels == [
+        ("bot", KillSwitchLevel.PAUSE_BOT),
+        ("account", KillSwitchLevel.PAUSE_ACCOUNT),
+        ("bot", KillSwitchLevel.NONE),
+        ("account", KillSwitchLevel.NONE),
+        ("bot", KillSwitchLevel.PAUSE_BOT),
+        ("account", KillSwitchLevel.PAUSE_ACCOUNT),
+    ]
+    # Sprzątanie zwraca zapisane wcześniej wygaśnięcia dokładnie raz.
+    assert [e.scope for e in ks.expire_timed_pauses()] == ["bot", "account"]
+    assert ks.expire_timed_pauses() == []
+    assert ks.is_bot_paused("b")
+
+
+def test_release_records_pending_account_expiry() -> None:
+    clock = FixedClock(f.NOW)
+    ks = KillSwitch(clock, id_factory=f.sequential_ids)
+    ks.engage_account(
+        KillSwitchLevel.PAUSE_ACCOUNT,
+        initiator=Initiator.RISK_ENGINE,
+        trigger="dzień",
+        expires_at=f.NOW + timedelta(hours=1),
+    )
+    ks.engage_account(KillSwitchLevel.FLATTEN, initiator=Initiator.WATCHDOG, trigger="dd")
+    clock.advance(timedelta(hours=2))
+    ks.release_account(
+        KillSwitchLevel.NONE,
+        initiator=Initiator.USER_CONSOLE,
+        reauthenticated=True,
+        reason="po przeglądzie",
+    )
+    expiry, release = ks.events[-2:]
+    assert expiry.initiator is Initiator.RISK_ENGINE
+    assert expiry.level is KillSwitchLevel.FLATTEN
+    assert release.previous_level is KillSwitchLevel.FLATTEN
+    assert release.level is KillSwitchLevel.NONE

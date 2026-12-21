@@ -247,6 +247,24 @@ class TestGates:
         assert failed(decision) == {"data_freshness", "account_drawdown"}
         assert decision.kill_switch_triggers[0].level is KillSwitchLevel.FLATTEN
 
+    def test_stale_data_still_reports_daily_losses(self) -> None:
+        account = f.account(equity="9600", day_start_equity="10000", peak_equity="10000")
+        state = f.bot_state(equity="9700", day_start_equity="10000", peak_equity="10000")
+        stale = f.market(ts=f.NOW - timedelta(seconds=30))
+        decision = evaluate(account=account, bot_state=state, market=stale)
+        assert failed(decision) == {"data_freshness", "bot_daily_loss", "account_daily_loss"}
+        assert {t.level for t in decision.kill_switch_triggers} == {
+            KillSwitchLevel.PAUSE_BOT,
+            KillSwitchLevel.PAUSE_ACCOUNT,
+        }
+        assert all(t.expires_at is not None for t in decision.kill_switch_triggers)
+
+    def test_mismatched_account_state_does_not_trigger_kill_switch(self) -> None:
+        account = f.account(account_id="other", equity="5000", peak_equity="10000")
+        decision = evaluate(account=account)
+        assert "consistency" in failed(decision)
+        assert decision.kill_switch_triggers == ()
+
     def test_bot_drawdown_pauses_bot(self) -> None:
         state = f.bot_state(equity="9000", day_start_equity="9000", peak_equity="10000")
         decision = evaluate(bot_state=state)

@@ -1,7 +1,10 @@
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from aurex_bots.core import FixedClock, PrecisionError, SystemClock, TimezoneError, ensure_utc
 from aurex_bots.core.errors import ValidationError
@@ -46,6 +49,33 @@ class TestRounding:
         assert floor_to_step(Decimal("0.9999999999999999999999999999"), step) == Decimal("0.95")
         assert ceil_to_step(Decimal("1.0000000000000000000000000001"), step) == Decimal("1.05")
         assert ceil_to_step(Decimal("-1.01"), Decimal("0.1")) == Decimal("-1.0")
+
+    def test_rounding_is_exact_beyond_context_precision(self) -> None:
+        tiny = Decimal("1e-28")
+        value = Decimal("1.00000000000000000000000000001")
+        assert ceil_to_step(value, tiny) == Decimal("1.0000000000000000000000000001")
+        assert floor_to_step(value, tiny) == Decimal(1)
+        # Iloraz dłuższy niż 80 cyfr też jest dokładny.
+        long_value = Decimal("1" + "0" * 60 + "." + "0" * 40 + "7")
+        fine = Decimal("1e-40")
+        assert floor_to_step(long_value, fine) == Decimal("1" + "0" * 60)
+        assert ceil_to_step(long_value, fine) > long_value
+        assert not is_multiple_of(long_value, fine)
+        assert is_multiple_of(Decimal("1e40"), Decimal("0.01"))
+
+    @given(
+        value=st.decimals(
+            allow_nan=False, allow_infinity=False, places=30, min_value=-(10**9), max_value=10**9
+        ),
+        step=st.sampled_from(["0.05", "0.00001", "1", "10", "1E+2", "1e-28", "0.250"]).map(Decimal),
+    )
+    def test_rounding_bounds_hold(self, value: Decimal, step: Decimal) -> None:
+        low, high = floor_to_step(value, step), ceil_to_step(value, step)
+        assert low <= value <= high
+        assert is_multiple_of(low, step)
+        assert is_multiple_of(high, step)
+        exact = Fraction(high) - Fraction(low)
+        assert exact == (0 if is_multiple_of(value, step) else Fraction(step))
 
     def test_floor_negative_goes_down(self) -> None:
         assert floor_to_step(Decimal("-1.01"), Decimal("0.1")) == Decimal("-1.1")

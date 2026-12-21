@@ -95,3 +95,29 @@ def test_critical_maps_to_error() -> None:
     configure_logging(stream=stream)
     logging.getLogger("aurex_bots.risk").critical("risk.failed")
     assert json.loads(stream.getvalue())["severity"] == "ERROR"
+
+
+@dataclasses.dataclass
+class _Node:
+    api_key: str
+    child: "_Node | None" = None
+
+
+class _ModelNode(BaseModel):
+    api_key: str
+    child: "_ModelNode | None" = None
+
+
+def test_self_referencing_objects_do_not_break_logging() -> None:
+    node = _Node(api_key="tajne-1")
+    node.child = node
+    model = _ModelNode(api_key="tajne-2")
+    model.child = model
+    stream = io.StringIO()
+    configure_logging(stream=stream)
+    get_logger("risk").event("risk.cycle", Severity.INFO, node=node, model=model)
+    line = stream.getvalue()
+    assert json.loads(line)["details"]["node"]["api_key"] == REDACTED
+    assert json.loads(line)["details"]["model"]["child"]["api_key"] == REDACTED
+    assert "za głęboko" in line
+    assert "tajne" not in line

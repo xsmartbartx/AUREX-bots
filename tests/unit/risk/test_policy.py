@@ -148,6 +148,46 @@ class TestAsymmetry:
         both = increase + reduction
         assert apply_due_changes(reduced, both, now=later).max_effective_leverage == Decimal("1.5")
 
+    def test_due_reduction_applies_while_newer_increase_waits(self) -> None:
+        base = f.limits()
+        hour = timedelta(hours=1)
+        reduction = plan_limit_changes(
+            base, f.limits(max_effective_leverage="1.5"), requested_at=f.NOW
+        )
+        increase = plan_limit_changes(
+            base, f.limits(max_effective_leverage="3"), requested_at=f.NOW + hour
+        )
+        both = reduction + increase
+        waiting = apply_due_changes(base, both, now=f.NOW + hour)
+        assert waiting.max_effective_leverage == Decimal("1.5")
+        # Podwyższenie planowano od wartości 2, a obowiązuje już 1,5: nie wchodzi w życie.
+        after = apply_due_changes(waiting, both, now=f.NOW + 26 * hour)
+        assert after.max_effective_leverage == Decimal("1.5")
+
+    def test_increase_replaced_by_waiting_change_is_not_applied(self) -> None:
+        base = f.limits()
+        hour = timedelta(hours=1)
+        first = plan_limit_changes(base, f.limits(max_effective_leverage="3"), requested_at=f.NOW)
+        second = plan_limit_changes(
+            base, f.limits(max_effective_leverage="2.5"), requested_at=f.NOW + hour
+        )
+        both = first + second
+        assert apply_due_changes(base, both, now=f.NOW + 24 * hour) is base
+        later = apply_due_changes(base, both, now=f.NOW + 25 * hour)
+        assert later.max_effective_leverage == Decimal("2.5")
+
+    def test_reductions_from_the_same_baseline_do_not_get_lost(self) -> None:
+        base = f.limits()
+        hour = timedelta(hours=1)
+        middle = f.limits(max_effective_leverage="1.5")
+        first = plan_limit_changes(base, middle, requested_at=f.NOW)
+        second = plan_limit_changes(
+            middle, f.limits(max_effective_leverage="1.2"), requested_at=f.NOW + hour
+        )
+        result = apply_due_changes(base, first + second, now=f.NOW + hour)
+        assert result.max_effective_leverage == Decimal("1.2")
+        assert apply_due_changes(result, first + second, now=f.NOW + 2 * hour) is result
+
 
 class TestLoading:
     root = Path(__file__).resolve().parents[3]

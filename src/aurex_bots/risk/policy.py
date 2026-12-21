@@ -151,6 +151,10 @@ class LimitChange(DomainModel):
     effective_at: UtcDatetime
 
 
+def _is_riskier(name: str, *, old: Decimal, new: Decimal) -> bool:
+    return new < old if name in _LOWER_IS_RISKIER else new > old
+
+
 def plan_limit_changes(
     current: RiskLimits, proposed: RiskLimits, *, requested_at: UtcDatetime
 ) -> tuple[LimitChange, ...]:
@@ -166,7 +170,7 @@ def plan_limit_changes(
         old, new = current.numeric(name), proposed.numeric(name)
         if old == new:
             continue
-        riskier = new < old if name in _LOWER_IS_RISKIER else new > old
+        riskier = _is_riskier(name, old=old, new=new)
         changes.append(
             LimitChange(
                 field=name,
@@ -180,25 +184,36 @@ def plan_limit_changes(
     return tuple(changes)
 
 
+def _due_value(current: Decimal, changes: list[LimitChange], *, now: UtcDatetime) -> Decimal | None:
+    """Nowa wartość jednego pola albo ``None``, gdy nic się nie zmienia."""
+    # Sortowanie jest stabilne, więc przy równym czasie wygrywa zmiana podana później.
+    newest_first = sorted(changes, key=lambda c: c.requested_at)[::-1]
+    for index, change in enumerate(newest_first):
+        if change.effective_at > now:
+            continue
+        if change.increases_risk:
+            return change.new if index == 0 and current == change.old else None
+        lowers_risk = _is_riskier(change.field, old=change.new, new=current)
+        return change.new if lowers_risk else None
+    return None
+
+
 def apply_due_changes(
     current: RiskLimits, changes: tuple[LimitChange, ...], *, now: UtcDatetime
 ) -> RiskLimits:
     """Zwraca limity z zastosowanymi zmianami, których czas wejścia minął.
 
-    Dla każdego pola liczy się tylko najnowsza zaplanowana zmiana, a stosuje się ją
-    wyłącznie wtedy, gdy obecna wartość nadal równa się wartości sprzed zmiany.
-    Starsze podwyższenie limitu nie nadpisze więc późniejszego obniżenia.
+    Dla każdego pola decyduje najnowsza zmiana, której czas wejścia już minął:
+
+    - obniżenie ryzyka działa także wtedy, gdy na karencję czeka nowsze podwyższenie;
+    - podwyższenie ryzyka działa tylko wtedy, gdy nie zastąpiła go żadna nowsza zmiana
+      (nawet czekająca) i gdy obecna wartość nadal równa się wartości sprzed zmiany.
     """
-    latest: dict[str, LimitChange] = {}
-    for change in changes:
-        known = latest.get(change.field)
-        if known is None or change.requested_at >= known.requested_at:
-            latest[change.field] = change
-    due = {
-        name: change.new
-        for name, change in latest.items()
-        if change.effective_at <= now and current.numeric(name) == change.old
-    }
+    due: dict[str, Decimal] = {}
+    for name in {change.field for change in changes}:
+        value = _due_value(current.numeric(name), [c for c in changes if c.field == name], now=now)
+        if value is not None:
+            due[name] = value
     if not due:
         return current
     data = current.model_dump()

@@ -46,7 +46,7 @@
 2. `strategy-runtime` łączy dane, sygnały i predykcje z `analysis` w intencję: instrument, docelowa pozycja, uzasadnienie.
 3. `risk` liczy wielkość pozycji i sprawdza wszystkie limity. Odrzucenie trafia do `ledger` z powodem.
 4. Zaakceptowana intencja staje się zleceniem z ceną graniczną i stop-lossem.
-5. W trybie L1 zlecenie czeka na Twoje zatwierdzenie w konsoli. Tuż przed wysłaniem `risk` ocenia intencję ponownie na bieżącym stanie konta i limitach. Jeśli wynik się zmieni (odrzucenie, inna ilość lub cena), zmienione zlecenie wymaga ponownego zatwierdzenia.
+5. W trybie L1 zlecenie czeka na Twoje zatwierdzenie w konsoli. Tuż przed wysłaniem `risk` ocenia intencję ponownie na bieżącym stanie konta i limitach. Jeśli ponowna ocena odrzuci intencję, zatwierdzone wcześniej zlecenie nie jest wysyłane, a odrzucenie trafia do `ledger` z powodem. Jeśli zmieni się ilość lub cena, zmienione zlecenie wymaga ponownego zatwierdzenia.
 6. `execution` wysyła zlecenie z unikalnym identyfikatorem klienta i od razu stawia stop-loss po stronie giełdy.
 7. Potwierdzenia i transakcje zasilają `ledger`. Rekonsyliacja co 15–30 s porównuje stan z giełdą.
 8. `watchdog` niezależnie pilnuje pulsu, wyniku i ekspozycji. Może zatrzymać system i zamknąć pozycje.

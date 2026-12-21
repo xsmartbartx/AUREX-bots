@@ -71,12 +71,19 @@ def _normalize_scalar(value: Any) -> tuple[bool, Any]:
     return False, None
 
 
+def _model_fields(model: BaseModel) -> dict[str, Any]:
+    """Pola modelu bez schodzenia w głąb (``model_dump`` pada na odwołaniach cyklicznych)."""
+    fields = {name: getattr(model, name, None) for name in type(model).model_fields}
+    return fields | (model.model_extra or {})
+
+
 def normalize(value: Any, _depth: int = 0) -> Any:
     """Sprowadza szczegóły zdarzenia do typów JSON przed maskowaniem.
 
     Modele Pydantic i dataclassy stają się słownikami, więc ich pola wrażliwe też
     zostaną zamaskowane. Wyjątki zostawiają tylko nazwę typu (komunikat może zawierać
-    sekret), a nieznane obiekty tylko nazwę typu zamiast ``repr``.
+    sekret), a nieznane obiekty tylko nazwę typu zamiast ``repr``. Pola obiektów
+    przechodzą przez tę samą funkcję, więc limit głębokości obejmuje też cykle.
     """
     if _depth > _MAX_DEPTH:
         return "<za głęboko>"
@@ -86,9 +93,9 @@ def normalize(value: Any, _depth: int = 0) -> Any:
     if isinstance(value, Enum):
         result = value.value
     elif isinstance(value, BaseModel):
-        result = value.model_dump(mode="python")
+        result = _model_fields(value)
     elif dataclasses.is_dataclass(value) and not isinstance(value, type):
-        result = dataclasses.asdict(value)
+        result = {f.name: getattr(value, f.name, None) for f in dataclasses.fields(value)}
     elif isinstance(value, Mapping):
         return {str(k): normalize(v, _depth + 1) for k, v in value.items()}
     elif isinstance(value, list | tuple | set | frozenset):

@@ -12,13 +12,13 @@
 
 **Kryptoaktywa w Polsce.** Od 1 lipca 2026 świadczenie usług w zakresie kryptoaktywów w UE wymaga zezwolenia CASP, niezależnie od tego, czy państwo wdrożyło MiCA. Polska nie ma ustawy wdrażającej: prezydent zawetował trzy kolejne ustawy, ostatnią 11 czerwca 2026, a Sejm nie odrzucił weta 4 września 2026. Według KNF postępowanie licencyjne w Polsce ruszy dopiero po ustawowym wyznaczeniu organu, więc zezwolenie trzeba by uzyskać w innym państwie UE ([comparic.pl, 29.09.2026](https://comparic.pl/kryptoaktywa-bez-ustawy-luka-regulacyjna-nie-oznacza-bezkarnosci/)). Stan trzeba sprawdzić ponownie przed startem jakiejkolwiek usługi. Dla Twojego własnego handlu wynika z tego jedno: wybieraj giełdy z zezwoleniem CASP.
 
-**Nadużycia na rynku.** Rozporządzenie MAR, a dla kryptoaktywów MiCA, zakazują manipulacji. Silnik ryzyka blokuje handel botów między sobą (self-trade prevention), anulowanie zleceń w nienaturalnym tempie i udział w wolumenie instrumentów o bardzo niskiej płynności powyżej progu. Sygnały promujące małe tokeny dostają flagę pump & dump.
+**Nadużycia na rynku.** Rozporządzenie MAR, a dla kryptoaktywów MiCA, zakazują manipulacji. Docelowo system blokuje handel botów między sobą (self-trade prevention), anulowanie zleceń w nienaturalnym tempie i udział w wolumenie instrumentów o bardzo niskiej płynności powyżej progu, a sygnały promujące małe tokeny oznacza flagą pump & dump. Co z tego już działa, opisuje następny akapit.
 
 **Stan wdrożenia (21.12.2026).** W kodzie działa blokada krzyżowania z własnymi zleceniami (`self_trade_prevention` w `risk`). Kontrola tempa anulowania zleceń, limit udziału w wolumenie instrumentów o niskiej płynności i flaga pump & dump dla sygnałów są zaplanowane (moduły `execution` i `signal-hub`, fazy F2 i F4).
 
 **Licencje danych.** Dane z AUREX używane w automatycznym handlu wymagają wpisu w rejestrze licencji AUREX (ADR-0010), bo dostawcy odróżniają wyświetlanie danych od ich użycia przez algorytmy. Dla akcji i futures trzeba sprawdzić warunki subskrypcji danych u brokera w zakresie użycia algorytmicznego (non-display).
 
-**Podatki.** `ledger` prowadzi pełny dziennik transakcji z eksportem do rozliczenia, np. PIT-38 dla osoby fizycznej. Zasady opodatkowania potwierdza doradca podatkowy. Eksport do rozliczenia powstanie razem z modułem `ledger` (krok 11); dziś nie jest jeszcze wdrożony.
+**Podatki.** Moduł `ledger` (krok 11, jeszcze niewdrożony) będzie prowadzić pełny dziennik transakcji z eksportem do rozliczenia, np. PIT-38 dla osoby fizycznej. Zasady opodatkowania potwierdza doradca podatkowy.
 
 **Regulaminy.** Giełdy (limity API, zakazane praktyki), Telegram, dostawcy sygnałów (zgoda na użycie automatyczne) i TradingView. Przy usłudze dla użytkowników dochodzą RODO i obowiązki przejrzystości z AI Act, opisane już w punkcie 7.5 definicji AUREX.
 

@@ -6,6 +6,7 @@
   uwierzytelnienia (WebAuthn lub TOTP). Inne kanały są odrzucane.
 - Pauza czasowa (np. po dziennej stracie do północy UTC) wygasa sama; do tego czasu
   blokuje bota lub konto nawet wtedy, gdy wynik się odbije.
+- ``FLATTEN`` nigdy nie wygasa sam, nawet jeśli wywołujący poda czas wygaśnięcia.
 
 Każda zmiana stanu ma zdarzenie w historii. Zdarzenie jest budowane i walidowane
 przed zmianą stanu, więc błąd walidacji zostawia stan i historię bez zmian.
@@ -38,6 +39,8 @@ class KillSwitch:
         self._paused_bots: set[str] = set()
         self._timed_bot_pauses: dict[str, datetime] = {}
         self._events: list[KillSwitchEvent] = []
+        #: Wygaśnięcia zapisane w historii, których nie zwrócono jeszcze wywołującemu.
+        self._unreported_expiries: list[KillSwitchEvent] = []
 
     # --- Odczyt -----------------------------------------------------------------
 
@@ -77,6 +80,7 @@ class KillSwitch:
         expires_at: datetime | None = None,
     ) -> KillSwitchEvent | None:
         """Wstrzymuje bota ręcznie (``expires_at=None``) albo do podanego czasu."""
+        self._record_expiries()
         if bot_id in self._paused_bots:
             return None
         current_until = self._timed_bot_pauses.get(bot_id)
@@ -107,10 +111,18 @@ class KillSwitch:
         trigger: str,
         expires_at: datetime | None = None,
     ) -> KillSwitchEvent | None:
-        """Podnosi poziom konta. Próba obniżenia tą drogą nic nie robi (idempotencja)."""
+        """Podnosi poziom konta. Próba obniżenia tą drogą nic nie robi (idempotencja).
+
+        ``expires_at`` działa tylko dla ``PAUSE_ACCOUNT``. ``FLATTEN`` obowiązuje zawsze do
+        zdjęcia z konsoli; czas wygaśnięcia jest wtedy pomijany, a nie odrzucany błędem,
+        bo podniesienie poziomu musi zadziałać.
+        """
         if level not in _ACCOUNT_LEVELS:
             msg = f"Poziom {level.name} nie dotyczy konta"
             raise KillSwitchError(msg)
+        if level is KillSwitchLevel.FLATTEN:
+            expires_at = None
+        self._record_expiries()
         if level <= self._account_level:
             return None
         timed = self._active_account_timed()
@@ -164,10 +176,16 @@ class KillSwitch:
         """Zapisuje w historii wygaśnięcie pauz czasowych i usuwa je ze stanu.
 
         Blokada przestaje działać w chwili wygaśnięcia niezależnie od tego wywołania;
-        ono tylko porządkuje stan i dopisuje zdarzenia do dziennika.
+        ono tylko porządkuje stan i dopisuje zdarzenia do dziennika. Zwraca też
+        wygaśnięcia zapisane wcześniej przy okazji innej zmiany stanu, każde raz.
         """
+        self._record_expiries()
+        events, self._unreported_expiries = self._unreported_expiries, []
+        return events
+
+    def _record_expiries(self) -> None:
+        """Zapisuje zaległe wygaśnięcia, zanim nowa zmiana zastąpi lub usunie licznik."""
         now = self._clock.now()
-        events: list[KillSwitchEvent] = []
         for bot_id, until in sorted(self._timed_bot_pauses.items()):
             if until <= now:
                 event = self._event(
@@ -179,7 +197,7 @@ class KillSwitch:
                     initiator=Initiator.RISK_ENGINE,
                 )
                 del self._timed_bot_pauses[bot_id]
-                events.append(self._commit(event))
+                self._unreported_expiries.append(self._commit(event))
         if self._account_timed is not None and self._account_timed[1] <= now:
             event = self._event(
                 scope="account",
@@ -190,8 +208,7 @@ class KillSwitch:
                 initiator=Initiator.RISK_ENGINE,
             )
             self._account_timed = None
-            events.append(self._commit(event))
-        return events
+            self._unreported_expiries.append(self._commit(event))
 
     # --- Zwiększanie ryzyka: tylko konsola z ponownym uwierzytelnieniem ---------
 
@@ -199,6 +216,7 @@ class KillSwitch:
         self, bot_id: str, *, initiator: Initiator, reauthenticated: bool, reason: str
     ) -> KillSwitchEvent:
         self._require_console(initiator, reauthenticated)
+        self._record_expiries()
         if not self.is_bot_paused(bot_id):
             msg = f"Bot {bot_id} nie jest wstrzymany"
             raise KillSwitchError(msg)
@@ -224,6 +242,7 @@ class KillSwitch:
         reason: str,
     ) -> KillSwitchEvent:
         self._require_console(initiator, reauthenticated)
+        self._record_expiries()
         current = self.account_level
         if to_level >= current:
             msg = f"Zdjęcie blokady musi obniżać poziom (obecnie {current.name})"

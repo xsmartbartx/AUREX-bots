@@ -7,15 +7,13 @@ Zaokrąglenia do kroku ceny i ilości są zawsze jawne co do kierunku.
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, InvalidOperation
 
 from aurex_bots.core.errors import PrecisionError, ValidationError
 
 ZERO = Decimal(0)
 ONE = Decimal(1)
 HUNDRED = Decimal(100)
-#: Precyzja obliczeń dokładnych (z zapasem ponad 28 cyfr domyślnego kontekstu).
-_EXACT_PRECISION = 80
 
 
 def to_decimal(value: object) -> Decimal:
@@ -52,45 +50,50 @@ def _check_step(step: Decimal) -> None:
         raise ValidationError(msg)
 
 
-def _exact_units(value: Decimal, step: Decimal) -> tuple[Decimal, bool]:
-    """Część całkowita ``value / step`` (obcięta do zera) i czy jest reszta, bez zaokrągleń.
+def _scaled(value: Decimal, exponent: int) -> int:
+    """``value`` jako liczba całkowita jednostek ``10 ** exponent`` (dokładnie)."""
+    sign, digits, own = value.as_tuple()
+    shift: int = 10 ** (int(own) - exponent)
+    scaled = int("".join(map(str, digits))) * shift
+    return -scaled if sign else scaled
 
-    Dzielenie całkowite i reszta w ``Decimal`` są dokładne, więc wynik nie przeskoczy
-    granicy kroku, jak mogłoby się stać przy zwykłym dzieleniu z precyzją 28 cyfr.
+
+def _divide(value: Decimal, step: Decimal) -> tuple[int, int]:
+    """Dokładne ``divmod(value, step)`` na liczbach całkowitych Pythona.
+
+    ``Decimal`` zaokrągla wyniki do precyzji kontekstu, więc przy długich liczbach
+    mógłby przeskoczyć granicę kroku. Liczby całkowite nie mają tego ograniczenia.
     """
-    with localcontext() as ctx:
-        ctx.prec = _EXACT_PRECISION
-        units = value // step
-        remainder = value - units * step
-    return units, remainder != ZERO
+    exponent = min(int(value.as_tuple().exponent), int(step.as_tuple().exponent))
+    return divmod(_scaled(value, exponent), _scaled(step, exponent))
+
+
+def _multiple(units: int, step: Decimal) -> Decimal:
+    """``units * step`` bez zaokrągleń, z wykładnikiem ``step``."""
+    _, digits, exponent = step.as_tuple()
+    total = units * int("".join(map(str, digits)))
+    sign = 1 if total < 0 else 0
+    return Decimal((sign, tuple(map(int, str(abs(total)))), int(exponent)))
 
 
 def floor_to_step(value: Decimal, step: Decimal) -> Decimal:
     """Największa wielokrotność ``step`` nie większa niż ``value``."""
     _check_step(step)
-    units, inexact = _exact_units(value, step)
-    if inexact and value < ZERO:
-        units -= 1
-    with localcontext() as ctx:
-        ctx.prec = _EXACT_PRECISION
-        return (units * step).quantize(step)
+    units, _ = _divide(value, step)
+    return _multiple(units, step)
 
 
 def ceil_to_step(value: Decimal, step: Decimal) -> Decimal:
     """Najmniejsza wielokrotność ``step`` nie mniejsza niż ``value``."""
     _check_step(step)
-    units, inexact = _exact_units(value, step)
-    if inexact and value > ZERO:
-        units += 1
-    with localcontext() as ctx:
-        ctx.prec = _EXACT_PRECISION
-        return (units * step).quantize(step)
+    units, remainder = _divide(value, step)
+    return _multiple(units + 1 if remainder else units, step)
 
 
 def is_multiple_of(value: Decimal, step: Decimal) -> bool:
     """Czy ``value`` jest całkowitą wielokrotnością ``step``."""
     _check_step(step)
-    return (value % step) == ZERO
+    return _divide(value, step)[1] == 0
 
 
 def pct_of(amount: Decimal, pct: Decimal) -> Decimal:

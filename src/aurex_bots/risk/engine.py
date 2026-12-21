@@ -163,10 +163,11 @@ class RiskEngine:
             f"dane sprzed {age:.1f} s, strumień {'OK' if market.stream_healthy else 'bez pulsu'}",
         )
         if checks.failed:
-            # Obsunięcie konta wymaga kill switcha poziomu 3 niezależnie od tego,
-            # czy da się ocenić samą intencję (np. przy nieświeżych danych).
+            # Straty i obsunięcia zależą od stanu konta i czasu, a nie od rynku, więc ich
+            # żądania kill switcha powstają także wtedy, gdy intencji nie da się ocenić
+            # (np. przy nieświeżych danych).
             if same_ids:
-                self._check_account_drawdown(account, checks)
+                self._check_losses(bot_state, account, effective_limits(bot.risk, limits), checks)
             return self._reject(intent, checks, now)
 
         ctx = _Context(
@@ -202,7 +203,7 @@ class RiskEngine:
         )
         self._check_reconciliation(ctx, checks)
         self._check_order_rate(ctx, checks)
-        self._check_losses(ctx, checks)
+        self._check_losses(bot_state, account, ctx.limits, checks)
         checks.check(
             "instrument_status",
             ctx.instrument.status is InstrumentStatus.ACTIVE,
@@ -361,18 +362,23 @@ class RiskEngine:
             ),
         )
 
-    def _check_losses(self, ctx: _Context, checks: _Checks) -> None:
-        bot, account = ctx.bot_state, ctx.account
+    def _check_losses(
+        self,
+        bot: BotRiskState,
+        account: AccountRiskState,
+        limits: EffectiveLimits,
+        checks: _Checks,
+    ) -> None:
         policy_limits = self._policy.limits
 
         # Pauza po dziennej stracie trwa do północy UTC, nawet gdy wynik się odbije:
         # silnik zgłasza pauzę z czasem wygaśnięcia, a KillSwitch ją przechowuje.
-        midnight = next_utc_midnight(ctx.now)
+        midnight = next_utc_midnight(self._clock.now())
         bot_day = pct_change(bot.equity, bot.day_start_equity)
         checks.check(
             "bot_daily_loss",
-            bot_day > -ctx.limits.bot_daily_loss_pct,
-            f"wynik dnia bota {bot_day:.2f}% (limit -{ctx.limits.bot_daily_loss_pct}%)",
+            bot_day > -limits.bot_daily_loss_pct,
+            f"wynik dnia bota {bot_day:.2f}% (limit -{limits.bot_daily_loss_pct}%)",
             KillSwitchTrigger(
                 level=KillSwitchLevel.PAUSE_BOT,
                 scope="bot",
@@ -395,8 +401,8 @@ class RiskEngine:
         bot_dd = _drawdown_pct(bot.equity, bot.peak_equity)
         checks.check(
             "bot_drawdown",
-            bot_dd < ctx.limits.bot_max_drawdown_pct,
-            f"obsunięcie bota {bot_dd:.2f}% (limit {ctx.limits.bot_max_drawdown_pct}%)",
+            bot_dd < limits.bot_max_drawdown_pct,
+            f"obsunięcie bota {bot_dd:.2f}% (limit {limits.bot_max_drawdown_pct}%)",
             KillSwitchTrigger(
                 level=KillSwitchLevel.PAUSE_BOT, scope="bot", reason="obsunięcie bota"
             ),

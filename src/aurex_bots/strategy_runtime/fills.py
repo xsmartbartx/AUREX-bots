@@ -1,0 +1,20 @@
+"""Wykonanie zlecenia z kontekstem decyzji, z której powstało."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+from aurex_bots.core import Fill
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedFill:
+    fill: Fill
+    #: ``entry``, ``signal`` (wyjście na sygnał strategii) albo ``stop`` (stop-loss).
+    kind: str
+    decision_id: str
+    planned_stop: Decimal | None
+
+
+__all__ = ["RecordedFill"]

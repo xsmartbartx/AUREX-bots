@@ -4,6 +4,7 @@ import io
 import json
 from collections.abc import AsyncGenerator, Sequence
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +12,11 @@ import httpx
 import pytest
 
 from aurex_bots.cli.main import Context, instrument_arg, main, utc_arg
-from aurex_bots.core import FixedClock
+from aurex_bots.core import Candle, FixedClock
 from aurex_bots.integration.kraken import Connected, Disconnected, KrakenRestClient, Subscription
 from aurex_bots.integration.kraken.ws_messages import Heartbeat, parse_ws_message
 from aurex_bots.market_data import MarketStore
+from aurex_bots.market_data.candles import resample
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "kraken"
 ROOT = Path(__file__).resolve().parents[3]
@@ -155,3 +157,61 @@ def test_record_fixtures(ctx: Context, tmp_path: Path) -> None:
         "ticker.json",
         "trades.json",
     ]
+
+
+def test_backtest_reads_only_research_period_and_writes_report(
+    ctx: Context, tmp_path: Path
+) -> None:
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    db = tmp_path / "market.duckdb"
+    hourly = [
+        Candle(
+            instrument_id="BTC/USD.KRAKEN",
+            interval=3600,
+            start=start + timedelta(hours=hour),
+            open=Decimal(1000 + hour),
+            high=Decimal(1001 + hour),
+            low=Decimal(1000 + hour),
+            close=Decimal(1001 + hour),
+            volume=Decimal(100),
+        )
+        for hour in range(60 * 24)
+    ]
+    with MarketStore(db) as store:
+        store.upsert_candles(hourly, source="test")
+        store.upsert_candles(resample(hourly, 86_400), source="test")
+    study = tmp_path / "study.yaml"
+    study.write_text(
+        """
+strategy: time_series_momentum
+strategy_version: "0.1.0"
+card: test
+capital: 10000
+research: { start: 2024-01-15, end: 2024-02-15 }
+frozen: { start: 2024-02-15, end: 2024-03-01 }
+base: { horizons_days: [1, 2, 3], atr_days: 2, stop_atr: 3 }
+horizon_scales: [1]
+stop_atr: [2, 3]
+cscv_blocks: 2
+bootstrap_samples: 1000
+bootstrap_seed: 1
+criteria: { min_dsr: 0.95, max_pbo: 0.25, min_trades: 200 }
+""",
+        encoding="utf-8",
+    )
+    out = tmp_path / "reports" / "backtest.md"
+    pairs = tmp_path / "pairs.json"
+    fees = str(ROOT / "config/fees/kraken-spot.yaml")
+    assert main(["kraken", "instruments", "--out", str(pairs), "--fees", fees], ctx) == 0
+    command = [
+        *("--db", str(db), "backtest", "--study", str(study), "--out", str(out)),
+        *("--bot", str(ROOT / "config/bots/trend-btc-01.example.yaml")),
+        *("--policy", str(ROOT / "config/risk-policy.yaml")),
+        *("--fees", fees),
+        *("--assumptions", str(ROOT / "config/costs/kraken-spot.example.yaml")),
+        *("--pairs", str(pairs)),
+    ]
+    assert main(command, ctx) == 0
+    # 45 dni do 15.02, a nie 60: okres zamrożony nie został przeczytany.
+    assert "45 świec dziennych, 1080 godzinowych" in output(ctx)
+    assert "nie przechodzi bramki B2" in out.read_text(encoding="utf-8")

@@ -1,4 +1,4 @@
-"""Komendy ``aurex-bots``: instrumenty Krakena, historia świec, raport jakości i koszty.
+"""Komendy ``aurex-bots``: instrumenty Krakena, historia świec, jakość, koszty i backtest.
 
 Tylko dane publiczne i obliczenia lokalne. Żadna komenda nie składa zleceń.
 """
@@ -50,10 +50,12 @@ from aurex_bots.processing import (
     calibrate_half_spread_bps,
     load_cost_assumptions,
 )
+from aurex_bots.risk import load_bot_config, load_policy
 
 DEFAULT_DB = Path("data/market.duckdb")
 DEFAULT_PAIRS = Path("data/kraken/asset_pairs.json")
 DEFAULT_FEES = Path("config/fees/kraken-spot.yaml")
+DEFAULT_ASSUMPTIONS = Path("config/costs/kraken-spot.example.yaml")
 #: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
 DEFAULT_OHLCVT_PAIRS = {"XBTUSD": "BTC/USD.KRAKEN", "ETHUSD": "ETH/USD.KRAKEN"}
 
@@ -321,6 +323,57 @@ def cmd_costs(args: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
+# --- backtest -----------------------------------------------------------------------------
+
+
+def cmd_backtest(args: argparse.Namespace, ctx: Context) -> int:
+    # NautilusTrader ładuje się długo, więc tylko tutaj, a nie przy każdej komendzie.
+    from aurex_bots.quant_lab.report import render_report  # noqa: PLC0415
+    from aurex_bots.quant_lab.study import StudyInput, load_study, run_study  # noqa: PLC0415
+
+    config = load_study(args.study)
+    policy = load_policy(args.policy)
+    fees = load_fee_schedule(args.fees)
+    assumptions = {a.instrument_id: a for a in load_cost_assumptions(args.assumptions)}
+    raw_pairs = json.loads(args.pairs.read_text(encoding="utf-8"), parse_float=Decimal)
+    instruments = {
+        p.instrument.instrument_id: p.instrument for p in parse_asset_pairs(raw_pairs, fees=fees)
+    }
+    studies = []
+    for path in args.bot:
+        bot = load_bot_config(path)
+        instrument_id = bot.instrument_ids[0]
+        # Zapytanie kończy się razem z okresem badawczym: danych zamrożonych nie czytamy.
+        with _store(args) as store:
+            daily, hourly = (
+                store.candles(instrument_id, interval, end=config.research.end_ts)
+                for interval in (86_400, 3_600)
+            )
+        ctx.echo(f"{instrument_id}: {len(daily)} świec dziennych, {len(hourly)} godzinowych")
+        source = StudyInput(
+            bot=bot,
+            instrument=instruments[instrument_id],
+            costs=build_cost_model(assumptions[instrument_id], fees),
+            daily=daily,
+            hourly=hourly,
+        )
+        study = run_study(
+            config,
+            source,
+            policy,
+            progress=lambda p: ctx.echo(f"  horyzonty {p.horizons_days}, stop {p.stop_atr} ATR"),
+        )
+        for check in study.checks:
+            mark = "OK" if check.passed else "NIE"
+            ctx.echo(f"  {mark:<3} {check.name}: {check.value} (próg {check.threshold})")
+        studies.append(study)
+    text = render_report(config, policy, studies, generated_at=ctx.clock.now())
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(text, encoding="utf-8")
+    ctx.echo(f"Raport: {args.out}")
+    return 0
+
+
 # --- parser -------------------------------------------------------------------------------
 
 
@@ -394,11 +447,21 @@ def _add_costs(groups: Any) -> None:
     p.add_argument("--instrument", type=instrument_arg, required=True)
     p.add_argument("--notional", required=True, help="nominał w walucie kwotowanej")
     p.add_argument("--adv", required=True, help="średni dzienny obrót w walucie kwotowanej")
-    p.add_argument(
-        "--assumptions", type=Path, default=Path("config/costs/kraken-spot.example.yaml")
-    )
+    p.add_argument("--assumptions", type=Path, default=DEFAULT_ASSUMPTIONS)
     p.add_argument("--fees", type=Path, default=DEFAULT_FEES)
     p.set_defaults(func=cmd_costs)
+
+
+def _add_backtest(groups: Any) -> None:
+    p = groups.add_parser("backtest", help="badanie strategii według jej karty (bramka B2)")
+    p.add_argument("--study", type=Path, required=True, help="np. config/research/….yaml")
+    p.add_argument("--bot", type=Path, action="append", required=True, help="powtarzalne")
+    p.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))
+    p.add_argument("--assumptions", type=Path, default=DEFAULT_ASSUMPTIONS)
+    p.add_argument("--fees", type=Path, default=DEFAULT_FEES)
+    p.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS, help="reguły handlu (AssetPairs)")
+    p.add_argument("--out", type=Path, default=Path("reports/backtest.md"))
+    p.set_defaults(func=cmd_backtest)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -408,6 +471,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_kraken(groups)
     _add_history(groups)
     _add_costs(groups)
+    _add_backtest(groups)
     return parser
 
 

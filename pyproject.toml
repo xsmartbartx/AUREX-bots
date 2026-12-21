@@ -9,6 +9,8 @@ authors = [{ name = "xsmartbartx" }]
 dependencies = [
     "duckdb>=2.0.1",
     "httpx>=0.29.0",
+    "nautilus-trader==1.231.0",
+    "numpy>=2.0",
     "pydantic>=2.14,<3",
     "pyyaml>=6.0.5,<7",
     "websockets>=17.4",
@@ -66,6 +68,22 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src"
 packages = ["aurex_bots"]
 
+# NautilusTrader to moduły Cython bez plików .pyi; typy sprawdzamy na naszej stronie adaptera.
+[[tool.mypy.overrides]]
+module = ["nautilus_trader.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["aurex_bots.strategy_runtime.nautilus", "aurex_bots.quant_lab.backtest"]
+disallow_subclassing_any = false
+
+[tool.uv]
+# nautilus-trader 1.231.0 przypina fsspec 2026.2.0 z luką PYSEC-2026-4217 (wykonanie kodu z
+# pliku „references”). Nie używamy tej funkcji, ale bierzemy wersję z poprawką. Usunąć, gdy
+# nautilus-trader podniesie swoją zależność.
+override-dependencies = ["fsspec>=2026.6.0"]
+
 # --- Tests -----------------------------------------------------------------
 
 [tool.pytest.ini_options]
@@ -104,6 +122,9 @@ forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.processing",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
     "aurex_bots.cli",
 ]
 
@@ -116,6 +137,9 @@ forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.processing",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
     "aurex_bots.cli",
 ]
 
@@ -128,6 +152,9 @@ forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.processing",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
     "aurex_bots.cli",
 ]
 
@@ -139,6 +166,9 @@ forbidden_modules = [
     "aurex_bots.risk",
     "aurex_bots.market_data",
     "aurex_bots.processing",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
     "aurex_bots.cli",
 ]
 
@@ -150,6 +180,9 @@ forbidden_modules = [
     "aurex_bots.risk",
     "aurex_bots.integration",
     "aurex_bots.processing",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
     "aurex_bots.cli",
 ]
 
@@ -159,6 +192,44 @@ type = "forbidden"
 source_modules = ["aurex_bots.processing"]
 forbidden_modules = [
     "aurex_bots.risk",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "strategies zna tylko core i processing: bez giełdy, konta i wielkości pozycji"
+type = "forbidden"
+source_modules = ["aurex_bots.strategies"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.platform",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "strategy_runtime nie zna giełdy, badań ani historii"
+type = "forbidden"
+source_modules = ["aurex_bots.strategy_runtime"]
+forbidden_modules = [
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.quant_lab",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "quant_lab dostaje dane z zewnątrz: bez giełdy i bazy świec"
+type = "forbidden"
+source_modules = ["aurex_bots.quant_lab"]
+forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.cli",

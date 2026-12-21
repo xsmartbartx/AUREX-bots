@@ -1,0 +1,92 @@
+# AUREX Bots
+
+Boty tradingowe dla platformy onenexora, korzystające z analiz terminala AUREX. Każde zlecenie
+przechodzi przez niezależny silnik ryzyka, a bot trafia na rynek dopiero po przejściu bramek:
+backtest, paper trading, pilot z minimalnym kapitałem, skalowanie.
+
+> **Uczciwie o zyskach.** Żadna architektura nie gwarantuje zarobku. Ten system ma znaleźć i
+> potwierdzić przewagę, ograniczać straty, gdy jej brak, i skalować tylko to, co działa na żywo.
+> Nic w tym repozytorium nie jest poradą inwestycyjną. Handel na żywo wymaga wyraźnej decyzji
+> właściciela zapisanej w dzienniku audytu.
+
+## Stan projektu
+
+| Faza | Zakres | Stan |
+| --- | --- | --- |
+| F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: czeka na wybór giełdy (ADR-B05) |
+| F1 | `core`, dane rynkowe, historia, model kosztów | `core` gotowy |
+| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk` gotowy (silnik ryzyka i kill switch) |
+| F3 | Pilot techniczny na żywo | Nie rozpoczęty, wymaga Twojej zgody |
+| F4–F6 | Sygnały, modele ML, skalowanie | Nie rozpoczęte |
+
+Szczegóły kroków: [`docs/roadmap.md`](docs/roadmap.md).
+
+## Cel i zakres wersji 1
+
+Zarabiać tylko tam, gdzie przewaga jest potwierdzona na żywo, i tracić mało tam, gdzie jej nie
+ma. Skuteczność mierzymy wynikiem netto po kosztach i w relacji do ryzyka, nie odsetkiem
+trafionych transakcji.
+
+- **Kapitał:** wyłącznie właściciela. Brak środków klientów.
+- **Rynek na start:** krypto spot (później kontrakty perpetual) na giełdzie z zezwoleniem MiCA (CASP).
+- **Horyzont:** od godzin do dni. Bez HFT.
+- **Automatyzacja:** start od L1 (bot proponuje, właściciel zatwierdza każde zlecenie).
+
+Mierniki sukcesu i progi awansu: [`docs/validation-methodology.md`](docs/validation-methodology.md).
+
+## Architektura w skrócie
+
+Jedna droga na rynek: strategia → silnik ryzyka → moduł wykonania → giełda. Żaden komponent,
+także AI, nie składa zleceń poza tą drogą. Opis: [`docs/architecture.md`](docs/architecture.md),
+moduły: [`docs/modules.md`](docs/modules.md).
+
+```
+src/aurex_bots/
+  core/       modele domeny, kwoty Decimal, czas UTC, błędy (bez zależności)
+  risk/       polityka ryzyka, silnik ryzyka, kill switch (zależy tylko od core)
+  platform/   logi JSON w schemacie repozytorium z maskowaniem sekretów
+config/
+  risk-policy.yaml          polityka ryzyka v1
+  bots/*.example.yaml       przykładowe konfiguracje botów
+docs/                       architektura, polityka ryzyka, ADR-y, runbooki, plan
+tests/                      testy jednostkowe i testy własności (Hypothesis)
+```
+
+Granice warstw sprawdza `import-linter` w CI (np. `risk` nie może importować niczego poza `core`).
+
+## Uruchomienie lokalne
+
+Wymagania: Python 3.12+ i [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync                      # instalacja zależności z uv.lock
+uv run pytest                # testy
+uv run ruff check . && uv run ruff format --check .
+uv run mypy                  # typy (strict)
+uv run lint-imports          # granice warstw
+```
+
+Pełna sekwencja CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+## Bezpieczeństwo
+
+- Klucze giełdowe tylko do handlu (bez wypłat), z listą IP, w sejfie. Nigdy w repozytorium,
+  czacie, logach ani zmiennych CI. Szczegóły: [`docs/security.md`](docs/security.md).
+- Logi maskują pola wyglądające na sekrety (`aurex_bots.platform.logging.redact`).
+
+## Dokumentacja
+
+| Dokument | Zawartość |
+| --- | --- |
+| [`docs/system-overview.md`](docs/system-overview.md) | Podsumowanie i przepływ jednego zlecenia |
+| [`docs/architecture.md`](docs/architecture.md) | Architektura, decyzja ADR-0013 |
+| [`docs/modules.md`](docs/modules.md) | Moduły i ich granice |
+| [`docs/risk-policy.md`](docs/risk-policy.md) | Limity, kill switch, zasada asymetrii |
+| [`docs/validation-methodology.md`](docs/validation-methodology.md) | Backtest, walidacja, bramki B1–B4 |
+| [`docs/signal-sources.md`](docs/signal-sources.md) | Weryfikacja źródeł sygnałów |
+| [`docs/strategies-and-models.md`](docs/strategies-and-models.md) | Strategie bazowe i modele ML |
+| [`docs/security.md`](docs/security.md) | Klucze, strefy sieciowe, zagrożenia TB-01–TB-08 |
+| [`docs/compliance.md`](docs/compliance.md) | Regulacje w Polsce i UE |
+| [`docs/roadmap.md`](docs/roadmap.md) | Plan działania krok po kroku |
+| [`docs/adr/`](docs/adr/) | Decyzje architektoniczne ADR-B01–B07 |
+| [`docs/source/`](docs/source/) | Pełny dokument źródłowy planu (v0.1) |

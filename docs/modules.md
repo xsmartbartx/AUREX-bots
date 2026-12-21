@@ -1,0 +1,41 @@
+# Moduły
+
+> Źródło: [`docs/source/aurex-bots-architektura-i-plan.md`](source/aurex-bots-architektura-i-plan.md), wersja 0.1 z 21.12.2026. Zmiany wprowadzamy tutaj; dokument źródłowy zostaje bez zmian jako zapis decyzji.
+
+| Moduł | Warstwa | Odpowiada za | Nie może |
+| --- | --- | --- | --- |
+| `core` | Core | Modele domeny (instrument, sygnał, intencja, zlecenie, transakcja, pozycja), kwoty w arytmetyce dziesiętnej, czas UTC, błędy | Zawierać logiki biznesowej |
+| `market-data` | Moduły | Strumienie cen i arkusza zleceń z giełdy, historia, kontrola jakości i świeżości | Podać przeterminowanych danych bez flagi |
+| `signal-hub` | Moduły | Pobieranie, normalizacja i deduplikacja sygnałów; wirtualny handel na każdym sygnale; karta wyników źródła | Przekazać sygnału ze źródła bez statusu „zatwierdzone” |
+| `quant-lab` | Moduły | Badania, backtest, cechy point-in-time, trening modeli, rejestr modeli | Wdrożyć modelu z pominięciem bramek |
+| `strategy-runtime` | Moduły | Uruchamianie botów na silniku; wynikiem jest intencja pozycji, nie zlecenie | Wysyłać zleceń bezpośrednio |
+| `risk` | Moduły, krytyczny | Wielkość pozycji, limity, wyłączniki, kontrola przed każdym zleceniem | Zostać pominięty; zmieniać logiki strategii |
+| `execution` | Moduły, krytyczny | Zlecenia, idempotencja, rekonsyliacja z giełdą, adaptery paper i live | Przyjąć zlecenia bez decyzji `risk` |
+| `ledger` | Moduły | Niezmienny dziennik zdarzeń, wynik, raporty, eksport do rozliczeń | Nadpisać zdarzenia |
+| `watchdog` | Moduły, osobny host | Nadzór pracy, kill switch, awaryjne zamykanie pozycji | Otworzyć pozycji |
+| `integration` | Platforma | Jedyne wyjście do sieci: adaptery giełd, API AUREX, źródła sygnałów, powiadomienia | Przekazywać surowych odpowiedzi dalej |
+| `analysis` | Platforma | Inferencja modeli ML; cechy z modeli językowych (np. klasyfikacja newsów) przez `integration` | Mieć jakąkolwiek drogę do zleceń |
+| `processing` | Platforma | Deterministyczne obliczenia: wskaźniki, cechy, wynik, miary ryzyka | Czytać i pisać zasobów zewnętrznych |
+| `validation`, `logging` | Platforma | Schematy na każdej granicy; logi w schemacie repozytorium; dziennik audytu | Zapisywać kluczy, tokenów i danych osobowych |
+| `security` | Security | Tożsamość (OIDC onenexora), role, ponowne uwierzytelnienie, dostęp do sejfu kluczy | Zmieniać logiki biznesowej |
+| `api`, `console-web` | Interfejs | REST i WebSocket dla konsoli i widżetu w AUREX | Udostępnić akcji zwiększającej ryzyko bez ponownego uwierzytelnienia |
+| `pipeline` | Pipeline | CI/CD; harmonogram: dane historyczne, retrening, raporty nocne | Zawierać logiki biznesowej |
+
+## Model danych
+
+| Encja | Kluczowe pola |
+| --- | --- |
+| Instrument | Identyfikator wewnętrzny, giełda, symbol, typ (spot, perpetual), waluta, krok ceny i ilości, status |
+| Konto i subkonto | Giełda, odnośnik do klucza w sejfie (nigdy sam klucz), przydzielony kapitał, limity |
+| Bot | Strategia, wersja kodu, wersja modelu, tryb L0–L3, etap cyklu życia, budżet ryzyka |
+| Sygnał | Źródło, czas odbioru, instrument, kierunek, wejście, stop, cele, horyzont, hash treści, status parsowania |
+| Karta wyników źródła | Okno, liczba sygnałów, wartość oczekiwana z przedziałem ufności, obsunięcie, status |
+| Intencja | Bot, instrument, pozycja docelowa, uzasadnienie, odnośniki do cech i sygnałów |
+| Decyzja ryzyka | Intencja, wynik (akceptacja, przycięcie, odrzucenie), sprawdzone limity, powód |
+| Zlecenie | Identyfikator klienta, typ, cena, ilość, stop-loss, status, znaczniki czasu |
+| Transakcja | Zlecenie, cena, ilość, prowizja, czas giełdy, czas odbioru |
+| Pozycja | Konto, instrument, ilość, średnia cena, wynik niezrealizowany |
+| Migawka wyniku | Bot, konto, czas, kapitał, wynik zrealizowany i niezrealizowany |
+| Zdarzenie kill switch | Poziom, wyzwalacz, inicjator, czas, stan przed i po |
+| Wersja modelu i eksperyment | Wersja danych, kod, parametry, metryki, liczba prób, etap |
+| Zdarzenie audytu | Aktor, akcja, obiekt, czas, wynik |

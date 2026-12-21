@@ -1,0 +1,98 @@
+[project]
+name = "aurex-bots"
+version = "0.1.0"
+description = "AUREX Bots: boty tradingowe z niezależnym silnikiem ryzyka, korzystające z analiz terminala AUREX."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+authors = [{ name = "xsmartbartx" }]
+dependencies = [
+    "pydantic>=2.14,<3",
+    "pyyaml>=6.0.5,<7",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.177",
+    "import-linter>=2.18",
+    "mypy>=2.5",
+    "pytest>=9.2",
+    "pytest-cov>=7.1",
+    "ruff>=0.17.8",
+    "types-PyYAML>=6.0.12",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aurex_bots"]
+
+# --- Lint ------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "B", "UP", "N", "S", "C4", "DTZ", "SIM", "RUF", "PT", "RET", "ARG", "PL",
+]
+ignore = [
+    "PLR0913",  # domain constructors legitimately take many arguments
+    "PLR2004",  # magic values are fine in tests and limit tables
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "ARG"]
+
+# --- Types -----------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+packages = ["aurex_bots"]
+
+# --- Tests -----------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "property: property-based tests (Hypothesis)",
+]
+
+[tool.coverage.run]
+source = ["aurex_bots"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 80
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+]
+
+# --- Architecture contracts (warstwy z ADR-0001 i ADR-B06) -----------------
+
+[tool.importlinter]
+root_package = "aurex_bots"
+
+[[tool.importlinter.contracts]]
+name = "core nie zależy od żadnego innego modułu"
+type = "forbidden"
+source_modules = ["aurex_bots.core"]
+forbidden_modules = ["aurex_bots.risk", "aurex_bots.platform"]
+
+[[tool.importlinter.contracts]]
+name = "risk zależy tylko od core (czysty, deterministyczny)"
+type = "forbidden"
+source_modules = ["aurex_bots.risk"]
+forbidden_modules = ["aurex_bots.platform"]

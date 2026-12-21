@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.32"
+
+jobs:
+  quality:
+    name: Lint, typy, granice warstw, testy
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Instalacja uv
+        run: python -m pip install "uv==${UV_VERSION}"
+
+      - name: Zależności z uv.lock
+        run: uv sync --locked --python "${{ matrix.python-version }}"
+
+      - name: Ruff (lint)
+        run: uv run ruff check .
+
+      - name: Ruff (format)
+        run: uv run ruff format --check .
+
+      - name: Mypy (strict)
+        run: uv run mypy
+
+      - name: Granice warstw (import-linter)
+        run: uv run lint-imports
+
+      - name: Testy z pokryciem (80% ogółem)
+        run: uv run pytest --cov --cov-report=term-missing --cov-report=xml
+
+      - name: Pokrycie modułów krytycznych (90%)
+        run: >
+          uv run coverage report
+          --include="src/aurex_bots/core/*,src/aurex_bots/risk/*"
+          --fail-under=90
+
+  security:
+    name: Audyt zależności i sekretów
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Instalacja uv
+        run: python -m pip install "uv==${UV_VERSION}"
+
+      - name: Audyt podatności zależności (pip-audit)
+        run: |
+          uv export --locked --no-emit-project --format requirements-txt > /tmp/requirements.txt
+          uvx --from "pip-audit==2.10.1" pip-audit --strict --disable-pip --require-hashes -r /tmp/requirements.txt
+
+      - name: Brak sekretów w repozytorium
+        run: |
+          # Prosty strażnik; docelowo gitleaks z przypiętą wersją (TB-06).
+          if git grep -nE '(BEGIN (RSA|EC|OPENSSH) PRIVATE KEY|api[_-]?secret\s*[:=]\s*["'"'"'][A-Za-z0-9+/]{16,})' -- . ':!*.md'; then
+            echo "Znaleziono coś, co wygląda na sekret." >&2
+            exit 1
+          fi

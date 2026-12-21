@@ -1,0 +1,50 @@
+import io
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from aurex_bots.core import KillSwitchLevel, Severity
+from aurex_bots.platform.logging import REDACTED, configure_logging, get_logger, redact
+
+
+def test_redacts_nested_secrets() -> None:
+    data = {
+        "venue": "KRAKEN",
+        "api_key": "abc",
+        "nested": {"apiSecret": "x", "Authorization": "Bearer y", "items": [{"token": "t"}]},
+        "otp_code": "123456",
+    }
+    result = redact(data)
+    assert result["venue"] == "KRAKEN"
+    assert result["api_key"] == REDACTED
+    assert result["nested"]["apiSecret"] == REDACTED
+    assert result["nested"]["Authorization"] == REDACTED
+    assert result["nested"]["items"][0]["token"] == REDACTED
+    assert result["otp_code"] == REDACTED
+
+
+def test_log_line_follows_repository_schema() -> None:
+    stream = io.StringIO()
+    configure_logging(stream=stream)
+    log = get_logger("risk")
+    log.event(
+        "risk.decision",
+        Severity.INFO,
+        outcome="accepted",
+        quantity=Decimal("0.01784"),
+        at=datetime(2026, 12, 21, tzinfo=UTC),
+        level=KillSwitchLevel.NONE,
+        password="hunter2",  # noqa: S106
+    )
+    log.event("webhook.bad_secret", Severity.SECURITY, source="tradingview")
+
+    first, second = (json.loads(line) for line in stream.getvalue().splitlines())
+    assert set(first) == {"timestamp", "module", "event", "severity", "details"}
+    assert first["module"] == "risk"
+    assert first["event"] == "risk.decision"
+    assert first["severity"] == "INFO"
+    assert first["details"]["quantity"] == "0.01784"
+    assert first["details"]["at"] == "2026-12-21T00:00:00+00:00"
+    assert first["details"]["level"] == 0
+    assert first["details"]["password"] == REDACTED
+    assert second["severity"] == "SECURITY"

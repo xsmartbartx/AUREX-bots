@@ -1,0 +1,28 @@
+# ADR-B06: Silnik ryzyka jako jedyna droga do zleceń
+
+- **Status:** Proponowana (21.12.2026); wdrożona w kodzie (`src/aurex_bots/risk/`)
+
+## Kontekst
+
+Strategie, modele ML i sygnały zewnętrzne mogą się mylić, a treści z newsów i komunikatorów
+mogą zawierać prompt injection. Żaden z tych komponentów nie może samodzielnie złożyć zlecenia.
+
+## Decyzja
+
+1. Strategia zwraca `PositionIntent` (kierunek, stop-loss, pewność, uzasadnienie), nigdy
+   zlecenie ani wielkość nowej pozycji.
+2. `RiskEngine.evaluate` jest jedyną funkcją, która zamienia intencję w `RiskDecision`
+   z ilością i ceną graniczną. Jest deterministyczna i nie wykonuje I/O.
+3. `Order.from_decision` tworzy zlecenie tylko z decyzji zaakceptowanej; identyfikator klienta
+   wynika z identyfikatora decyzji (idempotencja przy ponowieniu).
+4. Granice są sprawdzane automatycznie przez `import-linter` w CI:
+   - `core` nie importuje żadnego innego modułu,
+   - `risk` importuje tylko `core`.
+   Przy dodaniu `execution`, `strategy-runtime` i `analysis` dochodzą kontrakty:
+   strategia i `analysis` nie mogą importować `execution`, a `execution` przyjmuje wyłącznie
+   `RiskDecision`.
+
+## Konsekwencje
+
+- Każda odmowa ma listę sprawdzonych limitów i powód, który trafia do `ledger`.
+- Moduły krytyczne (`core`, `risk`) wymagają 90% pokrycia testami; `risk` ma testy własności.

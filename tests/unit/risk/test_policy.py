@@ -1,0 +1,157 @@
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from aurex_bots.core import ConfigurationError, RiskPolicyError
+from aurex_bots.risk import (
+    HARD_CEILINGS,
+    RiskPolicy,
+    apply_due_changes,
+    check_bot_against_policy,
+    effective_limits,
+    load_bot_config,
+    load_policy,
+    plan_limit_changes,
+)
+from tests import factories as f
+
+
+class TestLimits:
+    def test_defaults_match_documented_policy(self) -> None:
+        limits = f.limits()
+        assert limits.max_risk_per_trade_pct == Decimal(1)
+        assert limits.bot_daily_loss_pct == Decimal(2)
+        assert limits.account_daily_loss_pct == Decimal(3)
+        assert limits.bot_max_drawdown_pct == Decimal(10)
+        assert limits.account_max_drawdown_pct == Decimal(15)
+        assert limits.max_effective_leverage == Decimal(2)
+        assert limits.max_instrument_exposure_pct == Decimal(25)
+        assert limits.correlation_threshold == Decimal("0.7")
+        assert limits.price_band_pct == Decimal(1)
+        assert limits.max_orders_per_minute == 10
+        assert limits.max_data_age_seconds == 5
+        assert limits.reconciliation_tolerance_seconds == 60
+        assert limits.limit_increase_delay_hours == 24
+
+    @pytest.mark.parametrize("name", sorted(HARD_CEILINGS))
+    def test_hard_ceilings_cannot_be_exceeded(self, name: str) -> None:
+        too_high = HARD_CEILINGS[name] + Decimal(1)
+        value: object = (
+            int(too_high) if name.startswith(("max_orders", "max_data", "recon")) else str(too_high)
+        )
+        if name == "correlation_threshold":
+            value = "0.99"
+        with pytest.raises((RiskPolicyError, ValidationError)):
+            f.limits(**{name: value})
+
+    def test_typo_like_value_rejected(self) -> None:
+        with pytest.raises(RiskPolicyError):
+            f.limits(risk_per_trade_pct="50", max_risk_per_trade_pct="1")
+
+    def test_per_trade_not_above_its_cap(self) -> None:
+        with pytest.raises(ValidationError, match="max_risk_per_trade_pct"):
+            f.limits(risk_per_trade_pct="1.5", max_risk_per_trade_pct="1")
+
+    def test_delay_cannot_be_shorter_than_24h(self) -> None:
+        with pytest.raises(ValidationError):
+            f.limits(limit_increase_delay_hours=1)
+
+
+class TestPolicy:
+    def test_instrument_in_one_group_only(self) -> None:
+        with pytest.raises(ValidationError, match="należy do grup"):
+            f.policy(groups={"a": [f.BTC], "b": [f.BTC, f.ETH]})
+
+    def test_group_of(self) -> None:
+        policy = f.policy(groups={"majors": [f.BTC, f.ETH]})
+        assert policy.group_of(f.BTC) == (f.BTC, f.ETH)
+        assert policy.group_of("SOLUSD.KRAKEN") == ("SOLUSD.KRAKEN",)
+
+    def test_bot_against_policy(self) -> None:
+        assert check_bot_against_policy(f.bot(), f.limits()) == []
+        loose = f.bot(
+            risk={
+                "risk_per_trade_pct": "2",
+                "daily_loss_limit_pct": "3",
+                "max_drawdown_pct": "10",
+                "max_effective_leverage": "3",
+                "max_orders_per_minute": 30,
+            }
+        )
+        violations = check_bot_against_policy(loose, f.limits())
+        assert len(violations) == 4
+
+    def test_effective_limits_take_minimum(self) -> None:
+        eff = effective_limits(f.bot().risk, f.limits(max_effective_leverage="1.5"))
+        assert eff.max_effective_leverage == Decimal("1.5")
+        assert eff.risk_per_trade_pct == Decimal("0.5")
+
+
+class TestAsymmetry:
+    def test_decrease_is_immediate_increase_waits_24h(self) -> None:
+        current = f.limits()
+        proposed = f.limits(bot_daily_loss_pct="1.5", max_effective_leverage="3")
+        changes = {c.field: c for c in plan_limit_changes(current, proposed, requested_at=f.NOW)}
+        assert set(changes) == {"bot_daily_loss_pct", "max_effective_leverage"}
+        assert not changes["bot_daily_loss_pct"].increases_risk
+        assert changes["bot_daily_loss_pct"].effective_at == f.NOW
+        assert changes["max_effective_leverage"].increases_risk
+        assert changes["max_effective_leverage"].effective_at == f.NOW + timedelta(hours=24)
+
+    def test_longer_delay_reduces_risk(self) -> None:
+        changes = plan_limit_changes(
+            f.limits(), f.limits(limit_increase_delay_hours=48), requested_at=f.NOW
+        )
+        assert len(changes) == 1
+        assert not changes[0].increases_risk
+
+    def test_shorter_delay_is_increase(self) -> None:
+        current = f.limits(limit_increase_delay_hours=48)
+        changes = plan_limit_changes(current, f.limits(), requested_at=f.NOW)
+        assert changes[0].increases_risk
+        # Karencja liczona z obecnej polityki (48 h), nie z proponowanej.
+        assert changes[0].effective_at == f.NOW + timedelta(hours=48)
+
+    def test_apply_due_changes(self) -> None:
+        current = f.limits()
+        proposed = f.limits(bot_daily_loss_pct="1.5", max_orders_per_minute=20)
+        changes = plan_limit_changes(current, proposed, requested_at=f.NOW)
+
+        now_limits = apply_due_changes(current, changes, now=f.NOW)
+        assert now_limits.bot_daily_loss_pct == Decimal("1.5")
+        assert now_limits.max_orders_per_minute == 10
+
+        later = apply_due_changes(current, changes, now=f.NOW + timedelta(hours=24))
+        assert later.max_orders_per_minute == 20
+        assert apply_due_changes(current, (), now=f.NOW) is current
+
+
+class TestLoading:
+    root = Path(__file__).resolve().parents[3]
+
+    def test_repository_policy_is_valid(self) -> None:
+        policy = load_policy(self.root / "config" / "risk-policy.yaml")
+        assert isinstance(policy, RiskPolicy)
+        assert policy.limits.max_risk_per_trade_pct == Decimal("1.0")
+        assert policy.limits.correlation_threshold == Decimal("0.7")
+
+    def test_example_bots_are_valid_and_within_policy(self) -> None:
+        policy = load_policy(self.root / "config" / "risk-policy.yaml")
+        bots = sorted((self.root / "config" / "bots").glob("*.yaml"))
+        assert bots
+        for path in bots:
+            bot = load_bot_config(path)
+            assert check_bot_against_policy(bot, policy.limits) == [], path.name
+
+    def test_missing_or_broken_file(self, tmp_path: Path) -> None:
+        with pytest.raises(ConfigurationError):
+            load_policy(tmp_path / "missing.yaml")
+        broken = tmp_path / "broken.yaml"
+        broken.write_text("limits: [unclosed", encoding="utf-8")
+        with pytest.raises(ConfigurationError):
+            load_policy(broken)
+        with pytest.raises(ConfigurationError):
+            load_bot_config(broken)

@@ -1,0 +1,83 @@
+# Plan działania
+
+> Źródło: [`docs/source/aurex-bots-architektura-i-plan.md`](source/aurex-bots-architektura-i-plan.md), wersja 0.1 z 21.12.2026. Ten plik jest aktualizowany po każdym kroku.
+
+## Plan działania krok po kroku
+
+**Pierwsze realne zlecenia (pilot techniczny na minimalnych pozycjach) po ok. 8–12 tygodniach; zewnętrzne sygnały i modele ML dochodzą po pilocie i przechodzą te same bramki.** Pierwszy bot z ML na żywo realnie po 5–7 miesiącach. Szacunki zakładają jedną osobę z AI i są do ponownej oceny po fazie F2, tak jak w planie AUREX.
+
+```mermaid
+flowchart TB
+    F0["F0 · Decyzje i fundamenty · 1–2 tyg."] -->|"G0: ADR-y zaakceptowane, polityka ryzyka podpisana"| F1["F1 · Dane i laboratorium · 2–3 tyg."]
+    F1 -->|"G1: co najmniej 2 lata czystej historii, model kosztów"| F2["F2 · Silnik, ryzyko i paper trading · 5–7 tyg."]
+    F2 -->|"G2: testy risk, kill switch, 2 tygodnie paper"| F3["F3 · Pilot techniczny na żywo · co najmniej 4 tyg."]
+    F3 -->|"G3: zero rozbieżności"| F6["F6 · Skalowanie · ciągle"]
+    F2 -->|"równolegle z pilotem"| F4["F4 · Sygnały · 2–3 tyg."]
+    F4 -->|"G4: karty wyników"| F5["F5 · Modele ML v1 · 3–5 tyg."]
+    F5 -->|"G5: ML bije bazę (B2)"| ML["Boty z ML przez B3 i B4 · co najmniej 8 tyg."]
+    ML --> F6
+```
+
+Ścieżka F0–F3 prowadzi do handlu na żywo. Sygnały i modele (F4, F5) startują równolegle z pilotem i dołączają do skalowania dopiero po bramkach B3 i B4.
+
+**Kolejność względem AUREX.** Fazy F0–F3 nie zależą od AUREX, bo dane do handlu przychodzą z giełdy. Faza F4 potrzebuje API analiz AUREX, czyli jego etapu 2. Przy jednej osobie proponowana kolejność: AUREX etap 1, boty F0–F2, AUREX etap 2 w czasie pilotu F3, boty F4–F5, dalsze etapy AUREX równolegle z F6.
+
+**Kroki budowy.** Każdy krok to jedna sesja pracy z jasnym wynikiem, realizowana po kolei.
+
+1. **F0.** Odpowiedzi na otwarte pytania, wybór rynku i giełdy, akceptacja ADR-0013. — _◐ w toku: pytania zadane, wybór giełdy czeka na właściciela_
+2. **F0.** Repozytorium `aurex-bots` w układzie standardów `COPILOT-PROMPTS` (z poprawkami z punktu 6.2 definicji AUREX) i CI z pełną sekwencją etapów. — _✓ zrobione; zgodność ze szczegółami `COPILOT-PROMPTS` do potwierdzenia, bo repozytorium standardów nie było dostępne w tej sesji_
+3. **F0.** ADR-B01 do ADR-B07 oraz polityka ryzyka v1 w `docs/risk-policy.md`. — _◐ w toku: ADR-B01–B07 jako propozycje, polityka ryzyka v1 do zatwierdzenia_
+4. **F1.** `core`: modele domeny, kwoty dziesiętne, czas UTC, błędy, schematy Pydantic. — _✓ zrobione_
+5. **F1.** `market-data`: strumień WebSocket i REST wybranej giełdy przez `integration`, zapis do TimescaleDB, kontrola świeżości i luk. — _○ do zrobienia_
+6. **F1.** Historia: co najmniej 2 lata danych w Parquet z DuckDB i raport jakości. — _○ do zrobienia_
+7. **F1.** Model kosztów: prowizje, spread, poślizg i finansowanie, skalibrowane do cennika giełdy. — _○ do zrobienia_
+8. **F2.** Integracja NautilusTrader i pierwszy backtest strategii bazowej na naszych danych. — _○ do zrobienia_
+9. **F2.** `risk`: kontrole przed zleceniem, wielkość pozycji, limity, wyłączniki i testy własności. — _✓ zrobione wcześniej (nie zależy od giełdy): silnik ryzyka, kill switch, testy własności_
+10. **F2.** `execution`: adapter paper, idempotencja, rekonsyliacja. — _○ do zrobienia_
+11. **F2.** `ledger`: dziennik zdarzeń, wynik, raport dzienny. — _○ do zrobienia_
+12. **F2.** `watchdog` i kill switch na osobnym serwerze oraz pierwsze ćwiczenie trzech poziomów. — _○ do zrobienia_
+13. **F2.** Monitoring i alerty: Grafana, Telegram, telefon. — _○ do zrobienia_
+14. **F2.** `api` i `console-web` w wersji MVP: boty, pozycje, wynik, limity, kill switch, kolejka zatwierdzeń L1. — _○ do zrobienia_
+15. **F2.** Paper trading 2–3 strategii bazowych przez co najmniej 2 tygodnie. — _○ do zrobienia_
+16. **F3.** Adapter live, sejf kluczy, subkonto i pilot techniczny na minimalnych pozycjach. — _○ do zrobienia_
+17. **F3.** Przegląd tygodniowy: live kontra paper kontra backtest; kalibracja kosztów. — _○ do zrobienia_
+18. **F4.** `signal-hub`: format sygnału, webhook TradingView, konektor API AUREX i wybrane źródła. — _○ do zrobienia_
+19. **F4.** Wirtualny handel na sygnałach i karty wyników źródeł. — _○ do zrobienia_
+20. **F5.** Cechy point-in-time i etykiety potrójnej bariery w `quant-lab`. — _○ do zrobienia_
+21. **F5.** Modele v1 (reżim, zmienność, meta-labeling) z walidacją walk-forward, purged k-fold i rejestrem MLflow. — _○ do zrobienia_
+22. **F5.** Champion/challenger i bramki awansu w konsoli. — _○ do zrobienia_
+23. **F6.** Alokator kapitału między botami (L3) i reguły skalowania. — _○ do zrobienia_
+24. **F6.** Automatyczny retrening według harmonogramu i dryfu, z awansem tylko do paper. — _○ do zrobienia_
+25. **F6.** Bramka prawna przed jakąkolwiek usługą dla użytkowników onenexora. — _○ do zrobienia_
+
+## Stan odpowiedzi na otwarte pytania (21.12.2026)
+
+Dopóki właściciel nie odpowie inaczej, praca idzie według założeń domyślnych z dokumentu.
+
+| Pytanie | Założenie robocze | Status |
+| --- | --- | --- |
+| Rynek i miejsce wykonania | Krypto spot na giełdzie z zezwoleniem CASP; rekomendacja: Kraken | Czeka na wybór (ADR-B05) |
+| Kapitał | Wyłącznie właściciela | Założenie domyślne |
+| Horyzont | Od godzin do dni (świece 1h–4h) | Założenie domyślne |
+| Tryb startowy | L1: każde zlecenie zatwierdza właściciel | Założenie domyślne |
+| „Sprawdzone sygnały” | Do ustalenia przed fazą F4 | Pytanie otwarte |
+| Kolejność względem AUREX | Boty F0–F2 teraz, na prośbę właściciela | Założenie domyślne |
+| Budżet miesięczny | Do ustalenia przed krokiem 5 (serwer, dane) | Pytanie otwarte |
+| Nazwa i adres | „AUREX Bots”, `bots.onenexora.com` | Założenie domyślne |
+| Język dokumentacji | Dokumentacja po polsku, kod i identyfikatory po angielsku | Założenie domyślne |
+
+**Handel na żywo (F3) nie ruszy bez wyraźnej decyzji właściciela** zapisanej w dzienniku audytu i bez przejścia checklisty [`runbooks/go-live-checklist.md`](runbooks/go-live-checklist.md).
+
+## Otwarte pytania (z dokumentu źródłowego)
+
+**Odpowiedzi na te pytania zamykają fazę F0 i ustalają założenia z sekcji „Cele, zakres i mierniki sukcesu”.**
+
+- [ ] Rynek i miejsce wykonania na start: krypto (która giełda), akcje, ETF i futures przez Interactive Brokers, czy forex?
+- [ ] Kapitał: tylko Twój lub firmy, czy w przyszłości także użytkowników onenexora?
+- [ ] Horyzont: intraday (minuty do godzin) czy swing (dni do tygodni)?
+- [ ] Tryb startowy: L1 z Twoim zatwierdzaniem każdego zlecenia czy od razu L2 w limitach?
+- [ ] Jakie konkretnie „sprawdzone sygnały” masz na myśli: kanały, dostawcy, własne alerty TradingView?
+- [ ] Kto buduje i w jakiej kolejności względem AUREX: boty najpierw czy według propozycji z planu?
+- [ ] Miesięczny budżet na serwery, dane i ewentualne płatne sygnały.
+- [ ] Nazwa produktu i adres: „AUREX Bots” i `bots.onenexora.com`, czy inaczej?
+- [ ] Język dokumentacji w repozytorium: polski czy angielski, jak definicja AUREX?

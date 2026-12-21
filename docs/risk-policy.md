@@ -1,0 +1,76 @@
+# Polityka ryzyka i kill switch
+
+> Źródło: [`docs/source/aurex-bots-architektura-i-plan.md`](source/aurex-bots-architektura-i-plan.md), wersja 0.1 z 21.12.2026. Konfiguracja: [`config/risk-policy.yaml`](../config/risk-policy.yaml). Kod: `src/aurex_bots/risk/`.
+
+## Zarządzanie ryzykiem i kill switch
+
+**Silnik ryzyka jest jedyną bramą na rynek i ma prawo weta wobec każdej strategii i każdego modelu.** Wartości poniżej to ostrożne ustawienia startowe do zatwierdzenia przez Ciebie, a nie rekomendacja inwestycyjna.
+
+| Limit | Wartość startowa | Działanie po przekroczeniu |
+| --- | --- | --- |
+| Ryzyko na transakcję | 0,25–0,5% kapitału bota, maks. 1% | Zlecenie zmniejszone lub odrzucone |
+| Dzienna strata bota | 2% kapitału bota | Bot wstrzymany do północy UTC |
+| Dzienna strata konta | 3% kapitału konta | Wszystkie boty wstrzymane |
+| Obsunięcie bota od szczytu | 10% | Bot wstrzymany; powrót przez bramkę paper |
+| Obsunięcie konta od szczytu | 15% | Kill switch poziomu 3 |
+| Dźwignia efektywna | maks. 2x | Zlecenie odrzucone |
+| Ekspozycja na instrument | maks. 25% kapitału konta (nominał) | Zlecenie przycięte |
+| Pozycje skorelowane | Grupa o korelacji powyżej 0,7 liczona jak jedna pozycja | Zlecenie przycięte |
+| Kontrola ceny | Limit ceny w paśmie ±1% od środka rynku; maksymalny nominał zlecenia | Zlecenie odrzucone |
+| Częstotliwość | maks. 10 zleceń na minutę na bota | Bot wstrzymany |
+| Świeżość danych | Dane starsze niż 5 s lub brak pulsu strumienia | Brak nowych zleceń |
+| Rekonsyliacja | Rozbieżność trwająca dłużej niż 60 s | Konto wstrzymane |
+
+**Kill switch ma trzy poziomy.**
+
+1. **Pauza bota.** Bot nie otwiera nowych pozycji. Otwarte pozycje chronią stop-lossy.
+2. **Pauza konta.** Wszystkie boty wstrzymane, otwarte zlecenia anulowane.
+3. **Zamknięcie.** Wszystkie pozycje zamknięte, zlecenia anulowane, handel zablokowany do ręcznego odblokowania.
+
+Uruchamiają go limity z tabeli, `watchdog` (utrata pulsu, seria odrzuceń giełdy) albo Ty: przyciskiem w konsoli, widżetem w AUREX lub komendą z Twojego konta na Telegramie. Odblokowanie po poziomie 2 lub 3 wymaga konsoli i ponownego uwierzytelnienia.
+
+**Ochrona niezależna od naszego systemu.**
+
+- Stop-loss po stronie giełdy przy każdej pozycji, więc pozycja jest chroniona nawet po awarii serwera.
+- Mechanizm automatycznego anulowania zleceń po utracie połączenia (dead man’s switch), jeśli giełda go oferuje.
+- Osobne subkonto na bota z ograniczonym kapitałem: strata bota nie przekroczy środków subkonta.
+- Klucze bez prawa do wypłat i przelewów.
+
+**Zasada asymetrii.** Zmniejszenie ryzyka działa natychmiast i z wielu miejsc. Zwiększenie ryzyka (bot na żywo, wyższy limit, większy kapitał) wymaga konsoli i ponownego uwierzytelnienia, a podniesienie limitu wchodzi w życie po 24 godzinach. Karencja chroni przed decyzjami podjętymi pod wpływem emocji po serii strat lub zysków.
+
+## Polityka ryzyka v1 w kodzie
+
+**Status: wersja 1.0.0, do zatwierdzenia przez właściciela.** Wartości z tabeli limitów są wpisane do `config/risk-policy.yaml` i sprawdzane przy każdej intencji przez `RiskEngine.evaluate`. Silnik jest czystą funkcją migawki stanu (konto, bot, rynek), więc ta sama decyzja zapada w backteście, paper tradingu i na żywo.
+
+| Limit z tabeli | Kontrola w silniku | Skutek w kodzie |
+| --- | --- | --- |
+| Ryzyko na transakcję | `risk_budget` | Ilość = budżet / (odległość do stop-lossa + prowizje wejścia i wyjścia), zaokrąglona w dół do kroku ilości |
+| Dzienna strata bota | `bot_daily_loss` | Odrzucenie nowych pozycji do zmiany `day_start_equity` o północy UTC |
+| Dzienna strata konta | `account_daily_loss` | Odrzucenie nowych pozycji wszystkich botów konta |
+| Obsunięcie bota | `bot_drawdown` | Odrzucenie i żądanie kill switcha poziomu 1 (pauza bota) |
+| Obsunięcie konta | `account_drawdown` | Odrzucenie i żądanie kill switcha poziomu 3 |
+| Dźwignia efektywna | `effective_leverage` | Przycięcie ilości; brak zapasu oznacza odrzucenie |
+| Ekspozycja na instrument | `instrument_exposure` | Przycięcie; liczone z pozycjami i otwartymi zleceniami otwierającymi |
+| Pozycje skorelowane | `correlated_exposure` | Grupa z `correlation_groups` liczona jak jeden instrument |
+| Kontrola ceny | `price_band`, `max_order_notional` | Cena graniczna w paśmie ±1% od środka rynku; nominał zlecenia przycięty |
+| Częstotliwość | `order_rate` | Odrzucenie i żądanie pauzy bota |
+| Świeżość danych | `data_freshness` | Odrzucenie każdej intencji, także zamknięcia (stop-loss po stronie giełdy chroni pozycję) |
+| Rekonsyliacja | `reconciliation` | Odrzucenie i żądanie pauzy konta (poziom 2) |
+
+**Dodatkowe kontrole wynikające z dokumentu.** `stop_loss_side` (stop po właściwej stronie ceny), `self_trade_prevention` (bez krzyżowania z własnymi zleceniami, wymóg MAR i MiCA), `instrument_status`, `lifecycle` (otwierać pozycje mogą tylko boty na etapach backtest, paper, pilot, live), `mode` (L0 tylko alerty), `bot_within_policy` (limity bota nie mogą być luźniejsze niż polityka) i `minimum_size` (minimum giełdy).
+
+**Decyzje doprecyzowujące dokument (do akceptacji).**
+
+1. **Zamknięcia są zawsze dozwolone.** Intencja `CLOSE` zmniejsza ryzyko, więc nie blokuje jej kill switch, limit strat ani etap cyklu życia. Wymaga tylko świeżych danych i ceny w paśmie. Zlecenie jest `reduce_only`, nie może odwrócić pozycji, a cena graniczna leży na krawędzi pasma, czyli zlecenie wykonuje się praktycznie od razu.
+2. **Otwarcie przeciw istniejącej pozycji jest odrzucane.** Strategia musi najpierw wysłać `CLOSE`. Upraszcza to rozliczenie i wyklucza przypadkowe odwrócenie pozycji.
+3. **Wielkość pozycji liczy wyłącznie `risk`.** Strategia podaje kierunek, stop-loss i pewność (0–1), która proporcjonalnie zmniejsza budżet ryzyka.
+4. **Nominał wyceniany zachowawczo.** Nowa ekspozycja liczona jest po wyższej z cen: granicznej i ask, więc wycena pozycji po cenie rynkowej nie przekroczy limitu także przy sprzedaży.
+5. **Stop-loss zaokrąglany w stronę ceny wejścia.** Mniejsza odległość oznacza mniejszą stratę przy wykonaniu stopu niż założona w budżecie.
+6. **Twarde pułapy w kodzie.** `HARD_CEILINGS` w `risk/policy.py` (np. ryzyko na transakcję maks. 2%, dźwignia maks. 5x, obsunięcie konta maks. 35%) chronią przed literówką w konfiguracji. Podniesienie pułapu wymaga zmiany kodu i przeglądu.
+7. **`max_order_notional` = 5000 w walucie konta.** Dokument nie podaje wartości; to założenie startowe do potwierdzenia przy wyborze kapitału pilota.
+
+**Zasada asymetrii w kodzie.** `plan_limit_changes` porównuje obecne i proponowane limity: zmniejszenie ryzyka obowiązuje od razu, zwiększenie po `limit_increase_delay_hours` (min. 24 h) liczonych z obecnej polityki, więc karencji nie da się skrócić tą samą zmianą. `apply_due_changes` wprowadza zmiany, których czas minął.
+
+**Kill switch w kodzie.** `KillSwitch` przyjmuje podniesienie poziomu z każdego kanału (konsola, widżet AUREX, Telegram, silnik ryzyka, watchdog). Zdjęcie blokady, także wznowienie pojedynczego bota, przyjmuje tylko z konsoli z ponownym uwierzytelnieniem. Silnik ryzyka sam nie zmienia stanu: zgłasza `kill_switch_triggers` w decyzji, a `KillSwitch.apply_triggers` je wykonuje. Każda zmiana tworzy `KillSwitchEvent` do dziennika.
+
+**Testy.** Testy jednostkowe każdej kontroli oraz testy własności (Hypothesis): dla losowych stanów konta, rynku i limitów zaakceptowane zlecenie nigdy nie przekracza budżetu ryzyka, pasma ceny, ekspozycji, dźwigni ani nominału; żadna losowa sekwencja intencji nie wyprowadza konta poza limity; nieświeże dane i kill switch konta zawsze blokują otwarcia.

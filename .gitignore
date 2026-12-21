@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.import_linter_cache/
+
+# Dane i artefakty badań (trzymamy poza repozytorium)
+data/
+*.parquet
+*.duckdb
+mlruns/
+
+# Sekrety: nigdy w repozytorium (ADR-B07)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# IDE
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,25 @@
+# Polityka ryzyka v1 (docs/risk-policy.md).
+# Wartości startowe do zatwierdzenia przez właściciela; to nie jest rekomendacja inwestycyjna.
+# Zmniejszenie limitu działa od razu; zwiększenie po karencji limit_increase_delay_hours.
+# Twarde pułapy kodu: aurex_bots.risk.policy.HARD_CEILINGS.
+version: "1.0.0"
+effective_from: "2026-12-21T00:00:00Z"
+limits:
+  risk_per_trade_pct: 0.5          # domyślne ryzyko na transakcję (% kapitału bota)
+  max_risk_per_trade_pct: 1.0      # pułap ryzyka na transakcję
+  bot_daily_loss_pct: 2.0          # dzienna strata bota -> bot wstrzymany do północy UTC
+  account_daily_loss_pct: 3.0      # dzienna strata konta -> wszystkie boty wstrzymane
+  bot_max_drawdown_pct: 10.0       # obsunięcie bota -> pauza i powrót przez bramkę paper
+  account_max_drawdown_pct: 15.0   # obsunięcie konta -> kill switch poziomu 3
+  max_effective_leverage: 2.0      # dźwignia efektywna konta
+  max_instrument_exposure_pct: 25.0  # nominał na instrument lub grupę skorelowaną (% kapitału konta)
+  correlation_threshold: 0.7       # powyżej tej korelacji instrumenty tworzą grupę
+  price_band_pct: 1.0              # cena graniczna w paśmie ±1% od środka rynku
+  max_order_notional: 5000         # maks. nominał jednego zlecenia w walucie konta (do ustalenia)
+  max_orders_per_minute: 10
+  max_data_age_seconds: 5
+  reconciliation_tolerance_seconds: 60
+  limit_increase_delay_hours: 24
+correlation_groups:
+  # Przykład: główne kryptoaktywa są silnie skorelowane i liczą się jak jedna pozycja.
+  crypto-majors: ["BTCUSD.KRAKEN", "ETHUSD.KRAKEN"]

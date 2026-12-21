@@ -15,6 +15,9 @@ concurrency:
 env:
   UV_VERSION: "0.11.32"
 
+# Repozytorium używa formatu obiektów SHA-256. actions/checkout obsługuje go od linii v6
+# (wykrywanie formatu przy git init); v5 i starsze kończą się błędem "couldn't find remote ref".
+
 jobs:
   quality:
     name: Lint, typy, granice warstw, testy
@@ -24,7 +27,7 @@ jobs:
       matrix:
         python-version: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
@@ -63,7 +66,7 @@ jobs:
     name: Audyt zależności i sekretów
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           fetch-depth: 0

@@ -41,6 +41,12 @@ class TestRounding:
         assert ceil_to_step(Decimal("1.07"), step) == Decimal("1.10")
         assert floor_to_step(Decimal("1.05"), step) == Decimal("1.05")
 
+    def test_rounding_is_exact_near_step_boundaries(self) -> None:
+        step = Decimal("0.05")
+        assert floor_to_step(Decimal("0.9999999999999999999999999999"), step) == Decimal("0.95")
+        assert ceil_to_step(Decimal("1.0000000000000000000000000001"), step) == Decimal("1.05")
+        assert ceil_to_step(Decimal("-1.01"), Decimal("0.1")) == Decimal("-1.0")
+
     def test_floor_negative_goes_down(self) -> None:
         assert floor_to_step(Decimal("-1.01"), Decimal("0.1")) == Decimal("-1.1")
 

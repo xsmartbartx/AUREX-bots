@@ -1,7 +1,11 @@
+import dataclasses
 import io
 import json
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal
+
+from pydantic import BaseModel
 
 from aurex_bots.core import KillSwitchLevel, Severity
 from aurex_bots.platform.logging import REDACTED, configure_logging, get_logger, redact
@@ -48,3 +52,46 @@ def test_log_line_follows_repository_schema() -> None:
     assert first["details"]["level"] == 0
     assert first["details"]["password"] == REDACTED
     assert second["severity"] == "SECURITY"
+
+
+@dataclasses.dataclass
+class _Config:
+    venue: str
+    api_key: str
+
+
+class _Creds(BaseModel):
+    user: str
+    secret: str
+
+
+class _Opaque:
+    def __repr__(self) -> str:
+        return "Opaque(token=leaked)"
+
+
+def test_objects_are_normalized_before_redaction() -> None:
+    stream = io.StringIO()
+    configure_logging(stream=stream)
+    get_logger("integration").event(
+        "kraken.config",
+        Severity.WARN,
+        config=_Config(venue="KRAKEN", api_key="k"),
+        creds=_Creds(user="u", secret="s"),  # noqa: S106 - wartość testowa
+        error=RuntimeError("api_key=leaked"),
+        other=_Opaque(),
+    )
+    line = stream.getvalue()
+    assert "leaked" not in line
+    details = json.loads(line)["details"]
+    assert details["config"] == {"venue": "KRAKEN", "api_key": REDACTED}
+    assert details["creds"] == {"user": "u", "secret": REDACTED}
+    assert details["error"] == {"exception": "RuntimeError"}
+    assert details["other"] == "<_Opaque>"
+
+
+def test_critical_maps_to_error() -> None:
+    stream = io.StringIO()
+    configure_logging(stream=stream)
+    logging.getLogger("aurex_bots.risk").critical("risk.failed")
+    assert json.loads(stream.getvalue())["severity"] == "ERROR"

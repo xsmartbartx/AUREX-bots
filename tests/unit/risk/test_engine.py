@@ -1,17 +1,18 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
 from aurex_bots.core import (
     Direction,
+    FixedClock,
     KillSwitchLevel,
     Lifecycle,
     OrderSide,
     RiskDecision,
     RiskOutcome,
 )
-from aurex_bots.risk import max_quantity
+from aurex_bots.risk import KillSwitch, max_quantity
 from tests import factories as f
 
 
@@ -195,15 +196,56 @@ class TestGates:
         times = [f.NOW - timedelta(seconds=61 + s) for s in range(20)]
         assert evaluate(bot_state=f.bot_state(recent_order_times=times)).approved
 
-    def test_bot_daily_loss_blocks_without_kill_switch(self) -> None:
+    def test_bot_daily_loss_pauses_bot_until_utc_midnight(self) -> None:
         state = f.bot_state(equity="9800", day_start_equity="10000", peak_equity="10000")
         decision = evaluate(bot_state=state)
         assert failed(decision) == {"bot_daily_loss"}
-        assert decision.kill_switch_triggers == ()
+        (trigger,) = decision.kill_switch_triggers
+        assert trigger.level is KillSwitchLevel.PAUSE_BOT
+        assert trigger.expires_at == datetime(2026, 12, 22, tzinfo=UTC)
 
-    def test_account_daily_loss(self) -> None:
+    def test_account_daily_loss_pauses_account_until_midnight(self) -> None:
         account = f.account(equity="9700", day_start_equity="10000", peak_equity="10000")
-        assert failed(evaluate(account=account)) == {"account_daily_loss"}
+        decision = evaluate(account=account)
+        assert failed(decision) == {"account_daily_loss"}
+        (trigger,) = decision.kill_switch_triggers
+        assert trigger.level is KillSwitchLevel.PAUSE_ACCOUNT
+        assert trigger.expires_at == datetime(2026, 12, 22, tzinfo=UTC)
+
+    def test_daily_pause_outlives_recovery_via_kill_switch(self) -> None:
+        clock = FixedClock(f.NOW)
+        ks = KillSwitch(clock, id_factory=f.sequential_ids)
+        losing = f.bot_state(equity="9800", day_start_equity="10000", peak_equity="10000")
+        decision = evaluate(bot_state=losing)
+        ks.apply_triggers(decision.kill_switch_triggers, bot_id=decision.bot_id)
+
+        clock.advance(timedelta(hours=2))
+        recovered = f.bot_state(
+            equity="9950",
+            day_start_equity="10000",
+            peak_equity="10000",
+            paused=ks.is_bot_paused("trend-btc-01"),
+        )
+        assert failed(
+            evaluate(
+                engine=f.engine(now=clock.now()),
+                bot_state=recovered,
+                market=f.market(ts=clock.now()),
+            )
+        ) == {"kill_switch"}
+
+        clock.set(datetime(2026, 12, 22, 0, 0, 1, tzinfo=UTC))
+        assert not ks.is_bot_paused("trend-btc-01")
+
+    def test_account_mismatch_is_rejected(self) -> None:
+        decision = evaluate(account=f.account(account_id="other-account"))
+        assert failed(decision) == {"consistency"}
+
+    def test_stale_data_still_reports_account_drawdown(self) -> None:
+        account = f.account(equity="8000", day_start_equity="8000", peak_equity="10000")
+        decision = evaluate(account=account, market=f.market(ts=f.NOW - timedelta(seconds=30)))
+        assert failed(decision) == {"data_freshness", "account_drawdown"}
+        assert decision.kill_switch_triggers[0].level is KillSwitchLevel.FLATTEN
 
     def test_bot_drawdown_pauses_bot(self) -> None:
         state = f.bot_state(equity="9000", day_start_equity="9000", peak_equity="10000")
@@ -316,6 +358,16 @@ class TestClose:
             bot_state=state,
         )
         assert decision.approved
+
+    def test_close_allowed_when_bot_config_is_looser_than_policy(self) -> None:
+        engine = f.engine(f.policy(max_effective_leverage="1.5"))
+        decision = evaluate(
+            f.close_intent(),
+            engine=engine,
+            account=f.account(positions=list(self.long_position)),
+        )
+        assert decision.approved
+        assert "bot_within_policy" not in {c.name for c in decision.checks}
 
     def test_close_without_position(self) -> None:
         decision = evaluate(f.close_intent())

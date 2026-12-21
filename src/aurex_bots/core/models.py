@@ -8,11 +8,13 @@ niezmiennikami samych danych.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from datetime import timedelta
 from decimal import Decimal
-from typing import Literal, Self
+from types import MappingProxyType
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
 from aurex_bots.core.enums import (
     BotMode,
@@ -48,6 +50,18 @@ from aurex_bots.core.types import (
     VenueName,
     make_instrument_id,
 )
+
+
+def _freeze_map(value: Mapping[str, str]) -> Mapping[str, str]:
+    return MappingProxyType(dict(value))
+
+
+#: Mapa tylko do odczytu (np. odnośniki do modeli bota); serializowana jako zwykły słownik.
+FrozenStrMap = Annotated[
+    Mapping[str, str],
+    AfterValidator(_freeze_map),
+    PlainSerializer(dict, return_type=dict[str, str]),
+]
 
 
 class DomainModel(BaseModel):
@@ -144,7 +158,7 @@ class BotConfig(DomainModel):
     instruments: tuple[Symbol, ...] = Field(min_length=1)
     risk: BotRiskConfig
     signals: BotSignalsConfig = BotSignalsConfig()
-    models: dict[str, str] = Field(default_factory=dict)
+    models: FrozenStrMap = Field(default_factory=lambda: MappingProxyType({}))
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -239,6 +253,9 @@ class PositionIntent(DomainModel):
                 raise ValueError(msg)
             if self.entry_price is not None:
                 self._check_levels(self.entry_price)
+        elif any(v is not None for v in (self.entry_price, self.stop_loss, self.take_profit)):
+            msg = "Intencja zamknięcia nie ma ceny wejścia, stop-lossa ani take-profitu"
+            raise ValueError(msg)
         return self
 
     def _check_levels(self, entry: Decimal) -> None:
@@ -270,6 +287,8 @@ class KillSwitchTrigger(DomainModel):
     level: KillSwitchLevel
     scope: Literal["bot", "account"]
     reason: str
+    #: Pauza czasowa (np. do północy UTC po dziennej stracie); ``None`` = do ręcznego zdjęcia.
+    expires_at: UtcDatetime | None = None
 
 
 class RiskDecision(DomainModel):
@@ -321,11 +340,27 @@ class Order(DomainModel):
     quantity: PositiveAmount
     price: PositiveAmount | None = None
     stop_price: PositiveAmount | None = None
+    #: Stop-loss zatwierdzony przez risk, który execution stawia po stronie giełdy
+    #: zaraz po wejściu. To nie jest cena aktywacji samego zlecenia (``stop_price``).
+    protective_stop: PositiveAmount | None = None
     time_in_force: TimeInForce = TimeInForce.GTC
     reduce_only: bool = False
     status: OrderStatus
     created_at: UtcDatetime
     venue_order_id: str | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.type is OrderType.LIMIT and self.price is None:
+            msg = "Zlecenie z limitem wymaga ceny"
+            raise ValueError(msg)
+        if self.type is OrderType.STOP_MARKET and self.stop_price is None:
+            msg = "Zlecenie stop wymaga ceny aktywacji"
+            raise ValueError(msg)
+        if not self.reduce_only and self.type is OrderType.LIMIT and self.protective_stop is None:
+            msg = "Zlecenie otwierające pozycję wymaga stop-lossa ochronnego"
+            raise ValueError(msg)
+        return self
 
     @staticmethod
     def client_id_for(decision_id: str) -> str:
@@ -351,6 +386,7 @@ class Order(DomainModel):
             type=OrderType.LIMIT,
             quantity=decision.quantity,
             price=decision.limit_price,
+            protective_stop=decision.stop_loss,
             reduce_only=decision.reduce_only,
             status=OrderStatus.PENDING_APPROVAL if requires_approval else OrderStatus.SUBMITTED,
             created_at=created_at,
@@ -416,6 +452,7 @@ class KillSwitchEvent(DomainModel):
     trigger: str = Field(min_length=1)
     initiator: Initiator
     reauthenticated: bool = False
+    expires_at: UtcDatetime | None = None
     occurred_at: UtcDatetime
 
     @model_validator(mode="after")

@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from aurex_bots.core import FixedClock, Initiator, KillSwitchError, KillSwitchLevel
@@ -141,3 +143,81 @@ def test_engine_triggers_flow_into_kill_switch(ks: KillSwitch) -> None:
     )
     ks.apply_triggers(decision.kill_switch_triggers, bot_id=decision.bot_id)
     assert ks.account_level is KillSwitchLevel.FLATTEN
+
+
+def test_invalid_engage_leaves_state_and_history_unchanged(ks: KillSwitch) -> None:
+    with pytest.raises(ValueError, match="trigger"):
+        ks.engage_account(KillSwitchLevel.PAUSE_ACCOUNT, initiator=Initiator.WATCHDOG, trigger="")
+    assert ks.account_level is KillSwitchLevel.NONE
+    assert ks.events == ()
+    event = ks.engage_account(
+        KillSwitchLevel.PAUSE_ACCOUNT, initiator=Initiator.WATCHDOG, trigger="heartbeat"
+    )
+    assert event is not None
+    assert len(ks.events) == 1
+
+
+def test_invalid_release_leaves_block_in_place(ks: KillSwitch) -> None:
+    ks.engage_account(KillSwitchLevel.FLATTEN, initiator=Initiator.WATCHDOG, trigger="dd")
+    ks.pause_bot("b1", initiator=Initiator.WATCHDOG, trigger="loop")
+    with pytest.raises(ValueError, match="trigger"):
+        ks.release_account(
+            KillSwitchLevel.NONE, initiator=Initiator.USER_CONSOLE, reauthenticated=True, reason=""
+        )
+    with pytest.raises(ValueError, match="trigger"):
+        ks.resume_bot("b1", initiator=Initiator.USER_CONSOLE, reauthenticated=True, reason="")
+    assert ks.account_level is KillSwitchLevel.FLATTEN
+    assert ks.is_bot_paused("b1")
+    assert len(ks.events) == 2
+    ks.release_account(
+        KillSwitchLevel.NONE, initiator=Initiator.USER_CONSOLE, reauthenticated=True, reason="ok"
+    )
+    assert ks.account_level is KillSwitchLevel.NONE
+    assert len(ks.events) == 3
+
+
+def test_timed_pauses_expire_at_given_time() -> None:
+    clock = FixedClock(f.NOW)
+    ks = KillSwitch(clock, id_factory=f.sequential_ids)
+    midnight = datetime(2026, 12, 22, tzinfo=UTC)
+    ks.pause_bot(
+        "b1", initiator=Initiator.RISK_ENGINE, trigger="dzienna strata", expires_at=midnight
+    )
+    ks.engage_account(
+        KillSwitchLevel.PAUSE_ACCOUNT,
+        initiator=Initiator.RISK_ENGINE,
+        trigger="dzienna strata konta",
+        expires_at=midnight,
+    )
+    assert ks.is_bot_blocked("b1")
+    assert ks.account_level is KillSwitchLevel.PAUSE_ACCOUNT
+    # Ponowne zgłoszenie tej samej pauzy nic nie zmienia.
+    assert (
+        ks.pause_bot("b1", initiator=Initiator.RISK_ENGINE, trigger="x", expires_at=midnight)
+        is None
+    )
+    assert ks.expire_timed_pauses() == []
+
+    clock.set(midnight)
+    assert not ks.is_bot_blocked("b1")
+    assert ks.account_level is KillSwitchLevel.NONE
+    expired = ks.expire_timed_pauses()
+    assert [e.scope for e in expired] == ["bot", "account"]
+    assert all(e.level is KillSwitchLevel.NONE for e in expired)
+
+
+def test_manual_pause_overrides_timed_pause(ks: KillSwitch) -> None:
+    later = f.NOW + timedelta(hours=1)
+    ks.pause_bot("b1", initiator=Initiator.RISK_ENGINE, trigger="t", expires_at=later)
+    event = ks.pause_bot("b1", initiator=Initiator.USER_TELEGRAM, trigger="manual")
+    assert event is not None
+    assert event.previous_level is KillSwitchLevel.PAUSE_BOT
+    assert ks.is_bot_paused("b1")
+
+
+def test_console_can_end_timed_pause_early(ks: KillSwitch) -> None:
+    ks.pause_bot(
+        "b1", initiator=Initiator.RISK_ENGINE, trigger="t", expires_at=f.NOW + timedelta(hours=5)
+    )
+    ks.resume_bot("b1", initiator=Initiator.USER_CONSOLE, reauthenticated=True, reason="przegląd")
+    assert not ks.is_bot_paused("b1")

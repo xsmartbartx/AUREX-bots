@@ -80,6 +80,18 @@ class TestAccountAndBot:
         with pytest.raises(ValidationError, match="źródeł"):
             f.bot(signals={"sources": ["x"], "min_source_status": "quarantine"})
 
+    def test_bot_model_refs_are_read_only(self) -> None:
+        bot = f.bot(models={"regime": "regime-v1@champion"})
+        with pytest.raises(TypeError):
+            bot.models["regime"] = "other"  # type: ignore[index]
+        assert bot.model_dump()["models"] == {"regime": "regime-v1@champion"}
+
+    @pytest.mark.parametrize(
+        "version", ["1.2.3", "1.2.3-rc.1", "1.2.3+build.1", "1.2.3-rc.1+build.1"]
+    )
+    def test_semver_variants(self, version: str) -> None:
+        assert f.bot(strategy_version=version).strategy_version == version
+
     def test_bot_requires_instruments(self) -> None:
         with pytest.raises(ValidationError):
             f.bot(instruments=[])
@@ -166,6 +178,11 @@ class TestPositionIntent:
         )
         assert intent.order_side is side
 
+    @pytest.mark.parametrize("field", ["entry_price", "take_profit"])
+    def test_close_has_no_price_levels(self, field: str) -> None:
+        with pytest.raises(ValidationError, match="zamknięcia"):
+            f.close_intent(**{field: "100500"})
+
     def test_confidence_bounded(self) -> None:
         with pytest.raises(ValidationError):
             f.open_intent(confidence="1.5")
@@ -207,6 +224,13 @@ class TestRiskDecisionAndOrder:
         assert first.status is OrderStatus.PENDING_APPROVAL
         assert second.status is OrderStatus.SUBMITTED
         assert first.quantity == Decimal("0.01")
+        assert first.protective_stop == Decimal(98000)
+        assert first.stop_price is None
+
+    def test_opening_order_requires_protective_stop(self) -> None:
+        decision = self._decision(stop_loss=None)
+        with pytest.raises(ValidationError, match="ochronnego"):
+            Order.from_decision(decision, created_at=f.NOW, requires_approval=True)
 
     def test_order_requires_approved_decision(self) -> None:
         rejected = self._decision(outcome=RiskOutcome.REJECTED, quantity="0", reasons=["x"])

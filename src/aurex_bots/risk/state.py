@@ -13,6 +13,7 @@ from typing import Self
 from pydantic import model_validator
 
 from aurex_bots.core.enums import KillSwitchLevel, OrderSide
+from aurex_bots.core.market import MarketSnapshot
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.money import ZERO
 from aurex_bots.core.types import (
@@ -23,26 +24,13 @@ from aurex_bots.core.types import (
     UtcDatetime,
 )
 
-_TWO = Decimal(2)
-
-
-class MarketSnapshot(DomainModel):
-    instrument_id: InstrumentId
-    bid: PositiveAmount
-    ask: PositiveAmount
-    ts: UtcDatetime
-    stream_healthy: bool = True
-
-    @model_validator(mode="after")
-    def _check(self) -> Self:
-        if self.bid > self.ask:
-            msg = "bid nie może być wyższy niż ask"
-            raise ValueError(msg)
-        return self
-
-    @property
-    def mid(self) -> Decimal:
-        return (self.bid + self.ask) / _TWO
+__all__ = [
+    "AccountRiskState",
+    "BotRiskState",
+    "MarketSnapshot",
+    "OpenOrderState",
+    "PositionState",
+]
 
 
 class PositionState(DomainModel):

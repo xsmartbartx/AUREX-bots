@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from aurex_bots.core.clock import Clock
@@ -137,16 +137,22 @@ class RiskEngine:
 
         same_ids = (
             intent.bot_id == bot.bot_id == bot_state.bot_id
+            and bot.account == account.account_id
             and intent.instrument_id == instrument.instrument_id == market.instrument_id
         )
-        checks.check("consistency", same_ids, "intencja, bot, instrument i rynek się nie zgadzają")
+        checks.check(
+            "consistency", same_ids, "intencja, bot, konto, instrument i rynek się nie zgadzają"
+        )
         checks.check(
             "instrument_allowed",
             intent.instrument_id in bot.instrument_ids,
             f"{intent.instrument_id} nie jest na liście instrumentów bota",
         )
-        violations = check_bot_against_policy(bot, limits)
-        checks.check("bot_within_policy", not violations, "; ".join(violations))
+        if intent.action is IntentAction.OPEN:
+            # Zamknięcie zmniejsza ryzyko, więc nie blokuje go nawet bot z limitami
+            # luźniejszymi niż obecna polityka (np. po jej zaostrzeniu).
+            violations = check_bot_against_policy(bot, limits)
+            checks.check("bot_within_policy", not violations, "; ".join(violations))
 
         age = (now - market.ts).total_seconds()
         fresh = market.stream_healthy and age >= -_MAX_CLOCK_SKEW_SECONDS
@@ -157,6 +163,10 @@ class RiskEngine:
             f"dane sprzed {age:.1f} s, strumień {'OK' if market.stream_healthy else 'bez pulsu'}",
         )
         if checks.failed:
+            # Obsunięcie konta wymaga kill switcha poziomu 3 niezależnie od tego,
+            # czy da się ocenić samą intencję (np. przy nieświeżych danych).
+            if same_ids:
+                self._check_account_drawdown(account, checks)
             return self._reject(intent, checks, now)
 
         ctx = _Context(
@@ -355,17 +365,32 @@ class RiskEngine:
         bot, account = ctx.bot_state, ctx.account
         policy_limits = self._policy.limits
 
+        # Pauza po dziennej stracie trwa do północy UTC, nawet gdy wynik się odbije:
+        # silnik zgłasza pauzę z czasem wygaśnięcia, a KillSwitch ją przechowuje.
+        midnight = next_utc_midnight(ctx.now)
         bot_day = pct_change(bot.equity, bot.day_start_equity)
         checks.check(
             "bot_daily_loss",
             bot_day > -ctx.limits.bot_daily_loss_pct,
             f"wynik dnia bota {bot_day:.2f}% (limit -{ctx.limits.bot_daily_loss_pct}%)",
+            KillSwitchTrigger(
+                level=KillSwitchLevel.PAUSE_BOT,
+                scope="bot",
+                reason="dzienna strata bota",
+                expires_at=midnight,
+            ),
         )
         account_day = pct_change(account.equity, account.day_start_equity)
         checks.check(
             "account_daily_loss",
             account_day > -policy_limits.account_daily_loss_pct,
             f"wynik dnia konta {account_day:.2f}% (limit -{policy_limits.account_daily_loss_pct}%)",
+            KillSwitchTrigger(
+                level=KillSwitchLevel.PAUSE_ACCOUNT,
+                scope="account",
+                reason="dzienna strata konta",
+                expires_at=midnight,
+            ),
         )
         bot_dd = _drawdown_pct(bot.equity, bot.peak_equity)
         checks.check(
@@ -376,11 +401,15 @@ class RiskEngine:
                 level=KillSwitchLevel.PAUSE_BOT, scope="bot", reason="obsunięcie bota"
             ),
         )
+        self._check_account_drawdown(account, checks)
+
+    def _check_account_drawdown(self, account: AccountRiskState, checks: _Checks) -> None:
+        limit = self._policy.limits.account_max_drawdown_pct
         account_dd = _drawdown_pct(account.equity, account.peak_equity)
         checks.check(
             "account_drawdown",
-            account_dd < policy_limits.account_max_drawdown_pct,
-            f"obsunięcie konta {account_dd:.2f}% (limit {policy_limits.account_max_drawdown_pct}%)",
+            account_dd < limit,
+            f"obsunięcie konta {account_dd:.2f}% (limit {limit}%)",
             KillSwitchTrigger(
                 level=KillSwitchLevel.FLATTEN, scope="account", reason="obsunięcie konta"
             ),
@@ -390,15 +419,15 @@ class RiskEngine:
         """Cena graniczna zaokrąglona w stronę środka rynku (kupno w dół, sprzedaż w górę)."""
         market, intent = ctx.market, ctx.intent
         buy = side is OrderSide.BUY
-        if intent.entry_price is not None:
-            raw = intent.entry_price
-        elif intent.action is IntentAction.OPEN:
-            raw = market.ask if buy else market.bid
-        else:
+        if intent.action is IntentAction.CLOSE:
             # Zamknięcie: zlecenie z limitem na krawędzi pasma, czyli praktycznie
             # natychmiastowe, ale nigdy gorsze niż pasmo ceny.
             band = self._policy.limits.price_band_pct / HUNDRED
             raw = market.mid * (1 + band) if buy else market.mid * (1 - band)
+        elif intent.entry_price is not None:
+            raw = intent.entry_price
+        else:
+            raw = market.ask if buy else market.bid
         return ctx.instrument.round_price(raw, up=not buy)
 
     def _check_price_band(self, ctx: _Context, checks: _Checks, price: Decimal) -> None:
@@ -454,6 +483,12 @@ class RiskEngine:
             policy_version=self._policy.version,
             decided_at=now,
         )
+
+
+def next_utc_midnight(now: datetime) -> datetime:
+    """Najbliższa północ UTC po ``now``."""
+    day = now.astimezone(UTC).date() + timedelta(days=1)
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
 
 
 def _drawdown_pct(equity: Decimal, peak: Decimal) -> Decimal:

@@ -10,7 +10,7 @@
 flowchart TB
     F0["F0 · Decyzje i fundamenty · 1–2 tyg."] -->|"G0: ADR-y zaakceptowane, polityka ryzyka podpisana"| F1["F1 · Dane i laboratorium · 2–3 tyg."]
     F1 -->|"G1: co najmniej 2 lata czystej historii, model kosztów"| F2["F2 · Silnik, ryzyko i paper trading · 5–7 tyg."]
-    F2 -->|"G2: testy risk, kill switch, 2 tygodnie paper"| F3["F3 · Pilot techniczny na żywo · co najmniej 4 tyg."]
+    F2 -->|"G2: testy risk, kill switch, bramka B3 (≥4 tyg. paper, ≥50 transakcji)"| F3["F3 · Pilot techniczny na żywo · co najmniej 4 tyg."]
     F3 -->|"G3: zero rozbieżności"| F6["F6 · Skalowanie · ciągle"]
     F2 -->|"równolegle z pilotem"| F4["F4 · Sygnały · 2–3 tyg."]
     F4 -->|"G4: karty wyników"| F5["F5 · Modele ML v1 · 3–5 tyg."]
@@ -49,6 +49,8 @@ flowchart TB
 23. **F6.** Alokator kapitału między botami (L3) i reguły skalowania. — _○ do zrobienia_
 24. **F6.** Automatyczny retrening według harmonogramu i dryfu, z awansem tylko do paper. — _○ do zrobienia_
 25. **F6.** Bramka prawna przed jakąkolwiek usługą dla użytkowników onenexora. — _○ do zrobienia_
+
+**Korekta bramki G2 (21.12.2026).** Dokument źródłowy dopuszczał pilot po 2 tygodniach paper tradingu, a bramka B3 wymaga co najmniej 4 tygodni i 50 transakcji. Obowiązuje ostrzejszy warunek: pilot na żywo (F3) dopiero po spełnieniu B3.
 
 ## Stan odpowiedzi na otwarte pytania (21.12.2026)
 

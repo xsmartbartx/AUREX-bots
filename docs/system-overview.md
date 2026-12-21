@@ -33,7 +33,7 @@
 | Miernik | Definicja | Wstępny próg awansu bota |
 | --- | --- | --- |
 | Wynik netto | Zysk po prowizjach, spreadzie, poślizgu i opłatach finansowania | Dodatni w paper tradingu i w pilocie |
-| Deflated Sharpe Ratio | Sharpe skorygowany o liczbę przetestowanych wariantów i grube ogony | Prawdopodobieństwo dodatniego Sharpe ≥ 95% poza próbą uczącą |
+| Deflated Sharpe Ratio | Sharpe skorygowany o liczbę przetestowanych wariantów i grube ogony | DSR ≥ 0,95 poza próbą uczącą, czyli prawdopodobieństwo, że prawdziwy Sharpe przekracza próg skorygowany o liczbę prób (jak w bramce B2) |
 | Wartość oczekiwana transakcji | Średni wynik w R (wielokrotności ryzyka na transakcję) | Dolna granica 95% przedziału ufności > 0 |
 | Maksymalne obsunięcie | Spadek kapitału bota od szczytu | Poniżej limitu z polityki ryzyka |
 | Poślizg na żywo | Różnica ceny wykonania i ceny z modelu, w punktach bazowych | Nie gorszy niż założony w backteście |
@@ -46,7 +46,7 @@
 2. `strategy-runtime` łączy dane, sygnały i predykcje z `analysis` w intencję: instrument, docelowa pozycja, uzasadnienie.
 3. `risk` liczy wielkość pozycji i sprawdza wszystkie limity. Odrzucenie trafia do `ledger` z powodem.
 4. Zaakceptowana intencja staje się zleceniem z ceną graniczną i stop-lossem.
-5. W trybie L1 zlecenie czeka na Twoje zatwierdzenie w konsoli.
+5. W trybie L1 zlecenie czeka na Twoje zatwierdzenie w konsoli. Tuż przed wysłaniem `risk` ocenia intencję ponownie na bieżącym stanie konta i limitach. Jeśli wynik się zmieni (odrzucenie, inna ilość lub cena), zmienione zlecenie wymaga ponownego zatwierdzenia.
 6. `execution` wysyła zlecenie z unikalnym identyfikatorem klienta i od razu stawia stop-loss po stronie giełdy.
 7. Potwierdzenia i transakcje zasilają `ledger`. Rekonsyliacja co 15–30 s porównuje stan z giełdą.
 8. `watchdog` niezależnie pilnuje pulsu, wyniku i ekspozycji. Może zatrzymać system i zamknąć pozycje.

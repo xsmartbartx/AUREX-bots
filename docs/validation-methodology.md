@@ -69,7 +69,7 @@ Przejścia B1–B4 to awanse. Przejście do stanu „Wstrzymany” to degradacja
 | Miernik | Definicja | Wstępny próg awansu bota |
 | --- | --- | --- |
 | Wynik netto | Zysk po prowizjach, spreadzie, poślizgu i opłatach finansowania | Dodatni w paper tradingu i w pilocie |
-| Deflated Sharpe Ratio | Sharpe skorygowany o liczbę przetestowanych wariantów i grube ogony | Prawdopodobieństwo dodatniego Sharpe ≥ 95% poza próbą uczącą |
+| Deflated Sharpe Ratio | Sharpe skorygowany o liczbę przetestowanych wariantów i grube ogony | DSR ≥ 0,95 poza próbą uczącą, czyli prawdopodobieństwo, że prawdziwy Sharpe przekracza próg skorygowany o liczbę prób (jak w bramce B2) |
 | Wartość oczekiwana transakcji | Średni wynik w R (wielokrotności ryzyka na transakcję) | Dolna granica 95% przedziału ufności > 0 |
 | Maksymalne obsunięcie | Spadek kapitału bota od szczytu | Poniżej limitu z polityki ryzyka |
 | Poślizg na żywo | Różnica ceny wykonania i ceny z modelu, w punktach bazowych | Nie gorszy niż założony w backteście |

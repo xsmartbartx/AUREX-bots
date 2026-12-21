@@ -183,8 +183,22 @@ def plan_limit_changes(
 def apply_due_changes(
     current: RiskLimits, changes: tuple[LimitChange, ...], *, now: UtcDatetime
 ) -> RiskLimits:
-    """Zwraca limity z zastosowanymi zmianami, których czas wejścia minął."""
-    due = {c.field: c.new for c in changes if c.effective_at <= now}
+    """Zwraca limity z zastosowanymi zmianami, których czas wejścia minął.
+
+    Dla każdego pola liczy się tylko najnowsza zaplanowana zmiana, a stosuje się ją
+    wyłącznie wtedy, gdy obecna wartość nadal równa się wartości sprzed zmiany.
+    Starsze podwyższenie limitu nie nadpisze więc późniejszego obniżenia.
+    """
+    latest: dict[str, LimitChange] = {}
+    for change in changes:
+        known = latest.get(change.field)
+        if known is None or change.requested_at >= known.requested_at:
+            latest[change.field] = change
+    due = {
+        name: change.new
+        for name, change in latest.items()
+        if change.effective_at <= now and current.numeric(name) == change.old
+    }
     if not due:
         return current
     data = current.model_dump()

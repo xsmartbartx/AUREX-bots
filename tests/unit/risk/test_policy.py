@@ -128,6 +128,26 @@ class TestAsymmetry:
         assert later.max_orders_per_minute == 20
         assert apply_due_changes(current, (), now=f.NOW) is current
 
+    def test_superseded_increase_does_not_override_later_reduction(self) -> None:
+        current = f.limits()
+        increase = plan_limit_changes(
+            current, f.limits(max_effective_leverage="3"), requested_at=f.NOW
+        )
+        reduction = plan_limit_changes(
+            current,
+            f.limits(max_effective_leverage="1.5"),
+            requested_at=f.NOW + timedelta(hours=1),
+        )
+        reduced = apply_due_changes(current, reduction, now=f.NOW + timedelta(hours=1))
+        assert reduced.max_effective_leverage == Decimal("1.5")
+        # Po 24 h starsza podwyżka nie może nadpisać późniejszego obniżenia.
+        later = f.NOW + timedelta(hours=30)
+        assert apply_due_changes(reduced, increase, now=later).max_effective_leverage == Decimal(
+            "1.5"
+        )
+        both = increase + reduction
+        assert apply_due_changes(reduced, both, now=later).max_effective_leverage == Decimal("1.5")
+
 
 class TestLoading:
     root = Path(__file__).resolve().parents[3]

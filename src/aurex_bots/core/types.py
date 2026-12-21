@@ -38,7 +38,10 @@ InstrumentId = Annotated[
 #: Odnośnik do klucza w sejfie. Sam klucz nigdy nie trafia do modeli domeny.
 VaultRef = Annotated[str, StringConstraints(pattern=r"^vault://[a-z0-9][a-z0-9/_\-]*$")]
 #: Wersja semantyczna kodu strategii.
-SemVer = Annotated[str, StringConstraints(pattern=r"^\d+\.\d+\.\d+([\-+][0-9A-Za-z.\-]+)?$")]
+SemVer = Annotated[
+    str,
+    StringConstraints(pattern=r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.\-]+)?(?:\+[0-9A-Za-z.\-]+)?$"),
+]
 #: Odcisk treści sygnału.
 ContentHash = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
 

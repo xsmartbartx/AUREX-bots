@@ -5,6 +5,7 @@
 - [ ] Klucz API bez wypłat i przelewów, z listą IP, zapisany w sejfie
 - [ ] Subkonto z kapitałem pilota
 - [ ] Limity z polityki ryzyka wczytane i przetestowane
+- [ ] Aktywna wersja polityki i kolejka zmian limitów zapisane w ledgerze; podwyższenie limitu w pliku czeka 24 h
 - [ ] Ćwiczenie kill switcha na trzech poziomach zaliczone w paper
 - [ ] Stop-loss po stronie giełdy stawiany przy każdym wejściu
 - [ ] Rekonsyliacja bez rozbieżności przez cały okres paper

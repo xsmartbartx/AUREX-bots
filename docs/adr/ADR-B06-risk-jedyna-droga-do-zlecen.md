@@ -12,7 +12,11 @@ mogą zawierać prompt injection. Żaden z tych komponentów nie może samodziel
 1. Strategia zwraca `PositionIntent` (kierunek, stop-loss, pewność, uzasadnienie), nigdy
    zlecenie ani wielkość nowej pozycji.
 2. `RiskEngine.evaluate` jest jedyną funkcją, która zamienia intencję w `RiskDecision`
-   z ilością i ceną graniczną. Jest deterministyczna i nie wykonuje I/O.
+   z ilością i ceną graniczną. Nie wykonuje I/O, a jej obliczenia są deterministyczne:
+   te same dane wejściowe i ten sam zegar dają tę samą decyzję. Wyjątkiem jest
+   identyfikator decyzji: domyślna fabryka nadaje nowy przy każdym wywołaniu, a od niego
+   zależy identyfikator zlecenia. Ponowienie wysyłki musi więc używać pierwotnej decyzji
+   (albo kontrolowanej fabryki identyfikatorów), a nie oceniać intencję od nowa.
 3. `Order.from_decision` tworzy zlecenie tylko z decyzji zaakceptowanej; identyfikator klienta
    wynika z identyfikatora decyzji (idempotencja przy ponowieniu).
 4. Granice są sprawdzane automatycznie przez `import-linter` w CI:

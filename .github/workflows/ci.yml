@@ -86,7 +86,8 @@ jobs:
       - name: Brak sekretów w repozytorium
         run: |
           # Prosty strażnik; docelowo gitleaks z przypiętą wersją (TB-06).
-          if git grep -nE '(BEGIN (RSA|EC|OPENSSH) PRIVATE KEY|api[_-]?secret\s*[:=]\s*["'"'"'][A-Za-z0-9+/]{16,})' -- . ':!*.md'; then
+          pattern='BEGIN ((RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY|api[_-]?secret["'"'"']?\s*[:=]\s*["'"'"'][A-Za-z0-9+/=_-]{16,}'
+          if git grep -nE "$pattern" -- . ':!*.md' ':!.github/workflows/ci.yml'; then
             echo "Znaleziono coś, co wygląda na sekret." >&2
             exit 1
           fi

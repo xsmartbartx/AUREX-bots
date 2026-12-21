@@ -7,13 +7,15 @@ Zaokrąglenia do kroku ceny i ilości są zawsze jawne co do kierunku.
 
 from __future__ import annotations
 
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 from aurex_bots.core.errors import PrecisionError, ValidationError
 
 ZERO = Decimal(0)
 ONE = Decimal(1)
 HUNDRED = Decimal(100)
+#: Precyzja obliczeń dokładnych (z zapasem ponad 28 cyfr domyślnego kontekstu).
+_EXACT_PRECISION = 80
 
 
 def to_decimal(value: object) -> Decimal:
@@ -50,18 +52,39 @@ def _check_step(step: Decimal) -> None:
         raise ValidationError(msg)
 
 
+def _exact_units(value: Decimal, step: Decimal) -> tuple[Decimal, bool]:
+    """Część całkowita ``value / step`` (obcięta do zera) i czy jest reszta, bez zaokrągleń.
+
+    Dzielenie całkowite i reszta w ``Decimal`` są dokładne, więc wynik nie przeskoczy
+    granicy kroku, jak mogłoby się stać przy zwykłym dzieleniu z precyzją 28 cyfr.
+    """
+    with localcontext() as ctx:
+        ctx.prec = _EXACT_PRECISION
+        units = value // step
+        remainder = value - units * step
+    return units, remainder != ZERO
+
+
 def floor_to_step(value: Decimal, step: Decimal) -> Decimal:
     """Największa wielokrotność ``step`` nie większa niż ``value``."""
     _check_step(step)
-    units = (value / step).to_integral_value(rounding=ROUND_FLOOR)
-    return (units * step).quantize(step)
+    units, inexact = _exact_units(value, step)
+    if inexact and value < ZERO:
+        units -= 1
+    with localcontext() as ctx:
+        ctx.prec = _EXACT_PRECISION
+        return (units * step).quantize(step)
 
 
 def ceil_to_step(value: Decimal, step: Decimal) -> Decimal:
     """Najmniejsza wielokrotność ``step`` nie mniejsza niż ``value``."""
     _check_step(step)
-    units = (value / step).to_integral_value(rounding=ROUND_CEILING)
-    return (units * step).quantize(step)
+    units, inexact = _exact_units(value, step)
+    if inexact and value > ZERO:
+        units += 1
+    with localcontext() as ctx:
+        ctx.prec = _EXACT_PRECISION
+        return (units * step).quantize(step)
 
 
 def is_multiple_of(value: Decimal, step: Decimal) -> bool:

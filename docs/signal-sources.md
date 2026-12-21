@@ -17,7 +17,7 @@
 
 1. **Walidacja i normalizacja.** Schemat, mapowanie instrumentu na identyfikator wewnętrzny, odrzucenie sygnałów niejednoznacznych.
 2. **Czas odbioru z naszego zegara.** Nigdy czas deklarowany przez źródło. To blokuje sygnały dopisywane po fakcie.
-3. **Odcisk treści.** Hash każdej wiadomości wykrywa edycje i usunięcia. Źródło, które kasuje przegrane wpisy, traci status.
+3. **Odcisk treści i wykrywanie usunięć.** Hash każdej wiadomości pozwala wykryć edycję treści. Samo usunięcie wymaga osobnego mechanizmu: dla Telegrama i Discorda zdarzenia usunięcia z oficjalnego API oraz okresowe sprawdzanie zapisanych identyfikatorów wiadomości; dla webhooków TradingView i API dostawców usunięcie nie występuje (liczy się nasz zapis odbioru). Każde wykryte usunięcie lub edycja po fakcie obniża status źródła do „zawieszone” do przeglądu (szczegóły w ADR-B10, faza F4).
 4. **Wirtualne wykonanie.** Cena z chwili odbioru plus realne opóźnienie, prowizja, spread, poślizg i finansowanie.
 5. **Karta wyników źródła.** Liczba sygnałów, trafność, średni wynik w R, wartość oczekiwana z 95% przedziałem ufności, profit factor, obsunięcie, opóźnienie, korelacja z innymi źródłami, zanik skuteczności w czasie.
 6. **Status.** Kwarantanna, obserwowane, zatwierdzone, zawieszone. Awans wymaga co najmniej 100 sygnałów i dodatniej dolnej granicy przedziału ufności po kosztach. Zawieszenie jest automatyczne, gdy wynik z ostatnich 50 sygnałów spada poniżej progu.
@@ -42,7 +42,7 @@ Wartości są przykładowe (instrument zmieniony z Binance na Kraken, zob. ADR-B
   "targets": ["104000.0"],
   "horizon": "PT48H",
   "confidence": null,
-  "content_hash": "sha256:9f2c...",
+  "content_hash": "sha256:67731f55838cdfcb94bdaa5180d8c59311aa4f7c3ba5d522db8f9cd10c766074",
   "parse_status": "valid"
 }
 ```

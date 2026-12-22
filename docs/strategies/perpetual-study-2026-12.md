@@ -87,6 +87,24 @@ kontrakty. Ich zwrotów przed zapisaniem karty nie oglądałem.
 - Założenie: kontrakty były w tym czasie dostępne. Klient z Polski mógł nimi handlować na Krakenie
   dopiero w ostatniej części okresu, więc to sprawdzian strategii, a nie odtworzenie konta.
 
+## Kontrola danych
+
+Dopisane 22.12.2026 po pobraniu danych, a przed uruchomieniem badania. Reguły i progi się nie zmieniły.
+
+- 44 kontrakty, 1 053 666 świec godzinowych, ostatnia z 20.12.2025 23:00 UTC. Okres zamrożony nie
+  został pobrany.
+- Luka w cenach jest jedna: FET nie był notowany od 7.06.2024 do 28.11.2024. Obsługuje ją reguła
+  „trzy dni bez transakcji”, tak samo jak wycofanie RNDR (26.07.2024), MATIC (30.08.2024) i FTM
+  (10.01.2025).
+- W 82 635 godzinach (8%) nie było transakcji, głównie zanim kontrakt trafił do koszyka.
+- Stawek finansowania brakuje po wycofaniu kontraktu i w siedmiu godzinach 2025 r., wspólnych dla
+  wszystkich kontraktów.
+- Obrót ze świec godzinowych zgadza się z dziennym co do sztuki. Zamknięcie doby według ceny
+  rozliczeniowej różni się od ostatniej transakcji o 0,06% (mediana), a w 1% dni o ponad 1,4%.
+- Największe różnice, do 16%, są w dni załamań, np. 16.12.2022 i 10.10.2025. W sprawdzonych
+  przypadkach (CRV, FIL, DOT) cena rozliczeniowa była wtedy blisko ceny spot, a odstawała ostatnia
+  transakcja.
+
 ## Ryzyko
 
 Obowiązuje [polityka ryzyka v1](../risk-policy.md):

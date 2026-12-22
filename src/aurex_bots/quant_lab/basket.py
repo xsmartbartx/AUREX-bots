@@ -367,7 +367,10 @@ class SimulatedVenue:
         self.on_stop_filled(instrument_id, Direction.LONG if long else Direction.SHORT)
 
     def _pay_funding(self, instrument_id: str, hour: datetime) -> None:
-        """Długa płaci dodatnią stawkę, krótka ją dostaje; pozycja z początku godziny."""
+        """Długa płaci dodatnią stawkę, krótka ją dostaje.
+
+        Liczy się pozycja po wejściach z tej godziny i przed stop-lossem, za całą godzinę.
+        """
         if instrument_id not in self._positions or instrument_id not in self._market.funding:
             return
         rate = self._market.funding[instrument_id].at(hour)

@@ -61,7 +61,7 @@ config/
   risk-policy.yaml          polityka ryzyka v1
   watchdog.yaml             progi strażnika
   bots/*.example.yaml       przykładowe konfiguracje botów
-  costs/*.example.yaml      założenia kosztowe do kalibracji
+  costs/*.yaml              założenia kosztowe do kalibracji
   research/*.yaml           zakres badań: daty, warianty i progi zapisane przed testem
 docs/                       architektura, polityka ryzyka, ADR-y, runbooki, plan
 tests/                      testy jednostkowe i testy własności (Hypothesis)
@@ -115,6 +115,12 @@ Badanie zarobku na finansowaniu perpetuali (kilkanaście sekund; skąd wziąć a
 ```bash
 uv run aurex-bots --db data/basket.duckdb carry fetch --funding-archive funding.zip
 uv run aurex-bots --db data/basket.duckdb carry backtest
+```
+
+Badanie trendu i powrotu do średniej na perpetualach, w obie strony (dane jak wyżej):
+
+```bash
+uv run aurex-bots --db data/perps.duckdb perps backtest --jobs 4
 ```
 
 ## Bezpieczeństwo

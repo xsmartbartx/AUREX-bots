@@ -132,9 +132,14 @@ więcej, żeby cokolwiek zostało; częsty handel na tym progu jest nieopłacaln
 
 ## Dane perpetuali
 
-Potrzebne do [badania finansowania](strategies/funding-carry.md). Tylko dane publiczne, bez kluczy.
+Potrzebne do [badania finansowania](strategies/funding-carry.md) i
+[badania strategii w obie strony](strategies/perpetual-study-2026-12.md). Tylko dane publiczne, bez
+kluczy.
 
 - **Ceny rozliczeniowe** (`mark`), świece 1 h: `futures.kraken.com`, pełna historia od startu kontraktu.
+- **Transakcje** (`trade`): te same świece z obrotem w sztukach. API oddaje też historię kontraktów
+  wycofanych, a ich listę daje archiwum stawek. Godzina bez transakcji ma tu świecę z obrotem zero i
+  powtórzoną ceną, inaczej niż w archiwum spot, gdzie takiej godziny po prostu nie ma.
 - **Stawki finansowania**: API oddaje tylko ostatni rok. Starsze są w ZIP-ie na stronie
   [Export historical funding rates](https://support.kraken.com/articles/export-historical-funding-rates)
   (serwer `assets-cms.kraken.com`, ok. 110 MB, wszystkie kontrakty). Archiwum nie jest rozpakowywane na
@@ -146,6 +151,17 @@ Potrzebne do [badania finansowania](strategies/funding-carry.md). Tylko dane pub
 ```bash
 uv run aurex-bots --db data/basket.duckdb carry fetch --funding-archive funding.zip
 ```
+
+**Dane do badania w obie strony** leżą w osobnym pliku, bo świece godzinowe łączą tam cenę
+rozliczeniową z obrotem z transakcji, a dzienne są w całości z transakcji i służą do wyboru koszyka:
+
+```bash
+uv run aurex-bots perps instruments
+uv run aurex-bots --db data/perps.duckdb perps fetch --funding-archive funding.zip
+```
+
+Pobieranie trwa ok. godziny, bo pilnujemy jednego zapytania na sekundę. Przerwane można
+powtórzyć tą samą komendą.
 
 ## Ograniczenia i co dalej
 

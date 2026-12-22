@@ -6,6 +6,7 @@ import csv
 import io
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -15,7 +16,13 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from aurex_bots.core import Candle, ConfigurationError
+from aurex_bots.core import (
+    Candle,
+    ConfigurationError,
+    Initiator,
+    KillSwitchEvent,
+    KillSwitchLevel,
+)
 from aurex_bots.quant_lab.basket import BasketMarket
 from aurex_bots.quant_lab.basket_report import render_basket_report, write_trades
 from aurex_bots.quant_lab.basket_study import (
@@ -203,6 +210,40 @@ def test_report_states_failure_and_lists_everything(
     assert text == render_basket_report(study, market, policy(), generated_at=NOW)
     # Opłata, spread i poślizg z modelu, a wynik przed kosztami minus koszty daje wynik po.
     assert "Opłata taker 0,40%" in text
+
+
+def test_report_says_when_the_bot_was_halted(study: BasketStudy, market: BasketMarket) -> None:
+    def event(*, until: datetime | None) -> KillSwitchEvent:
+        return KillSwitchEvent(
+            event_id="ks-1",
+            scope="bot",
+            previous_level=KillSwitchLevel.NONE,
+            level=KillSwitchLevel.PAUSE_BOT,
+            trigger="obsunięcie bota",
+            initiator=Initiator.RISK_ENGINE,
+            occurred_at=day(55),
+            bot_id="donchian-trend-basket",
+            expires_at=until,
+        )
+
+    trend, *others = study.strategies
+    timed = event(until=day(56))
+    lasting = event(until=None)
+
+    def render(*events: KillSwitchEvent, diagnostic: bool = False) -> str:
+        result = replace(trend.base.result, kill_switch_events=events)
+        halted = replace(trend, base=replace(trend.base, result=result))
+        changed = replace(study, strategies=(halted, *others))
+        return render_basket_report(
+            changed, market, policy(), generated_at=NOW, diagnostic=diagnostic
+        )
+
+    # Zatrzymanie 25% drogi od 20. do 160. dnia; pauza do północy to nie zatrzymanie.
+    assert "zatrzymał bota 25.02.2024, więc przez 75% okresu" in render(timed, lasting)
+    assert "zatrzymał bota" not in render(timed)
+    diagnostic = render(diagnostic=True)
+    assert "To diagnostyka, a nie ocena strategii" in diagnostic
+    assert "nie idzie do paper" not in diagnostic
 
 
 def test_trades_are_exported_for_every_strategy(study: BasketStudy) -> None:

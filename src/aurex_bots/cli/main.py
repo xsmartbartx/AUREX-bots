@@ -577,6 +577,11 @@ def _add_basket(groups: Any) -> None:
     run.add_argument("--jobs", type=int, default=1, help="ile wariantów liczyć naraz")
     run.add_argument("--out", type=Path, default=Path("reports/basket.md"))
     run.add_argument("--trades", type=Path, help="zapisz transakcje wariantów bazowych (CSV)")
+    run.add_argument(
+        "--diagnostic-risk-pct",
+        type=Decimal,
+        help="inne ryzyko na transakcję; raport jest wtedy diagnostyką, a nie oceną",
+    )
     run.set_defaults(func=_cmd_basket_backtest)
     for command in (members, run):
         command.add_argument("--study", type=Path, required=True, help="np. config/research/….yaml")

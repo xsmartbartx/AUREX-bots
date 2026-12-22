@@ -15,7 +15,7 @@ backtest, paper trading, pilot z minimalnym kapitałem, skalowanie.
 | --- | --- | --- |
 | F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: giełda wybrana (Kraken, ADR-B05) |
 | F1 | `core`, dane rynkowe, historia, model kosztów | `core`, dane Krakena, narzędzia historii i model kosztów gotowe; 2 lata świec 1 h, 4 h i dziennych BTC i ETH pobrane i sprawdzone |
-| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk`, silnik backtestu, `execution` na niby, `ledger`, strażnik (`watchdog`) i alerty gotowe; pierwsza strategia nie przeszła bramki B2 ([wynik](docs/strategies/time-series-momentum.md#wynik-badania-21122026)) |
+| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk`, silnik backtestu, `execution` na niby, `ledger`, strażnik (`watchdog`) i alerty gotowe; cztery zbadane strategie nie przeszły bramki B2 ([pierwsza](docs/strategies/time-series-momentum.md#wynik-badania-21122026), [trzy na koszyku par](docs/strategies/basket-study-2026-12.md#wynik-badania-22122026)) |
 | F3 | Pilot techniczny na żywo | Nie rozpoczęty, wymaga Twojej zgody |
 | F4–F6 | Sygnały, modele ML, skalowanie | Nie rozpoczęte |
 
@@ -55,7 +55,7 @@ src/aurex_bots/
   watchdog/     strażnik: puls bota, własne limity, awaryjne zamknięcie pozycji
   monitoring/   alerty na Telegram i telefon, wskaźniki dla Prometheusa
   paper/        cały bot na niby: giełda paper + execution + risk + strategia + dziennik
-  quant_lab/    backtest, miary (Deflated Sharpe, PBO), badanie według karty, raport
+  quant_lab/    backtest jednej pary i koszyka, miary (Deflated Sharpe, PBO), badanie według karty
   cli/          komendy aurex-bots (składa moduły w całość)
 config/
   risk-policy.yaml          polityka ryzyka v1
@@ -98,6 +98,15 @@ Badanie strategii na pobranej historii (ok. 2 minut, wynik w `reports/`):
 ```bash
 uv run aurex-bots backtest --study config/research/time-series-momentum.yaml \
   --bot config/bots/trend-btc-01.example.yaml --bot config/bots/trend-eth-01.example.yaml
+```
+
+Badanie trzech strategii na koszyku par (ok. minuty na 4 rdzeniach; przygotowanie danych opisuje
+[`docs/market-data.md`](docs/market-data.md)):
+
+```bash
+uv run aurex-bots kraken instruments --out data/kraken/asset_pairs_all.json
+uv run aurex-bots --db data/basket.duckdb basket backtest --jobs 4 \
+  --study config/research/basket-2026-12.yaml --pairs data/kraken/asset_pairs_all.json
 ```
 
 ## Bezpieczeństwo

@@ -32,3 +32,9 @@ ją na danych niż na przeczuciu.
 ## Warianty zgłoszone z góry
 
 Dziewięć prób: próg wejścia {1,5; 2; 2,5} odchylenia i stop {2; 3; 4} × ATR.
+
+## Wynik (22.12.2026)
+
+**Nie przechodzi kryteriów i nie idzie do paper tradingu.** W skrócie: 350 transakcji dało stratę 272 USD, a wszystkie dziewięć wariantów skończyło na minusie.
+Przewaga przed kosztami jest mniejsza niż koszty.
+Liczby i wnioski: [wspólna karta badania](basket-study-2026-12.md#wynik-badania-22122026).

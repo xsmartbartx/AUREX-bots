@@ -34,3 +34,9 @@ Długość kanału wyjścia to zawsze połowa kanału wejścia.
 ## Warianty zgłoszone z góry
 
 Dziewięć prób: kanał wejścia {20; 50; 100} dni i stop {2; 3; 4} × ATR.
+
+## Wynik (22.12.2026)
+
+**Nie przechodzi kryteriów i nie idzie do paper tradingu.** W skrócie: limit obsunięcia zatrzymał bota 17.01.2018 po 20 transakcjach. Diagnostyka z mniejszym ryzykiem
+pokazuje słaby, ale dodatni sygnał (Sharpe 0,48 w wariancie bazowym).
+Liczby i wnioski: [wspólna karta badania](basket-study-2026-12.md#wynik-badania-22122026).

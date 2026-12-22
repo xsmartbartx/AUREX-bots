@@ -59,6 +59,14 @@ cat Kraken_OHLCVT_Full.zip.part0* > Kraken_OHLCVT_Full.zip
 uv run aurex-bots history import-ohlcvt Kraken_OHLCVT_Full.zip \
   --interval 60 --interval 240 --interval 1440
 
+#    Wszystkie pary do dolara, także wycofane, do osobnego pliku na potrzeby koszyka. Świece 1 h
+#    tylko dla par, które choć raz weszły do koszyka, bo wszystkie zajęłyby wiele gigabajtów
+uv run aurex-bots --db data/basket.duckdb history import-ohlcvt katalog/ --quote USD --interval 1440
+uv run aurex-bots --db data/basket.duckdb basket members \
+  --study config/research/basket-2026-12.yaml --out data/basket-members.txt
+uv run aurex-bots --db data/basket.duckdb history import-ohlcvt katalog/ --quote USD \
+  --interval 60 --only data/basket-members.txt
+
 # 3. Okres po ostatniej paczce: transakcje, z których od razu powstają świece 1 h
 uv run aurex-bots history backfill-trades --instrument BTC/USD --since 2026-10-01 --build 60
 

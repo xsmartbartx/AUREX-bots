@@ -24,6 +24,15 @@ backtestu był wiarygodny. Własny silnik zdarzeniowy to miesiące pracy.
    niezależny od jego dziennika, żeby rekonsyliacja miała co porównywać, a wykonanie ma
    używać tego samego modelu kosztów co backtest. Strategia, `BotHost` i `risk` są te same;
    zmienia się tylko `ExecutionPort`. Backtest nadal działa na Nautilusie.
+6. **Zmiana z 22.12.2026 (badanie na koszyku).** Backtest wielu par naraz liczy własny symulator
+   (`quant_lab.basket`), a nie Nautilus. Powody: miliony świec par, na których bot przez
+   większość czasu nie ma pozycji, przycinanie i wspólny limit w jednym hoście oraz wycofane
+   pary. Strategie, `risk`, kill switch i model kosztów są te same. Symulator musi dawać na
+   jednym instrumencie te same transakcje co Nautilus i pilnuje tego test. Na prawdziwych
+   danych BTC i ETH z lat 2017–2025 (ceny zaokrąglone do dzisiejszego kroku) cztery strategie
+   dały po 187 transakcji w obu silnikach.
+   Różnią się dwie, zamknięte kill switchem: Nautilus bierze ostatnią cenę godziny, a symulator
+   pierwszą cenę następnej. Backtest jednego instrumentu zostaje na Nautilusie.
 
 ## Konsekwencje
 

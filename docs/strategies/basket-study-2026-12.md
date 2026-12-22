@@ -124,3 +124,54 @@ Dopisane 22.12.2026 przy budowie symulatora, **przed pierwszym uruchomieniem bad
 
 Punktem odniesienia jest trzymanie BTC oraz trzymanie całego koszyka w równych częściach, z
 wymianą składu raz w miesiącu i tymi samymi kosztami.
+
+## Wynik badania (22.12.2026)
+
+**Żadna z trzech strategii nie spełnia wszystkich kryteriów.** Żadna nie idzie do paper tradingu, a
+okres zamrożony zostaje nieotwarty. Pełny raport:
+[`results/basket-2026-12.md`](results/basket-2026-12.md).
+
+| Wariant bazowy | `donchian_trend` | `squeeze_breakout` | `range_reversion` | Próg |
+| --- | ---: | ---: | ---: | ---: |
+| Deflated Sharpe Ratio | 0,07 | 0,05 | 0,00 | ≥ 0,95 |
+| PBO | 0,52 | 0,58 | 0,24 | < 0,25 |
+| Transakcje | 20 | 23 | 350 | ≥ 200 |
+| Średni wynik w R, dolna granica 95% | 0,03 | 0,01 | −0,12 | > 0 |
+| Zysk netto od 1.07.2021 | 0 USD | 0 USD | −390 USD | > 0 |
+| Bot zatrzymany limitem obsunięcia | 17.01.2018 | 11.05.2018 | nie | |
+
+Wnioski:
+
+1. **Obie strategie trendu zatrzymał limit obsunięcia 10% na początku bessy 2018 r.** Pozycje na
+   wielu monetach spadały razem. Przez ponad 80% okresu bot już nie handlował, więc raport mówi
+   głównie o tym, że ryzyko 0,25% na transakcję i limit 10% do siebie nie pasują.
+2. **Powrót do średniej nie ma przewagi.** Przed kosztami zarobił 431 USD na 350 transakcjach,
+   koszty wyniosły ok. 700 USD. Wszystkie dziewięć wariantów skończyło ze stratą. Tę rodzinę odkładam.
+3. **Trzymanie BTC miało Sharpe 1,07, czyli wyższy niż każdy z 27 wariantów**, za cenę obsunięcia
+   84%.
+
+**Diagnostyka (nie wpływa na ocenę).** Ten sam kod z ryzykiem 0,05% na transakcję, żeby limity nie
+zatrzymały bota:
+[`results/basket-2026-12-diagnostyka.md`](results/basket-2026-12-diagnostyka.md).
+
+- Wszystkie 18 wariantów trendu i wybicia zarabia po kosztach, z rocznym Sharpe od 0,27 do 0,82.
+  Sygnał więc jest, ale słaby.
+- Warianty bazowe dały w tej próbie 0,9–1,0% rocznie przy obsunięciu 4–5%. Większe ryzyko podnosi
+  zysk i obsunięcie mniej więcej proporcjonalnie, więc w limicie 10% mieszczą się szacunkowo
+  najwyżej 2–3% rocznie.
+- Kryteria nadal nie są spełnione: DSR to 0,07 i 0,09. Przy 36 próbach i takim rozrzucie wyników
+  próg 0,95 wymagałby Sharpe około 1,5.
+
+**Czułość na transakcje po awarii z 13.01.2018** (punkt 3 doprecyzowań). Sprzedaż ZEC po 9,95 USD
+kosztowała `donchian_trend` 2,3 R. Bez wydruków po 0,01 i 10 USD limit obsunięcia zatrzymałby bota
+7.07.2018 zamiast 17.01.2018, po 26 transakcjach. Werdykt byłby ten sam. Na `squeeze_breakout`
+wydruki nie miały wpływu.
+
+**Sprawdzenie niezależne.** Osobny skrypt, bez kodu projektu, odtworzył ze świec sygnał, cenę,
+stop-loss i koszt każdej z 393 transakcji raportu oraz 896 transakcji diagnostyki. Wszystkie się
+zgadzają. Na czterech transakcjach monet, których Kraken już nie notuje, cenę stop-lossa
+sprawdziłem z tolerancją 0,01%, bo nie znam ich kroku ceny.
+
+**Skutek dla następnych badań.** Warianty z tego badania i z diagnostyki obejrzałem na całym
+okresie badawczym. Każda poprawiona wersja trendu dolicza te 27 prób do swojego Deflated Sharpe
+Ratio.

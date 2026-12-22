@@ -35,3 +35,9 @@ Dziewięć prób: próg konsolidacji {15%; 25%; 35%} i stop {1,5; 2; 3} × ATR.
 
 **Spodziewany problem:** filtr przepuszcza mało sygnałów, więc strategia może nie zebrać 200
 transakcji.
+
+## Wynik (22.12.2026)
+
+**Nie przechodzi kryteriów i nie idzie do paper tradingu.** W skrócie: limit obsunięcia zatrzymał bota 11.05.2018 po 23 transakcjach. Diagnostyka z mniejszym ryzykiem
+pokazuje słaby, ale dodatni sygnał (Sharpe 0,53 w wariancie bazowym), zależny od kilku transakcji.
+Liczby i wnioski: [wspólna karta badania](basket-study-2026-12.md#wynik-badania-22122026).

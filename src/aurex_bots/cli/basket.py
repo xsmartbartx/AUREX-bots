@@ -201,6 +201,9 @@ def _count(plan: StrategyPlan) -> int:
 
 def cmd_basket_backtest(args: argparse.Namespace, ctx: Context) -> int:
     config = load_basket_study(args.study)
+    diagnostic = args.diagnostic_risk_pct is not None
+    if diagnostic:
+        config = config.model_copy(update={"risk_per_trade_pct": args.diagnostic_risk_pct})
     policy = load_policy(args.policy)
     market = _market(args, ctx, config, load_fee_schedule(args.fees))
     refuse_frozen(config, market)
@@ -210,7 +213,9 @@ def cmd_basket_backtest(args: argparse.Namespace, ctx: Context) -> int:
         for check in item.checks:
             mark = "OK" if check.passed else "NIE"
             ctx.echo(f"  {mark:<3} {check.name}: {check.value} (próg {check.threshold})")
-    text = render_basket_report(study, market, policy, generated_at=ctx.clock.now())
+    text = render_basket_report(
+        study, market, policy, generated_at=ctx.clock.now(), diagnostic=diagnostic
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text, encoding="utf-8")
     ctx.echo(f"Raport: {args.out}")

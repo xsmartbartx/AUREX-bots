@@ -25,7 +25,14 @@ _KINDS = {
 }
 
 
-def _verdict(study: BasketStudy) -> str:
+def _verdict(study: BasketStudy, *, diagnostic: bool) -> str:
+    if diagnostic:
+        return (
+            "**To diagnostyka, a nie ocena strategii.** Ryzyko na transakcję zmniejszono tak, "
+            "żeby limity strat nie zatrzymały bota i było widać sam sygnał na całym okresie. "
+            "O przejściu bramki decyduje raport z badania, a wnioski stąd to kolejne próby, które "
+            "trzeba doliczyć do Deflated Sharpe Ratio następnej wersji."
+        )
     passed = [f"`{s.plan.name}`" for s in study.strategies if s.passed]
     if not passed:
         return (
@@ -36,6 +43,21 @@ def _verdict(study: BasketStudy) -> str:
         f"**Kryteria na okresie badawczym spełnia: {', '.join(passed)}.** Do bramki B2 brakuje "
         "jeszcze dodatniego wyniku na okresie zamrożonym."
     )
+
+
+def _halts(study: BasketStudy) -> list[str]:
+    """Kiedy zatrzymany bot przestał handlować, bo bez tego łatwo źle odczytać tabele."""
+    lines = []
+    for item in study.strategies:
+        halt = item.base.halt
+        if halt is not None:
+            idle = (study.days[-1] - halt.occurred_at) / (study.days[-1] - study.days[0])
+            lines.append(
+                f"- `{item.plan.name}`: limit „{halt.trigger}” zatrzymał bota "
+                f"{halt.occurred_at:%d.%m.%Y}, więc przez {percent(idle, 0)} okresu nie otwierał "
+                "już pozycji."
+            )
+    return [*lines, ""] if lines else []
 
 
 def _yearly(total_return: float, days: int) -> float:
@@ -194,7 +216,7 @@ def _coins(study: StrategyStudy) -> str:
     positive = sum(value > 0 for value in totals.values())
     return (
         f"- `{study.plan.name}`: zysk na {positive} z {len(totals)} monet. Najwięcej R: "
-        f"{show(ranked[:_TOP])}. Najmniej: {show(ranked[-_TOP:])}."
+        f"{show(ranked[:_TOP])}. Najmniej: {show(ranked[_TOP:][-_TOP:]) or 'jak wyżej'}."
     )
 
 
@@ -241,21 +263,27 @@ def _composition(market: BasketMarket) -> list[str]:
 
 
 def render_basket_report(
-    study: BasketStudy, market: BasketMarket, policy: RiskPolicy, *, generated_at: datetime
+    study: BasketStudy,
+    market: BasketMarket,
+    policy: RiskPolicy,
+    *,
+    generated_at: datetime,
+    diagnostic: bool = False,
 ) -> str:
     """Raport w Markdown. Te same dane i konfiguracja dają ten sam tekst poza datą."""
     config = study.config
     fee = next(iter(market.costs.values())).fee_rate(Liquidity.TAKER)
     variants = sum(len(s.variants) for s in study.strategies)
     lines = [
-        "# Badanie strategii na koszyku par",
+        f"# {'Diagnostyka' if diagnostic else 'Badanie'} strategii na koszyku par",
         "",
         f"Wygenerowano {generated_at:%d.%m.%Y %H:%M} UTC. Okres badawczy: "
         f"{config.research.start:%d.%m.%Y} do północy {study.days[-1]:%d.%m.%Y} UTC. "
         f"Karta badania: `{config.card}`.",
         "",
-        _verdict(study),
+        _verdict(study, diagnostic=diagnostic),
         "",
+        *_halts(study),
         "Wynik z przeszłości nie gwarantuje zysku. To symulacja, żadne zlecenie nie trafiło "
         "na giełdę.",
         "",

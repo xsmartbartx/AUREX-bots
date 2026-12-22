@@ -10,6 +10,7 @@ from aurex_bots.integration.kraken.errors import (
     KrakenParseError,
     KrakenTransportError,
 )
+from aurex_bots.integration.kraken.futures import KrakenFuturesClient
 from aurex_bots.integration.kraken.parsers import KrakenPair, OhlcPage, TradesPage
 from aurex_bots.integration.kraken.rest import KrakenRestClient
 from aurex_bots.integration.kraken.symbols import VENUE, instrument_id_for, ws_symbol_for
@@ -22,6 +23,7 @@ __all__ = [
     "Disconnected",
     "KrakenApiError",
     "KrakenError",
+    "KrakenFuturesClient",
     "KrakenPair",
     "KrakenParseError",
     "KrakenRestClient",

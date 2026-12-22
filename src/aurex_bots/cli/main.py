@@ -587,6 +587,38 @@ def _add_basket(groups: Any) -> None:
         command.add_argument("--study", type=Path, required=True, help="np. config/research/….yaml")
 
 
+def _cmd_carry_fetch(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.carry import cmd_carry_fetch  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_carry_fetch(args, ctx)
+
+
+def _cmd_carry_backtest(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.carry import cmd_carry_backtest  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_carry_backtest(args, ctx)
+
+
+def _add_carry(groups: Any) -> None:
+    carry = groups.add_parser("carry", help="zarobek na finansowaniu perpetuali").add_subparsers(
+        dest="command", required=True
+    )
+    fetch = carry.add_parser("fetch", help="historia finansowania i cen perpetuali (publiczna)")
+    fetch.set_defaults(func=_cmd_carry_fetch)
+    run = carry.add_parser("backtest", help="badanie wszystkich wariantów z karty")
+    run.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))
+    run.add_argument("--assumptions", type=Path, default=DEFAULT_ASSUMPTIONS)
+    run.add_argument("--fees", type=Path, default=DEFAULT_FEES)
+    run.add_argument("--futures-fees", type=Path, default=Path("config/fees/kraken-futures.yaml"))
+    run.add_argument("--out", type=Path, default=Path("reports/funding-carry.md"))
+    run.add_argument("--fills", type=Path, help="zapisz zlecenia wariantu bazowego (CSV)")
+    run.set_defaults(func=_cmd_carry_backtest)
+    for command in (fetch, run):
+        command.add_argument(
+            "--study", type=Path, default=Path("config/research/funding-carry.yaml")
+        )
+
+
 def _add_ledger(groups: Any) -> None:
     ledger = groups.add_parser("ledger", help="dziennik zdarzeń bota").add_subparsers(
         dest="command", required=True
@@ -663,6 +695,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_costs(groups)
     _add_backtest(groups)
     _add_basket(groups)
+    _add_carry(groups)
     _add_ledger(groups)
     _add_paper(groups)
     _add_alerts(groups)

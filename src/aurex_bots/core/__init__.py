@@ -30,7 +30,7 @@ from aurex_bots.core.errors import (
     ValidationError,
 )
 from aurex_bots.core.fees import FeeSchedule, FeeTier, load_fee_schedule
-from aurex_bots.core.market import Candle, MarketSnapshot, PublicTrade, Quote
+from aurex_bots.core.market import Candle, FundingRate, MarketSnapshot, PublicTrade, Quote
 from aurex_bots.core.models import (
     Account,
     AuditEvent,
@@ -68,6 +68,7 @@ __all__ = [
     "FeeTier",
     "Fill",
     "FixedClock",
+    "FundingRate",
     "Initiator",
     "Instrument",
     "InstrumentStatus",

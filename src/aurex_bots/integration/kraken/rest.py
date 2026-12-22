@@ -14,16 +14,12 @@ from typing import Any, Self
 import httpx
 
 from aurex_bots.core import Clock, FeeSchedule, Quote, SystemClock
-from aurex_bots.integration.kraken.errors import (
-    KrakenApiError,
-    KrakenParseError,
-    KrakenTransportError,
-)
+from aurex_bots.integration.kraken.errors import KrakenParseError
+from aurex_bots.integration.kraken.http import KrakenHttp
 from aurex_bots.integration.kraken.parsers import (
     KrakenPair,
     OhlcPage,
     TradesPage,
-    decode_json,
     epoch_to_utc,
     parse_altnames,
     parse_asset_pairs,
@@ -32,14 +28,8 @@ from aurex_bots.integration.kraken.parsers import (
     parse_trades,
     unwrap,
 )
-from aurex_bots.platform.logging import get_logger
 
 REST_URL = "https://api.kraken.com"
-# Nazwa ogólna: nie zdradzamy giełdzie projektu ani właściciela.
-_USER_AGENT = "market-data-client/0.1"
-_RETRY_STATUS = {429, 500, 502, 503, 504, 520, 522, 524}
-
-_log = get_logger("integration.kraken.rest")
 
 
 class KrakenRestClient:
@@ -62,19 +52,17 @@ class KrakenRestClient:
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._http = httpx.Client(
+        self._http = KrakenHttp(
             base_url=base_url,
             transport=transport,
-            timeout=timeout_s,
-            headers={"User-Agent": _USER_AGENT},
+            min_interval_s=min_interval_s,
+            max_retries=max_retries,
+            backoff_s=backoff_s,
+            timeout_s=timeout_s,
+            sleep=sleep,
+            monotonic=monotonic,
         )
         self._clock = clock or SystemClock()
-        self._min_interval = min_interval_s
-        self._max_retries = max_retries
-        self._backoff = backoff_s
-        self._sleep = sleep
-        self._monotonic = monotonic
-        self._last_call: float | None = None
         self._altnames: dict[str, str] = {}
 
     # --- cykl życia -------------------------------------------------------------
@@ -88,45 +76,9 @@ class KrakenRestClient:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    # --- niski poziom -------------------------------------------------------------
-
-    def _throttle(self) -> None:
-        if self._last_call is not None:
-            wait = self._min_interval - (self._monotonic() - self._last_call)
-            if wait > 0:
-                self._sleep(wait)
-        self._last_call = self._monotonic()
-
     def public(self, endpoint: str, params: Mapping[str, str | int] | None = None) -> Any:
         """GET ``/0/public/<endpoint>`` z ponowieniami; zwraca pole ``result``."""
-        attempt = 0
-        while True:
-            self._throttle()
-            try:
-                response = self._http.get(f"/0/public/{endpoint}", params=dict(params or {}))
-                if response.status_code in _RETRY_STATUS:
-                    raise KrakenTransportError(f"HTTP {response.status_code}")
-                response.raise_for_status()
-                return unwrap(decode_json(response.content))
-            except KrakenApiError as exc:
-                if not exc.retryable or attempt >= self._max_retries:
-                    raise
-                reason = str(exc)
-            except (httpx.TransportError, KrakenTransportError) as exc:
-                if attempt >= self._max_retries:
-                    msg = f"{endpoint}: brak odpowiedzi po {attempt + 1} próbach ({exc})"
-                    raise KrakenTransportError(msg) from exc
-                reason = type(exc).__name__ if isinstance(exc, httpx.TransportError) else str(exc)
-            except httpx.HTTPStatusError as exc:
-                msg = f"{endpoint}: HTTP {exc.response.status_code}"
-                raise KrakenTransportError(msg) from exc
-            except ValueError as exc:
-                msg = f"{endpoint}: odpowiedź nie jest poprawnym JSON"
-                raise KrakenParseError(msg) from exc
-            attempt += 1
-            delay = self._backoff * 2 ** (attempt - 1)
-            _log.event("kraken.retry", endpoint=endpoint, attempt=attempt, reason=reason)
-            self._sleep(delay)
+        return self._http.get(f"/0/public/{endpoint}", params, name=endpoint, unwrap=unwrap)
 
     # --- endpointy ----------------------------------------------------------------
 

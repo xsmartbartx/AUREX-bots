@@ -1,4 +1,4 @@
-"""Magazyn danych rynkowych w DuckDB: świece, transakcje i punkty kontrolne.
+"""Magazyn danych rynkowych w DuckDB: świece, transakcje, finansowanie i punkty kontrolne.
 
 Jeden plik ``.duckdb`` na stację badawczą (ADR-B03). Kwoty jako ``DECIMAL(38,18)``,
 czas jako ``TIMESTAMPTZ`` w sesji ustawionej na UTC. Zapisy hurtowo przez ``unnest``
@@ -16,7 +16,7 @@ from typing import Any, Literal, Self
 import duckdb
 from numpy.typing import NDArray
 
-from aurex_bots.core import Candle, OrderSide, PublicTrade, ensure_utc
+from aurex_bots.core import Candle, FundingRate, OrderSide, PublicTrade, ensure_utc
 from aurex_bots.market_data.candles import align
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -24,7 +24,9 @@ _NUM = "DECIMAL(38,18)"
 # Iloczyn cena x ilość liczymy w mniejszej skali, żeby nie przekroczyć 38 cyfr.
 _NUM_PRODUCT = "DECIMAL(38,12)"
 
-Source = Literal["kraken_ohlcvt", "kraken_rest", "kraken_ws", "trades", "resampled"]
+Source = Literal[
+    "kraken_ohlcvt", "kraken_rest", "kraken_ws", "kraken_futures_mark", "trades", "resampled"
+]
 
 _SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS candles (
@@ -49,6 +51,13 @@ CREATE TABLE IF NOT EXISTS trades (
     quantity {_NUM} NOT NULL,
     side VARCHAR NOT NULL,
     PRIMARY KEY (instrument_id, trade_id)
+);
+CREATE TABLE IF NOT EXISTS funding_rates (
+    instrument_id VARCHAR NOT NULL,
+    start TIMESTAMPTZ NOT NULL,
+    rate {_NUM} NOT NULL,
+    relative_rate {_NUM} NOT NULL,
+    PRIMARY KEY (instrument_id, start)
 );
 CREATE TABLE IF NOT EXISTS checkpoints (
     job VARCHAR PRIMARY KEY,
@@ -254,6 +263,37 @@ class MarketStore:
         if not row or row[0] is None:
             return None
         return ensure_utc(row[0]), ensure_utc(row[1])
+
+    # --- finansowanie perpetuali -----------------------------------------------------------
+
+    def upsert_funding(self, rates: Sequence[FundingRate]) -> int:
+        if not rates:
+            return 0
+        self._con.execute(
+            f"""INSERT INTO funding_rates
+            SELECT unnest($1), make_timestamp(unnest($2))::TIMESTAMPTZ,
+                unnest($3)::{_NUM}, unnest($4)::{_NUM}
+            ON CONFLICT (instrument_id, start) DO UPDATE SET rate = excluded.rate,
+                relative_rate = excluded.relative_rate""",
+            [
+                [r.instrument_id for r in rates],
+                [_micros(r.start) for r in rates],
+                [f"{r.rate:f}" for r in rates],
+                [f"{r.relative_rate:f}" for r in rates],
+            ],
+        )
+        return len(rates)
+
+    def funding_rates(self, instrument_id: str, *, end: datetime) -> list[FundingRate]:
+        rows = self._con.execute(
+            """SELECT start, rate, relative_rate FROM funding_rates
+            WHERE instrument_id = $1 AND funding_rates.start < $2 ORDER BY funding_rates.start""",
+            [instrument_id, end],
+        ).fetchall()
+        return [
+            FundingRate(instrument_id=instrument_id, start=r[0], rate=r[1], relative_rate=r[2])
+            for r in rows
+        ]
 
     # --- import plików Kraken OHLCVT ------------------------------------------------
 

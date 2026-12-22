@@ -10,7 +10,13 @@ from pydantic import Field, model_validator
 
 from aurex_bots.core.enums import OrderSide
 from aurex_bots.core.models import DomainModel
-from aurex_bots.core.types import InstrumentId, NonNegativeAmount, PositiveAmount, UtcDatetime
+from aurex_bots.core.types import (
+    Amount,
+    InstrumentId,
+    NonNegativeAmount,
+    PositiveAmount,
+    UtcDatetime,
+)
 
 _TWO = Decimal(2)
 
@@ -90,6 +96,17 @@ class Candle(DomainModel):
     @property
     def end(self) -> datetime:
         return self.start + timedelta(seconds=self.interval)
+
+
+class FundingRate(DomainModel):
+    """Opłata między stronami perpetuala za okres od ``start``. Dodatnia: long płaci shortowi."""
+
+    instrument_id: InstrumentId
+    start: UtcDatetime
+    #: W walucie kwotowanej za jedną sztukę monety.
+    rate: Amount
+    #: Ułamek ceny spot.
+    relative_rate: Amount
 
 
 class PublicTrade(DomainModel):

@@ -111,6 +111,18 @@ Nie wpływa na ocenę. Wariant bazowy policzę jeszcze raz przy opłacie maker 0
 podwójnym spreadzie i poślizgu oraz bez żadnych kosztów. To pokaże, czy o wyniku decyduje sam
 sygnał, czy cennik.
 
+## Doprecyzowania
+
+Dopisane 22.12.2026 przy budowie symulatora, **przed pobraniem historii finansowania**:
+
+1. Gdy w danej godzinie brakuje ceny którejś nogi, obie czekają na następną godzinę. Nigdy nie
+   wykonujemy jednej nogi bez drugiej.
+2. Kapitał zajęty pozycją liczy się godzinami, a oprocentowanie bonów to średnia z danego roku.
+3. Po likwidacji bot może wejść ponownie, jeśli nie zatrzymał go limit obsunięcia. Kryterium „ani
+   razu” i tak jest już wtedy niespełnione.
+4. Komenda pobierająca dane odrzuca wszystko od 21.12.2025, zanim cokolwiek zapisze, i pokazuje
+   tylko liczbę wierszy. Okresu zamrożonego nie ma więc nawet w lokalnej bazie.
+
 ## Co wiem przed uruchomieniem
 
 - Z literatury: premia była wysoka w hossach 2021 i 2024, a niska w bessie 2022.

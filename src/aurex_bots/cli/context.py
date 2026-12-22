@@ -19,7 +19,12 @@ from aurex_bots.core import (
     SystemClock,
     load_fee_schedule,
 )
-from aurex_bots.integration.kraken import KrakenRestClient, KrakenWsClient, Subscription
+from aurex_bots.integration.kraken import (
+    KrakenFuturesClient,
+    KrakenRestClient,
+    KrakenWsClient,
+    Subscription,
+)
 from aurex_bots.integration.kraken.parsers import parse_asset_pairs
 from aurex_bots.processing import CostModel, build_cost_model, load_cost_assumptions
 
@@ -30,6 +35,7 @@ class Context:
 
     clock: Clock = field(default_factory=SystemClock)
     rest_factory: Callable[[], KrakenRestClient] = KrakenRestClient
+    futures_factory: Callable[[], KrakenFuturesClient] = KrakenFuturesClient
     ws_factory: Callable[[Sequence[Subscription]], KrakenWsClient] = KrakenWsClient
     #: Podstawiany w testach kanałów alertów; ``None`` oznacza prawdziwą sieć.
     alert_transport: httpx.BaseTransport | None = None

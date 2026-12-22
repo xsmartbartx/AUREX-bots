@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from decimal import Decimal
 
-from aurex_bots.core import Candle, IntentAction
+from aurex_bots.core import Candle, Direction, IntentAction
 from aurex_bots.processing.indicators import average_true_range
 from aurex_bots.strategies.base import Proposal, StrategyContext
 
@@ -45,15 +45,22 @@ class DailyStrategy:
         """Decyzja po ostatniej ze świec ``candles`` (co najmniej ``warmup`` sztuk)."""
         raise NotImplementedError
 
-    def _open(self, candles: tuple[Candle, ...], rationale: str) -> Proposal | None:
+    def _open(
+        self,
+        candles: tuple[Candle, ...],
+        rationale: str,
+        direction: Direction = Direction.LONG,
+    ) -> Proposal | None:
         """Wejście ze stop-lossem; ``None``, gdy zmienność nie zostawia miejsca na stop."""
         atr = average_true_range(candles, self._atr_days)
-        stop = candles[-1].close - self._stop_atr * atr
+        side = 1 if direction is Direction.LONG else -1
+        stop = candles[-1].close - side * self._stop_atr * atr
         if atr == 0 or stop <= 0:
             return None
         return Proposal(
             action=IntentAction.OPEN,
             stop_loss=stop,
+            direction=direction,
             rationale=f"{rationale}, stop {self._stop_atr} x ATR({self._atr_days})",
         )
 

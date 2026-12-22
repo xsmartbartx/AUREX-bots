@@ -1,7 +1,8 @@
-"""Podążanie za trendem na kanale Donchiana (spot: pozycja długa albo gotówka).
+"""Podążanie za trendem na kanale Donchiana: na spocie tylko w górę, na perpetualach w obie strony.
 
-Hipoteza, reguły i warianty: ``docs/strategies/donchian-trend.md``. Zmiana reguł lub
-wartości domyślnych oznacza nową wersję strategii.
+Hipotezy, reguły i warianty: ``docs/strategies/donchian-trend.md`` i
+``docs/strategies/perpetual-study-2026-12.md``. Zmiana reguł lub wartości domyślnych oznacza
+nową wersję strategii.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from aurex_bots.core import Candle
+from aurex_bots.core import Candle, Direction
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.types import PositiveAmount
 from aurex_bots.strategies.base import Proposal, StrategyContext
@@ -61,4 +62,29 @@ class DonchianTrend(DailyStrategy):
         return self._open(candles, f"najwyższe zamknięcie od {self.params.entry_days} dni")
 
 
-__all__ = ["DonchianParams", "DonchianTrend"]
+class DonchianLongShort(DonchianTrend):
+    """Te same kanały i lustrzane reguły dla spadków. Najwyżej jedna decyzja dziennie, więc
+    odwrócenie pozycji wymaga nowego sygnału co najmniej dzień po wyjściu."""
+
+    name = "donchian_long_short"
+    version = "0.1.0"
+
+    def decide(self, candles: tuple[Candle, ...], context: StrategyContext) -> Proposal | None:
+        close = candles[-1].close
+        if context.position_open and context.direction is Direction.SHORT:
+            ceiling = max(c.close for c in candles[-1 - self.params.exit_days : -1])
+            if close > ceiling:
+                return self._close(f"najwyższe zamknięcie od {self.params.exit_days} dni")
+            return None
+        proposal = super().decide(candles, context)
+        if proposal is not None or context.position_open:
+            return proposal
+        floor = min(c.close for c in candles[-1 - self.params.entry_days : -1])
+        if close >= floor:
+            return None
+        return self._open(
+            candles, f"najniższe zamknięcie od {self.params.entry_days} dni", Direction.SHORT
+        )
+
+
+__all__ = ["DonchianLongShort", "DonchianParams", "DonchianTrend"]

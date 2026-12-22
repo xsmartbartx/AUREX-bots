@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TextIO
 
-from aurex_bots.core import Liquidity
+from aurex_bots.core import Direction, InstrumentType, Liquidity
 from aurex_bots.quant_lab.basket import BasketMarket, BasketTrade
 from aurex_bots.quant_lab.basket_study import BasketStudy, BasketVariant, StrategyStudy
 from aurex_bots.quant_lab.markdown import number, percent, table
@@ -159,16 +159,18 @@ def _anatomy(study: BasketStudy) -> list[str]:
         ("Średni czas trzymania (dni)", lambda s: _holding(s.base.result.trades)),
         (
             "Wynik zamkniętych przed kosztami",
-            lambda s: (
-                f"{number(sum(t.trade.net_pnl + t.trade.costs for t in s.base.result.trades), 0)}"
-                " USD"
-            ),
+            lambda s: f"{number(sum(_gross(t) for t in s.base.result.trades), 0)} USD",
         ),
         (
             "Wynik zamkniętych po kosztach",
             lambda s: f"{number(sum(t.trade.net_pnl for t in s.base.result.trades), 0)} USD",
         ),
         ("Koszty: opłaty + spread i poślizg", _costs),
+        *(
+            [("Zapłacone finansowanie", lambda s: f"{number(s.base.result.funding, 0)} USD")]
+            if study.config.market is InstrumentType.PERPETUAL
+            else []
+        ),
         ("Przycięcia pozycji", lambda s: str(s.base.result.trims)),
         ("Wejścia niewykonane, bo cena uciekła", lambda s: str(s.base.result.missed_entries)),
     ]
@@ -176,6 +178,50 @@ def _anatomy(study: BasketStudy) -> list[str]:
         ["", *(f"`{s.plan.name}`" for s in study.strategies)],
         [[label, *(value(s) for s in study.strategies)] for label, value in lines],
     )
+
+
+def _gross(item: BasketTrade) -> Decimal:
+    """Wynik samej zmiany ceny, przed kosztami i finansowaniem."""
+    return item.trade.net_pnl + item.trade.costs + item.trade.funding
+
+
+def _directions(study: BasketStudy) -> list[str]:
+    """Pozycje długie i krótkie osobno; na spocie krótkich nie ma, więc i tabeli."""
+    if study.config.market is not InstrumentType.PERPETUAL:
+        return []
+    rows = []
+    for item in study.strategies:
+        for direction, name in ((Direction.LONG, "długie"), (Direction.SHORT, "krótkie")):
+            trades = [t for t in item.base.result.trades if t.trade.direction is direction]
+            sums = (
+                sum((_gross(t) for t in trades), start=Decimal(0)),
+                sum((t.trade.costs for t in trades), start=Decimal(0)),
+                sum((t.trade.funding for t in trades), start=Decimal(0)),
+                sum((t.trade.net_pnl for t in trades), start=Decimal(0)),
+            )
+            rows.append(
+                [
+                    f"`{item.plan.name}`, {name}",
+                    str(len(trades)),
+                    percent(sum(t.trade.net_pnl > 0 for t in trades) / len(trades), 0)
+                    if trades
+                    else "brak",
+                    _mean([float(t.trade.r_multiple) for t in trades]),
+                    *(number(value, 0) for value in sums),
+                ]
+            )
+    gaps = max(s.base.result.funding_gaps for s in study.strategies)
+    header = ["Pozycje", "Transakcje", "Zyskowne", "Średnie R", "Przed kosztami (USD)"]
+    header += ["Koszty", "Finansowanie", "Po kosztach"]
+    return [
+        "",
+        "## Pozycje długie i krótkie",
+        "",
+        *table(header, rows),
+        "",
+        "Finansowanie: liczba dodatnia to zapłacone, ujemna to otrzymane. Godzin z otwartą pozycją "
+        f"i bez stawki w archiwum było najwyżej {gaps} na strategię; liczą się jako zero.",
+    ]
 
 
 def _by_year(days: Sequence[datetime], equity: Sequence[float]) -> dict[int, float]:
@@ -274,8 +320,10 @@ def render_basket_report(
     config = study.config
     fee = next(iter(market.costs.values())).fee_rate(Liquidity.TAKER)
     variants = sum(len(s.variants) for s in study.strategies)
+    perpetual = config.market is InstrumentType.PERPETUAL
+    goods = "kontraktów perpetual" if perpetual else "par"
     lines = [
-        f"# {'Diagnostyka' if diagnostic else 'Badanie'} strategii na koszyku par",
+        f"# {'Diagnostyka' if diagnostic else 'Badanie'} strategii na koszyku {goods}",
         "",
         f"Wygenerowano {generated_at:%d.%m.%Y %H:%M} UTC. Okres badawczy: "
         f"{config.research.start:%d.%m.%Y} do północy {study.days[-1]:%d.%m.%Y} UTC. "
@@ -312,6 +360,7 @@ def render_basket_report(
         "1 R to kwota ryzykowana w transakcji (strata przy stop-lossie razem z opłatami).",
         "",
         *(_coins(s) for s in study.strategies),
+        *_directions(study),
         "",
         "## Rok po roku",
         "",
@@ -346,8 +395,8 @@ def write_trades(study: BasketStudy, out: TextIO) -> int:
     """Wszystkie transakcje wariantów bazowych jako CSV; zwraca ich liczbę."""
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(
-        ["strategia", "para", "otwarcie", "zamkniecie", "wejscie", "wyjscie", "ilosc", "powod",
-         "koszty_usd", "netto_usd", "r"]
+        ["strategia", "para", "kierunek", "otwarcie", "zamkniecie", "wejscie", "wyjscie", "ilosc",
+         "powod", "koszty_usd", "finansowanie_usd", "netto_usd", "r"]
     )  # fmt: skip
     count = 0
     for item in study.strategies:
@@ -359,6 +408,7 @@ def write_trades(study: BasketStudy, out: TextIO) -> int:
                 [
                     item.plan.name,
                     row.instrument_id.partition(".")[0],
+                    "długa" if t.direction is Direction.LONG else "krótka",
                     f"{t.opened_at:%Y-%m-%d %H:%M}",
                     f"{t.closed_at:%Y-%m-%d %H:%M}",
                     f"{t.entry_price:.8g}",
@@ -366,6 +416,7 @@ def write_trades(study: BasketStudy, out: TextIO) -> int:
                     f"{t.quantity.normalize():f}",
                     _KINDS[t.exit_kind],
                     f"{t.costs:.2f}",
+                    f"{t.funding:.2f}",
                     f"{t.net_pnl:.2f}",
                     f"{t.r_multiple:.2f}",
                 ]

@@ -61,6 +61,7 @@ from aurex_bots.risk import load_bot_config, load_policy
 
 DEFAULT_DB = Path("data/market.duckdb")
 DEFAULT_PAIRS = Path("data/kraken/asset_pairs.json")
+DEFAULT_CONTRACTS = Path("data/kraken/futures_instruments.json")
 DEFAULT_FEES = Path("config/fees/kraken-spot.yaml")
 DEFAULT_ASSUMPTIONS = Path("config/costs/kraken-spot.example.yaml")
 #: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
@@ -570,18 +571,11 @@ def _add_basket(groups: Any) -> None:
     members.add_argument("--out", type=Path, help="zapisz listę wszystkich par koszyka")
     members.set_defaults(func=_cmd_basket_members)
     run = basket.add_parser("backtest", help="badanie wszystkich strategii i wariantów z kart")
-    run.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))
     run.add_argument("--assumptions", type=Path, default=DEFAULT_ASSUMPTIONS)
     run.add_argument("--fees", type=Path, default=DEFAULT_FEES)
     run.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS, help="reguły handlu")
-    run.add_argument("--jobs", type=int, default=1, help="ile wariantów liczyć naraz")
     run.add_argument("--out", type=Path, default=Path("reports/basket.md"))
-    run.add_argument("--trades", type=Path, help="zapisz transakcje wariantów bazowych (CSV)")
-    run.add_argument(
-        "--diagnostic-risk-pct",
-        type=Decimal,
-        help="inne ryzyko na transakcję; raport jest wtedy diagnostyką, a nie oceną",
-    )
+    _add_study_run(run)
     run.set_defaults(func=_cmd_basket_backtest)
     for command in (members, run):
         command.add_argument("--study", type=Path, required=True, help="np. config/research/….yaml")
@@ -622,6 +616,61 @@ def _add_carry(groups: Any) -> None:
         command.add_argument(
             "--study", type=Path, default=Path("config/research/funding-carry.yaml")
         )
+
+
+def _cmd_perps_instruments(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.perps import cmd_perps_instruments  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_perps_instruments(args, ctx)
+
+
+def _cmd_perps_fetch(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.perps import cmd_perps_fetch  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_perps_fetch(args, ctx)
+
+
+def _cmd_perps_backtest(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.perps import cmd_perps_backtest  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_perps_backtest(args, ctx)
+
+
+def _add_perps(groups: Any) -> None:
+    perps = groups.add_parser("perps", help="strategie na kontraktach perpetual").add_subparsers(
+        dest="command", required=True
+    )
+    listing = perps.add_parser("instruments", help="zapisz dzisiejsze reguły kontraktów")
+    listing.add_argument("--out", type=Path, default=DEFAULT_CONTRACTS)
+    listing.set_defaults(func=_cmd_perps_instruments)
+    fetch = perps.add_parser("fetch", help="historia kontraktów, także wycofanych (wznawialne)")
+    fetch.add_argument(
+        "--funding-archive", type=Path, required=True, help="ZIP z historią stawek Krakena"
+    )
+    fetch.set_defaults(func=_cmd_perps_fetch)
+    run = perps.add_parser("backtest", help="badanie wszystkich strategii i wariantów z karty")
+    run.add_argument("--instruments", type=Path, default=DEFAULT_CONTRACTS)
+    run.add_argument("--assumptions", type=Path, default=Path("config/costs/kraken-futures.yaml"))
+    run.add_argument("--fees", type=Path, default=Path("config/fees/kraken-futures.yaml"))
+    run.add_argument("--out", type=Path, default=Path("reports/perpetuals.md"))
+    _add_study_run(run)
+    run.set_defaults(func=_cmd_perps_backtest)
+    for command in (fetch, run):
+        command.add_argument(
+            "--study", type=Path, default=Path("config/research/perpetuals-2026-12.yaml")
+        )
+
+
+def _add_study_run(run: argparse.ArgumentParser) -> None:
+    """Opcje wspólne badań na koszyku, na spocie i na perpetualach."""
+    run.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))
+    run.add_argument("--jobs", type=int, default=1, help="ile wariantów liczyć naraz")
+    run.add_argument("--trades", type=Path, help="zapisz transakcje wariantów bazowych (CSV)")
+    run.add_argument(
+        "--diagnostic-risk-pct",
+        type=Decimal,
+        help="inne ryzyko na transakcję; raport jest wtedy diagnostyką, a nie oceną",
+    )
 
 
 def _add_ledger(groups: Any) -> None:
@@ -701,6 +750,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_backtest(groups)
     _add_basket(groups)
     _add_carry(groups)
+    _add_perps(groups)
     _add_ledger(groups)
     _add_paper(groups)
     _add_alerts(groups)

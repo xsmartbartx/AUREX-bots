@@ -7,14 +7,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
-from aurex_bots.core.enums import OrderSide
+from aurex_bots.core.enums import Direction, OrderSide
 from aurex_bots.core.money import ZERO
 from aurex_bots.strategy_runtime.fills import RecordedFill
 
 
 @dataclass(frozen=True, slots=True)
 class Trade:
-    """Pozycja długa od otwarcia do pełnego zamknięcia (albo wciąż otwarta)."""
+    """Pozycja od otwarcia do pełnego zamknięcia (albo wciąż otwarta)."""
 
     opened_at: datetime
     closed_at: datetime | None
@@ -26,13 +26,18 @@ class Trade:
     #: Planowana strata przy stop-lossie razem z opłatami, czyli 1 R.
     planned_risk: Decimal
     exit_kind: str | None
+    direction: Direction = Direction.LONG
+    #: Finansowanie perpetuala: dodatnie zapłacone, ujemne otrzymane.
+    funding: Decimal = ZERO
 
     @property
     def net_pnl(self) -> Decimal:
         if self.exit_price is None:
             msg = "Transakcja jest jeszcze otwarta"
             raise ValueError(msg)
-        return (self.exit_price - self.entry_price) * self.quantity - self.costs
+        change = self.exit_price - self.entry_price
+        gross = change if self.direction is Direction.LONG else -change
+        return gross * self.quantity - self.costs - self.funding
 
     @property
     def r_multiple(self) -> Decimal:
@@ -49,28 +54,33 @@ class _Building:
     opened_at: datetime
     stop: Decimal
     planned_entry: Decimal | None
-    bought: Decimal = ZERO
-    bought_value: Decimal = ZERO
-    sold: Decimal = ZERO
-    sold_value: Decimal = ZERO
+    side: OrderSide
+    opened: Decimal = ZERO
+    opened_value: Decimal = ZERO
+    closed: Decimal = ZERO
+    closed_value: Decimal = ZERO
     costs: Decimal = ZERO
+    funding: Decimal = ZERO
     closed_at: datetime | None = None
     kinds: list[str] = field(default_factory=list)
 
     def finish(self, fee_rate: Decimal) -> Trade:
-        entry = self.bought_value / self.bought
+        entry = self.opened_value / self.opened
         planned = entry if self.planned_entry is None else self.planned_entry
-        loss_per_unit = planned - self.stop + fee_rate * (planned + self.stop)
-        closed = self.sold == self.bought
+        long = self.side is OrderSide.BUY
+        distance = planned - self.stop if long else self.stop - planned
+        closed = self.closed == self.opened
         return Trade(
             opened_at=self.opened_at,
             closed_at=self.closed_at if closed else None,
-            quantity=self.bought,
+            quantity=self.opened,
             entry_price=entry,
-            exit_price=self.sold_value / self.sold if closed else None,
+            exit_price=self.closed_value / self.closed if closed else None,
             costs=self.costs,
-            planned_risk=self.bought * loss_per_unit,
+            planned_risk=self.opened * (distance + fee_rate * (planned + self.stop)),
             exit_kind=self.kinds[-1] if closed else None,
+            direction=Direction.LONG if long else Direction.SHORT,
+            funding=self.funding,
         )
 
 
@@ -82,7 +92,7 @@ def build_trades(
     current: _Building | None = None
     for item in fills:
         fill = item.fill
-        if fill.side is OrderSide.BUY:
+        if item.kind == "entry":
             if current is None:
                 if item.planned_stop is None:
                     msg = f"Wejście {fill.client_order_id} bez planowanego stop-lossa"
@@ -91,19 +101,28 @@ def build_trades(
                     opened_at=fill.exchange_ts,
                     stop=item.planned_stop,
                     planned_entry=item.planned_entry,
+                    side=fill.side,
                 )
-            current.bought += fill.quantity
-            current.bought_value += fill.quantity * fill.price
-        else:
-            if current is None or current.sold + fill.quantity > current.bought:
-                msg = f"Sprzedaż {fill.client_order_id} bez pokrycia w pozycji"
+            elif fill.side is not current.side:
+                msg = f"Wejście {fill.client_order_id} przeciw otwartej pozycji"
                 raise ValueError(msg)
-            current.sold += fill.quantity
-            current.sold_value += fill.quantity * fill.price
+            current.opened += fill.quantity
+            current.opened_value += fill.quantity * fill.price
+        else:
+            if (
+                current is None
+                or fill.side is current.side
+                or current.closed + fill.quantity > current.opened
+            ):
+                msg = f"Zamknięcie {fill.client_order_id} bez pokrycia w pozycji"
+                raise ValueError(msg)
+            current.closed += fill.quantity
+            current.closed_value += fill.quantity * fill.price
             current.closed_at = fill.exchange_ts
             current.kinds.append(item.kind)
         current.costs += fill.fee
-        if current.sold == current.bought:
+        current.funding += item.funding
+        if current.closed == current.opened:
             closed.append(current.finish(fee_rate))
             current = None
     return tuple(closed), current.finish(fee_rate) if current else None

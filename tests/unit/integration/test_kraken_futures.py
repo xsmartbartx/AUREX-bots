@@ -10,13 +10,20 @@ from pathlib import Path
 import httpx
 import pytest
 
+from aurex_bots.core import InstrumentType
 from aurex_bots.integration.kraken import (
     KrakenApiError,
     KrakenFuturesClient,
     KrakenParseError,
     KrakenTransportError,
 )
-from aurex_bots.integration.kraken.futures import parse_funding_csv, read_funding_archive
+from aurex_bots.integration.kraken.futures import (
+    funding_archive_symbols,
+    parse_funding_csv,
+    parse_futures_instruments,
+    perpetual_id,
+    read_funding_archive,
+)
 
 PERP = "BTC/USD-PERP.KRAKEN"
 START = datetime(2024, 1, 1, tzinfo=UTC)
@@ -81,7 +88,7 @@ def test_candles_are_fetched_page_by_page_without_overlap() -> None:
 
     end = START + 1500 * HOUR
     with client(handle) as kraken:
-        pages = list(kraken.mark_candles("PF_XBTUSD", PERP, start=START, end=end))
+        pages = list(kraken.candles("mark", "PF_XBTUSD", PERP, 3600, start=START, end=end))
     found = [c.start for page in pages for c in page]
     assert found == [START + n * HOUR for n in range(1500)]
     assert max(until for _, until in asked) == int((end - HOUR).timestamp())
@@ -91,7 +98,7 @@ def test_candles_are_fetched_page_by_page_without_overlap() -> None:
 def test_promised_but_empty_page_is_an_error() -> None:
     reply = httpx.Response(200, json={"candles": [], "more_candles": True})
     with client(lambda _: reply) as kraken, pytest.raises(KrakenParseError, match="pusta"):
-        list(kraken.mark_candles("PF_XBTUSD", PERP, start=START, end=START + HOUR))
+        list(kraken.candles("mark", "PF_XBTUSD", PERP, 3600, start=START, end=START + HOUR))
 
 
 @pytest.mark.parametrize(
@@ -113,7 +120,7 @@ def test_broken_candle_is_reported() -> None:
     row = {**candles(START, 1)[0], "high": "1"}
     reply = httpx.Response(200, json={"candles": [row], "more_candles": False})
     with client(lambda _: reply) as kraken, pytest.raises(KrakenParseError, match="świec"):
-        list(kraken.mark_candles("PF_XBTUSD", PERP, start=START, end=START + HOUR))
+        list(kraken.candles("mark", "PF_XBTUSD", PERP, 3600, start=START, end=START + HOUR))
 
 
 def test_server_errors_are_retried_then_reported() -> None:
@@ -161,3 +168,60 @@ def test_damaged_archive_is_reported(tmp_path: Path) -> None:
         read_funding_archive(path, "PF_XBTUSD", PERP)
     with pytest.raises(KrakenParseError, match="archiwum"):
         parse_funding_csv("timestamp,other\n2024-01-01 00:00:00,1\n", PERP)
+
+
+def test_archive_lists_perpetuals_also_withdrawn_ones(tmp_path: Path) -> None:
+    path = tmp_path / "funding.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in ("PF_XBTUSD", "PI_XBTUSD", "PF_LUNAUSD"):
+            archive.writestr(f"exports/{name}.csv", ARCHIVE)
+        archive.writestr("README.txt", "")
+    assert funding_archive_symbols(path) == ["PF_LUNAUSD", "PF_XBTUSD"]
+    with pytest.raises(KrakenParseError, match="archiwum"):
+        funding_archive_symbols(tmp_path / "missing.zip")
+
+
+def test_contract_names() -> None:
+    assert perpetual_id("PF_XBTUSD") == PERP
+    assert perpetual_id("PF_1INCHUSD") == "1INCH/USD-PERP.KRAKEN"
+    for symbol in ("PI_XBTUSD", "PF_XBTEUR", "PF_USD"):
+        with pytest.raises(KrakenParseError, match="nie jest kontraktem"):
+            perpetual_id(symbol)
+
+
+def test_contract_rules_come_from_the_exchange_list() -> None:
+    row = {
+        "symbol": "PF_XBTUSD",
+        "tickSize": 0.5,
+        "contractSize": 1,
+        "contractValueTradePrecision": 4,
+    }
+    cheap = row | {"symbol": "PF_PEPEUSD", "tickSize": "1E-10", "contractValueTradePrecision": -3}
+    listing = {"result": "success", "instruments": [row, cheap, {"symbol": "PI_XBTUSD"}]}
+    reply = httpx.Response(200, json=listing)
+    with client(lambda _: reply) as kraken:
+        found = parse_futures_instruments(kraken.instruments(), Decimal("0.0005"))
+    bitcoin, pepe = found[PERP], found["PEPE/USD-PERP.KRAKEN"]
+    assert len(found) == 2
+    assert bitcoin.type is InstrumentType.PERPETUAL
+    assert (bitcoin.price_increment, bitcoin.min_quantity) == (Decimal("0.5"), Decimal("0.0001"))
+    assert bitcoin.taker_fee_rate == Decimal("0.0005")
+    assert (pepe.price_increment, pepe.size_increment) == (Decimal("1E-10"), 1000)
+    with pytest.raises(KrakenParseError, match="listy kontraktów"):
+        parse_futures_instruments({"instruments": [{"symbol": "PF_XBTUSD"}]}, Decimal(0))
+
+
+def test_daily_trade_candles_use_their_own_path() -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"candles": [], "more_candles": False})
+
+    end = START + timedelta(days=3)
+    with client(handle) as kraken:
+        assert list(kraken.candles("trade", "PF_XBTUSD", PERP, 86_400, start=START, end=end)) == [
+            []
+        ]
+    assert seen[0].url.path == "/api/charts/v1/trade/PF_XBTUSD/1d"
+    assert int(seen[0].url.params["to"]) == int((end - timedelta(days=1)).timestamp())

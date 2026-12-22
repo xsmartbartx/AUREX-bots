@@ -1,4 +1,4 @@
-"""Publiczne dane perpetuali Krakena: historia finansowania i świece ceny rozliczeniowej.
+"""Publiczne dane perpetuali Krakena: lista kontraktów, finansowanie i świece.
 
 Tylko odczyt i bez kluczy. Kształt odpowiedzi według https://docs.kraken.com/api-reference
 (stan na 12.2026).
@@ -12,23 +12,29 @@ import time
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 import httpx
 
-from aurex_bots.core import Candle, FundingRate, to_decimal
+from aurex_bots.core import Candle, FundingRate, Instrument, InstrumentType, to_decimal
+from aurex_bots.core.types import make_instrument_id
 from aurex_bots.integration.kraken.errors import KrakenApiError, KrakenParseError
 from aurex_bots.integration.kraken.http import KrakenHttp
+from aurex_bots.integration.kraken.symbols import VENUE, normalize_asset
 
 FUTURES_URL = "https://futures.kraken.com"
 _HOUR = timedelta(hours=1)
+#: ``mark`` to cena rozliczeniowa (bez obrotu), ``trade`` to zawarte transakcje.
+CandleKind = Literal["mark", "trade"]
+_INTERVALS = {3_600: "1h", 86_400: "1d"}
 #: Od tej chwili stawka zmienia się co godzinę; wcześniej co cztery godziny.
 #: https://support.mtf.kraken.com/hc/en-us/articles/7009378818333
 _HOURLY_FUNDING_SINCE = datetime(2022, 9, 29, 12, tzinfo=UTC)
 _OLD_FUNDING_HOURS = 4
-#: Tyle godzin prosimy naraz. Kraken nie podaje limitu; `more_candles` mówi, że go przekroczyliśmy.
-_PAGE_HOURS = 1000
+#: Tyle świec prosimy naraz. Kraken nie podaje limitu; `more_candles` mówi, że go przekroczyliśmy.
+_PAGE = 2000
 
 
 def _object(payload: Any) -> Mapping[str, Any]:
@@ -92,6 +98,57 @@ def parse_funding_csv(text: str, instrument_id: str) -> list[FundingRate]:
         msg = f"Nie da się odczytać archiwum finansowania {instrument_id}: {exc}"
         raise KrakenParseError(msg) from exc
     return sorted(rates, key=lambda r: r.start)
+
+
+def perpetual_id(symbol: str) -> str:
+    """``PF_XBTUSD`` → ``BTC/USD-PERP.KRAKEN``."""
+    base = symbol.removeprefix("PF_").removesuffix("USD")
+    if symbol != f"PF_{base}USD" or not base:
+        msg = f"{symbol} nie jest kontraktem perpetual do dolara"
+        raise KrakenParseError(msg)
+    return make_instrument_id(f"{normalize_asset(base)}/USD-PERP", VENUE)
+
+
+def funding_archive_symbols(path: Path) -> list[str]:
+    """Kontrakty ``PF_`` z archiwum. Są tam także wycofane, których nie ma już na liście giełdy."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (OSError, zipfile.BadZipFile) as exc:
+        msg = f"{path}: nie da się odczytać archiwum finansowania ({exc})"
+        raise KrakenParseError(msg) from exc
+    stems = (n.removeprefix("exports/").removesuffix(".csv") for n in names)
+    return sorted(s for s in stems if s.startswith("PF_"))
+
+
+def parse_futures_instruments(payload: Any, taker_fee_rate: Decimal) -> dict[str, Instrument]:
+    """Reguły handlu notowanych dziś kontraktów ``PF_`` według naszej nazwy."""
+    found = {}
+    try:
+        for row in _rows(payload, "instruments"):
+            symbol = str(row["symbol"])
+            if not symbol.startswith("PF_"):
+                continue
+            instrument_id = perpetual_id(symbol)
+            step = Decimal(1).scaleb(-int(row["contractValueTradePrecision"]))
+            name = instrument_id.removesuffix(f".{VENUE}")
+            found[instrument_id] = Instrument(
+                instrument_id=instrument_id,
+                venue=VENUE,
+                symbol=name,
+                type=InstrumentType.PERPETUAL,
+                base_currency=name.partition("/")[0],
+                quote_currency="USD",
+                price_increment=to_decimal(row["tickSize"]),
+                size_increment=step,
+                min_quantity=step,
+                multiplier=to_decimal(row["contractSize"]),
+                taker_fee_rate=taker_fee_rate,
+            )
+    except (KeyError, TypeError, ValueError) as exc:
+        msg = f"Nie da się odczytać listy kontraktów: {exc}"
+        raise KrakenParseError(msg) from exc
+    return found
 
 
 def read_funding_archive(path: Path, symbol: str, instrument_id: str) -> list[FundingRate]:
@@ -164,14 +221,32 @@ class KrakenFuturesClient:
             unwrap=lambda payload: parse_funding(payload, instrument_id),
         )
 
-    def mark_candles(
-        self, symbol: str, instrument_id: str, *, start: datetime, end: datetime
+    def instruments(self) -> dict[str, Any]:
+        """Dzisiejsza lista kontraktów, dokładnie jak u Krakena (do zapisania w pliku)."""
+        return self._http.get(
+            "/derivatives/api/v3/instruments",
+            {},
+            name="lista kontraktów",
+            unwrap=lambda payload: dict(_object(payload)),
+        )
+
+    def candles(
+        self,
+        kind: CandleKind,
+        symbol: str,
+        instrument_id: str,
+        interval_s: int,
+        *,
+        start: datetime,
+        end: datetime,
     ) -> Iterator[list[Candle]]:
-        """Świece 1 h ceny rozliczeniowej z ``[start, end)``, strona po stronie."""
+        """Świece z ``[start, end)``, strona po stronie. Kontrakty wycofane też są dostępne."""
+        path = f"/api/charts/v1/{kind}/{symbol}/{_INTERVALS[interval_s]}"
+        step = timedelta(seconds=interval_s)
         cursor = start
         while cursor < end:
-            until = min(cursor + _PAGE_HOURS * _HOUR, end)
-            more, candles = self._page(symbol, instrument_id, cursor, until)
+            until = min(cursor + _PAGE * step, end)
+            more, candles = self._page(path, instrument_id, step, cursor, until)
             page = [c for c in candles if cursor <= c.start < until]
             yield page
             if more and not page:
@@ -180,25 +255,29 @@ class KrakenFuturesClient:
             cursor = page[-1].end if more else until
 
     def _page(
-        self, symbol: str, instrument_id: str, start: datetime, end: datetime
+        self, path: str, instrument_id: str, step: timedelta, start: datetime, end: datetime
     ) -> tuple[bool, list[Candle]]:
         def unwrap(payload: Any) -> tuple[bool, list[Candle]]:
-            candles = parse_futures_candles(payload, instrument_id, int(_HOUR.total_seconds()))
+            candles = parse_futures_candles(payload, instrument_id, int(step.total_seconds()))
             return bool(payload.get("more_candles")), candles
 
         return self._http.get(
-            f"/api/charts/v1/mark/{symbol}/1h",
-            {"from": int(start.timestamp()), "to": int((end - _HOUR).timestamp())},
-            name=f"świece {symbol}",
+            path,
+            {"from": int(start.timestamp()), "to": int((end - step).timestamp())},
+            name=f"świece {instrument_id}",
             unwrap=unwrap,
         )
 
 
 __all__ = [
     "FUTURES_URL",
+    "CandleKind",
     "KrakenFuturesClient",
+    "funding_archive_symbols",
     "parse_funding",
     "parse_funding_csv",
     "parse_futures_candles",
+    "parse_futures_instruments",
+    "perpetual_id",
     "read_funding_archive",
 ]

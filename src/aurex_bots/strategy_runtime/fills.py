@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from aurex_bots.core import Fill
+from aurex_bots.core.money import ZERO
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,8 @@ class RecordedFill:
     planned_stop: Decimal | None
     #: Cena, od której liczono ryzyko decyzji; ``None`` oznacza cenę wykonania.
     planned_entry: Decimal | None = None
+    #: Finansowanie zapłacone od poprzedniego wykonania na tym instrumencie (ujemne: otrzymane).
+    funding: Decimal = ZERO
 
 
 __all__ = ["RecordedFill"]

@@ -6,6 +6,9 @@ zlecenie. Dochodzą trzy rzeczy, których jeden instrument nie potrzebuje:
 - kolejność: najpierw wyjścia, potem przycięcia, a wejścia od najpłynniejszej pary,
 - tempo: zlecenia ponad limit na minutę czekają w kolejce,
 - przycinanie: gdy łączna ekspozycja urośnie ponad limit polityki, każda pozycja maleje.
+
+Pozycja krótka to ujemna ilość. Ekspozycja sumuje wartości bezwzględne, więc pozycje długie i
+krótkie zajmują ten sam limit i wzajemnie się nie znoszą. Na spocie krótką odrzuca ``risk``.
 """
 
 from __future__ import annotations
@@ -54,7 +57,7 @@ class BasketPort(Protocol):
     def equity(self) -> Decimal: ...
 
     def positions(self) -> Mapping[str, Decimal]:
-        """Ilości niezerowych pozycji według instrumentu."""
+        """Ilości niezerowych pozycji według instrumentu; krótka jest ujemna."""
         ...
 
     def open_entries(self) -> tuple[OpenOrderState, ...]:
@@ -76,7 +79,7 @@ class BasketPort(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class BasketSettings:
-    #: Limit ceny kupna powyżej ceny decyzji, w procentach.
+    #: O ile procent od ceny decyzji może odbiec cena wejścia (kupno wyżej, sprzedaż niżej).
     entry_limit_pct: Decimal
     #: Od jakiej wielokrotności limitu ekspozycji pozycje są przycinane do limitu.
     trim_above: Decimal
@@ -91,7 +94,7 @@ class BasketSettings:
 class _Task:
     instrument_id: str
     proposal: Proposal
-    #: Ile sprzedać przy przycinaniu; ``None`` oznacza całą pozycję albo wejście.
+    #: O ile zmniejszyć przy przycinaniu; ``None`` oznacza całą pozycję albo wejście.
     quantity: Decimal | None = None
     forced: bool = False
 
@@ -127,7 +130,7 @@ class BasketHost:
             msg = "Koszyk musi być w polityce jedną grupą skorelowaną"
             raise ConfigurationError(msg)
         if any(i.multiplier != 1 for i in instruments.values()):
-            msg = "Koszyk obsługuje tylko rynek spot"
+            msg = "Koszyk obsługuje tylko instrumenty z mnożnikiem 1"
             raise ConfigurationError(msg)
         self._bot = bot
         self._instruments = dict(instruments)
@@ -143,7 +146,7 @@ class BasketHost:
         self.kill_switch = KillSwitch(clock, id_factory, self._journal.record_kill_switch)
         self._book = AccountBook(bot, self.kill_switch, self._journal.save_baseline)
         self._max_per_minute = effective_limits(bot.risk, policy.limits).max_orders_per_minute
-        self._stopped_out: set[str] = set()
+        self._stopped_out: dict[str, Direction] = {}
         self._queue: deque[_Task] = deque()
         self._flattened_at: datetime | None = None
 
@@ -152,8 +155,8 @@ class BasketHost:
         """Czy jakieś zlecenia czekają jeszcze na swoją minutę (patrz :meth:`work`)."""
         return bool(self._queue)
 
-    def on_stop_filled(self, instrument_id: str) -> None:
-        self._stopped_out.add(instrument_id)
+    def on_stop_filled(self, instrument_id: str, direction: Direction) -> None:
+        self._stopped_out[instrument_id] = direction
 
     def on_prices(self) -> None:
         """Nowe ceny: pilnuje limitów strat także między decyzjami strategii."""
@@ -190,20 +193,22 @@ class BasketHost:
             if candle.instrument_id != instrument_id:
                 msg = f"Świeca {candle.instrument_id} podana jako {instrument_id}"
                 raise ValueError(msg)
+            stopped = self._stopped_out.pop(instrument_id, None)
+            held = positions.get(instrument_id)
             proposal = self._strategies[instrument_id].on_candle(
                 candle,
                 StrategyContext(
-                    position_open=instrument_id in positions,
-                    stopped_out=instrument_id in self._stopped_out,
+                    position_open=held is not None,
+                    stopped_out=stopped is not None,
+                    direction=_direction(held) if held is not None else stopped or Direction.LONG,
                 ),
             )
-            self._stopped_out.discard(instrument_id)
             if proposal is not None:
                 proposals[instrument_id] = proposal
         if now < self._trade_from:
             return
         equity = self._port.equity()
-        exposure = {i: q * self._port.market(i).mid for i, q in positions.items()}
+        exposure = {i: abs(q) * self._port.market(i).mid for i, q in positions.items()}
         self._journal.record_equity(now, equity, sum(exposure.values(), start=ZERO))
         if flattening:
             return
@@ -243,7 +248,7 @@ class BasketHost:
         tasks = []
         for instrument_id in sorted(kept):
             instrument = self._instruments[instrument_id]
-            quantity = instrument.floor_quantity(positions[instrument_id] * share)
+            quantity = instrument.floor_quantity(abs(positions[instrument_id]) * share)
             notional = quantity * self._port.market(instrument_id).mid
             if quantity < instrument.min_quantity or notional < instrument.min_notional:
                 continue  # giełda nie przyjmie tak małego zlecenia
@@ -269,21 +274,32 @@ class BasketHost:
             for i, quantity in self._port.positions().items()
         )
 
+    def _entry_limit(
+        self, direction: Direction, instrument: Instrument, market: MarketSnapshot
+    ) -> Decimal:
+        """Najgorsza cena wejścia: limit po gorszej stronie rynku, nigdy lepszy niż rynek."""
+        margin = self._settings.entry_limit_pct / HUNDRED
+        if direction is Direction.LONG:
+            return max(instrument.round_price(market.ask * (1 + margin), up=False), market.ask)
+        return min(instrument.round_price(market.bid * (1 - margin), up=True), market.bid)
+
     def _execute(self, task: _Task, now: datetime) -> None:
         instrument = self._instruments[task.instrument_id]
         market = self._port.market(task.instrument_id)
-        opening = task.proposal.action is IntentAction.OPEN
         entry = None
-        if opening:
-            raw = market.ask * (1 + self._settings.entry_limit_pct / HUNDRED)
-            entry = max(instrument.round_price(raw, up=False), market.ask)
+        if task.proposal.action is IntentAction.OPEN:
+            direction = task.proposal.direction
+            entry = self._entry_limit(direction, instrument, market)
+        else:
+            # Pozycja mogła w międzyczasie zniknąć; wtedy zamknięcie odrzuci ``risk``.
+            direction = _direction(self._port.positions().get(task.instrument_id, ZERO))
         intent = PositionIntent(
             intent_id=self._new_id("int"),
             bot_id=self._bot.bot_id,
             instrument_id=task.instrument_id,
             created_at=now,
             action=task.proposal.action,
-            direction=Direction.LONG,
+            direction=direction,
             entry_price=entry,
             stop_loss=task.proposal.stop_loss,
             quantity=task.quantity,
@@ -311,6 +327,10 @@ class BasketHost:
             self._port.submit(
                 Order.from_decision(decision, created_at=now, requires_approval=False)
             )
+
+
+def _direction(quantity: Decimal) -> Direction:
+    return Direction.LONG if quantity >= 0 else Direction.SHORT
 
 
 __all__ = ["BasketHost", "BasketPort", "BasketSettings"]

@@ -61,12 +61,15 @@ class TestOpenSizing:
         assert half.quantity < full.quantity
 
     def test_short_uses_bid_and_stop_above(self) -> None:
-        decision = evaluate(f.open_intent(direction=Direction.SHORT, stop_loss="102000.05"))
+        intent = f.open_intent(direction=Direction.SHORT, stop_loss="102000.05")
+        decision = evaluate(intent, instrument=f.instrument(type="perpetual"))
         assert decision.outcome is RiskOutcome.ACCEPTED
         assert decision.side is OrderSide.SELL
         assert decision.limit_price == Decimal("100000.0")
         # Stop zaokrąglony w stronę wejścia (w dół dla pozycji krótkiej).
         assert decision.stop_loss == Decimal("102000.0")
+        # Na spocie nie da się sprzedać tego, czego się nie ma.
+        assert failed(evaluate(intent)) == {"short_allowed"}
 
     def test_uses_bot_limit_when_stricter_than_policy(self) -> None:
         strict_bot = f.bot(

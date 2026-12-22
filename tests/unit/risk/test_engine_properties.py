@@ -103,7 +103,7 @@ def build(s: dict[str, object]) -> tuple[RiskPolicy, AccountRiskState, object]:
 @given(scenarios())
 def test_accepted_open_respects_every_limit(s: dict[str, object]) -> None:
     policy, account, market = build(s)
-    instrument = f.instrument(taker_fee_rate=s["fee"])
+    instrument = f.instrument(type="perpetual", taker_fee_rate=s["fee"])
     intent = f.open_intent(
         direction=s["direction"], stop_loss=str(s["stop"]), confidence=str(s["confidence"])
     )
@@ -163,7 +163,7 @@ def test_stale_data_always_rejected(s: dict[str, object], age: int) -> None:
         decision = f.engine(policy).evaluate(
             intent,
             bot=f.bot(),
-            instrument=f.instrument(),
+            instrument=f.instrument(type="perpetual"),
             market=market,
             account=account,
             bot_state=f.bot_state(equity=str(s["equity"])),
@@ -180,7 +180,7 @@ def test_account_kill_switch_blocks_every_open(
     decision = f.engine(policy).evaluate(
         f.open_intent(direction=s["direction"], stop_loss=str(s["stop"])),
         bot=bot_for(policy),
-        instrument=f.instrument(),
+        instrument=f.instrument(type="perpetual"),
         market=market,  # type: ignore[arg-type]
         account=account.model_copy(update={"kill_level": level}),
         bot_state=f.bot_state(equity=str(s["equity"])),
@@ -212,7 +212,11 @@ def test_no_sequence_of_intents_breaks_exposure_limits(
     groups = {"majors": [f.BTC, f.ETH]} if grouped else None
     policy = f.policy(groups=groups, max_order_notional="1000000")
     engine = f.engine(policy)
-    instruments = {f.BTC: f.instrument(), f.ETH: f.eth_instrument()}
+    # Perpetuale, bo na spocie każde otwarcie krótkiej pozycji odpada od razu.
+    instruments = {
+        f.BTC: f.instrument(type="perpetual"),
+        f.ETH: f.eth_instrument(type="perpetual"),
+    }
     markets = {
         f.BTC: f.market(bid="100000", ask="100010"),
         f.ETH: f.market(instrument_id=f.ETH, bid="4000", ask="4000.4"),

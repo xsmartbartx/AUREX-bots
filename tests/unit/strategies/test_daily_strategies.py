@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import random
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
-from aurex_bots.core import Candle, IntentAction
+from aurex_bots.core import Candle, Direction, IntentAction
 from aurex_bots.strategies import (
+    DonchianLongShort,
     DonchianParams,
     DonchianTrend,
     Proposal,
     RangeReversion,
+    ReversionLongShort,
     ReversionParams,
     SqueezeBreakout,
     SqueezeParams,
@@ -247,3 +250,106 @@ def test_reversion_waits_for_the_mean_after_a_stop() -> None:
         falling = reversion()
         feed(falling, [100, 101, 99, 100, 97, 98, 98, 97], context)
         assert (falling.on_candle(candle(8, 95), FLAT) is not None) is opens
+
+
+# --- pozycje krótkie ------------------------------------------------------------------------
+
+
+def play(strategy: Strategy, candles: Sequence[Candle]) -> list[tuple[int, str, Decimal | None]]:
+    """Prowadzi pozycję po decyzjach strategii; stop-loss działa na cenach z dnia."""
+    log: list[tuple[int, str, Decimal | None]] = []
+    held: Direction | None = None
+    stop = Decimal(0)
+    for number, item in enumerate(candles):
+        hit = held is not None and (
+            item.low <= stop if held is Direction.LONG else item.high >= stop
+        )
+        context = StrategyContext(
+            position_open=held is not None and not hit,
+            stopped_out=hit,
+            direction=held or Direction.LONG,
+        )
+        if hit:
+            log.append((number, "stop", None))
+            held = None
+        proposal = strategy.on_candle(item, context)
+        if proposal is None:
+            continue
+        if proposal.stop_loss is None:
+            held = None
+            log.append((number, "close", None))
+        else:
+            held, stop = proposal.direction, proposal.stop_loss
+            log.append((number, held.value, stop))
+    return log
+
+
+def walk(seed: int, *, mirrored: bool) -> list[Candle]:
+    generator = random.Random(seed)  # noqa: S311 - powtarzalne dane testowe
+    level, candles = 1000, []
+    for number in range(400):
+        level += generator.randint(-30, 30) + (1000 - level) // 40
+        spread = generator.randint(1, 15)
+        candles.append(candle(number, 2000 - level if mirrored else level, spread))
+    return candles
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: DonchianLongShort(DonchianParams(entry_days=10, atr_days=5, stop_atr=Decimal(2))),
+        lambda: ReversionLongShort(
+            ReversionParams(mean_days=10, regime_days=15, max_efficiency=Decimal("0.4"), atr_days=5)
+        ),
+    ],
+)
+def test_short_rules_are_the_exact_mirror_of_long_rules(
+    make: Callable[[], Strategy], seed: int
+) -> None:
+    """Na cenach odbitych wokół 1000 strategia robi to samo w przeciwną stronę."""
+    original = play(make(), walk(seed, mirrored=False))
+    mirrored = play(make(), walk(seed, mirrored=True))
+    swap = {"long": "short", "short": "long"}
+    assert mirrored == [
+        (number, swap.get(what, what), None if stop is None else 2000 - stop)
+        for number, what, stop in original
+    ]
+    kinds = {what for _, what, _ in original}
+    assert {"long", "short", "close", "stop"} <= kinds
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_long_only_strategies_never_go_short(seed: int) -> None:
+    trend = DonchianTrend(DonchianParams(entry_days=10, atr_days=5, stop_atr=Decimal(2)))
+    dips = RangeReversion(
+        ReversionParams(mean_days=10, regime_days=15, max_efficiency=Decimal("0.4"), atr_days=5)
+    )
+    for strategy in (trend, dips):
+        kinds = {what for _, what, _ in play(strategy, walk(seed, mirrored=False))}
+        assert "long" in kinds
+        assert "short" not in kinds
+
+
+def test_after_a_stopped_short_reversion_waits_for_the_mean() -> None:
+    strategy = ReversionLongShort(reversion().params)
+    spike = [100, 99, 101, 100, 104]
+    proposal = feed(strategy, spike)
+    assert proposal is not None
+    assert proposal.direction is Direction.SHORT
+    assert proposal.stop_loss == Decimal(104 + 5)  # zakres od zamknięcia 100 do maksimum 105
+    stopped = StrategyContext(stopped_out=True, direction=Direction.SHORT)
+    blocked = ReversionLongShort(reversion().params)
+    assert feed(blocked, spike, stopped) is None
+
+
+def test_reversal_needs_a_new_signal_after_the_exit() -> None:
+    strategy = DonchianLongShort(DonchianParams(entry_days=4, atr_days=1, stop_atr=Decimal(2)))
+    # 95 jest najniżej od 4 dni, ale najpierw trzeba wyjść z długiej pozycji.
+    proposal = feed(strategy, [100, 101, 102, 103, 95], HOLDING)
+    assert proposal is not None
+    assert proposal.action is IntentAction.CLOSE
+    assert strategy.on_candle(candle(5, 95), FLAT) is None
+    lower = strategy.on_candle(candle(6, 94), FLAT)
+    assert lower is not None
+    assert lower.direction is Direction.SHORT

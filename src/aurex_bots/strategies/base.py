@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
-from aurex_bots.core import Candle, IntentAction
+from aurex_bots.core import Candle, Direction, IntentAction
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +20,8 @@ class StrategyContext:
     position_open: bool = False
     #: Od poprzedniej decyzji pozycję zamknął stop-loss.
     stopped_out: bool = False
+    #: Kierunek pozycji otwartej albo właśnie zamkniętej przez stop-loss.
+    direction: Direction = Direction.LONG
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +31,8 @@ class Proposal:
     action: IntentAction
     rationale: str
     stop_loss: Decimal | None = None
+    #: Kierunek otwieranej pozycji. Przy zamknięciu bez znaczenia: host zamyka to, co jest.
+    direction: Direction = Direction.LONG
 
     def __post_init__(self) -> None:
         if (self.action is IntentAction.OPEN) != (self.stop_loss is not None):

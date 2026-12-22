@@ -30,6 +30,7 @@ from aurex_bots.core.enums import (
     BotMode,
     Direction,
     InstrumentStatus,
+    InstrumentType,
     IntentAction,
     KillSwitchLevel,
     Lifecycle,
@@ -230,6 +231,11 @@ class RiskEngine:
             "instrument_status",
             ctx.instrument.status is InstrumentStatus.ACTIVE,
             f"instrument ma status {ctx.instrument.status}",
+        )
+        checks.check(
+            "short_allowed",
+            intent.direction is Direction.LONG or ctx.instrument.type is not InstrumentType.SPOT,
+            "na rynku spot nie ma pozycji krótkich",
         )
 
         sign = 1 if intent.direction is Direction.LONG else -1

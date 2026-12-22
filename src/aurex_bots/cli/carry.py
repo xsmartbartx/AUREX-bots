@@ -47,8 +47,13 @@ def cmd_carry_fetch(args: argparse.Namespace, ctx: Context) -> int:
             first = f"{rates[0].start:%d.%m.%Y %H:%M}" if rates else "brak"
             ctx.echo(f"{leg.perpetual}: stawek finansowania {len(rates)}, od {first}")
             written = 0
-            pages = kraken.mark_candles(
-                leg.venue_symbol, leg.perpetual, start=_warmup_start(config), end=until
+            pages = kraken.candles(
+                "mark",
+                leg.venue_symbol,
+                leg.perpetual,
+                _HOUR,
+                start=_warmup_start(config),
+                end=until,
             )
             for page in pages:
                 written += store.upsert_candles(page, source="kraken_futures_mark")

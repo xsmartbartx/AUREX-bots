@@ -60,9 +60,11 @@ from aurex_bots.quant_lab.turnover import DailyTurnover
 from aurex_bots.quant_lab.universe import UniverseRules
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.strategies import (
+    DonchianLongShort,
     DonchianParams,
     DonchianTrend,
     RangeReversion,
+    ReversionLongShort,
     ReversionParams,
     SqueezeBreakout,
     SqueezeParams,
@@ -75,6 +77,8 @@ _STRATEGIES: dict[str, tuple[type[DomainModel], Callable[[Any], Strategy], str]]
     DonchianTrend.name: (DonchianParams, DonchianTrend, DonchianTrend.version),
     SqueezeBreakout.name: (SqueezeParams, SqueezeBreakout, SqueezeBreakout.version),
     RangeReversion.name: (ReversionParams, RangeReversion, RangeReversion.version),
+    DonchianLongShort.name: (DonchianParams, DonchianLongShort, DonchianLongShort.version),
+    ReversionLongShort.name: (ReversionParams, ReversionLongShort, ReversionLongShort.version),
 }
 
 
@@ -102,10 +106,15 @@ class DefaultCosts(DomainModel):
     latency_ms: int = Field(ge=0)
     source: str = Field(min_length=1)
 
-    def model(self, instrument_id: str, fees: FeeSchedule) -> CostModel:
+    def model(
+        self,
+        instrument_id: str,
+        fees: FeeSchedule,
+        market: InstrumentType = InstrumentType.SPOT,
+    ) -> CostModel:
         return CostModel(
             instrument_id=instrument_id,
-            instrument_type=InstrumentType.SPOT,
+            instrument_type=market,
             fees=fees,
             volume_30d=Decimal(0),
             half_spread_bps=self.half_spread_bps,
@@ -154,6 +163,7 @@ class StrategyPlan(DomainModel):
 
 class BasketStudyConfig(DomainModel):
     card: str = Field(min_length=1)
+    market: InstrumentType = InstrumentType.SPOT
     capital: PositiveAmount
     risk_per_trade_pct: Percent
     research: Period
@@ -318,7 +328,10 @@ def run_variant(
 def refuse_frozen(config: BasketStudyConfig, market: BasketMarket) -> None:
     limit = config.research.end_ts
     for instrument_id in market.instruments:
-        latest = max(market.daily[instrument_id][-1].end, market.hourly[instrument_id].end)
+        ends = [market.daily[instrument_id][-1].end, market.hourly[instrument_id].end]
+        if instrument_id in market.funding:
+            ends.append(market.funding[instrument_id].end)
+        latest = max(ends)
         if latest > limit:
             msg = (
                 f"Dane {instrument_id} sięgają {latest.isoformat()}, a okres badawczy kończy się "
@@ -434,11 +447,12 @@ def _benchmarks(
     config: BasketStudyConfig, market: BasketMarket, days: Sequence[datetime]
 ) -> tuple[Benchmark, ...]:
     bitcoin = next((i for i in market.instruments if i.startswith("BTC/")), None)
+    note = " (bez finansowania)" if config.market is InstrumentType.PERPETUAL else ""
     found = []
     if bitcoin is not None:
         first = {days[0].date().replace(day=1): (bitcoin,)}
-        found.append(("Trzymanie BTC", _hold(market, config.capital, days, first)))
-    found.append(("Trzymanie koszyka", _hold(market, config.capital, days, market.baskets)))
+        found.append((f"Trzymanie BTC{note}", _hold(market, config.capital, days, first)))
+    found.append((f"Trzymanie koszyka{note}", _hold(market, config.capital, days, market.baskets)))
     return tuple(Benchmark(name, Performance.of(equity), equity) for name, equity in found)
 
 
@@ -456,6 +470,10 @@ def fingerprint(market: BasketMarket) -> str:
         digest.update(bars.first.isoformat().encode())
         for column in (bars.open, bars.high, bars.low, bars.close):
             digest.update(column.tobytes())
+        if instrument_id in market.funding:
+            funding = market.funding[instrument_id]
+            digest.update(funding.first.isoformat().encode())
+            digest.update(funding.rate.tobytes())
     for month, basket in sorted(market.baskets.items()):
         digest.update(f"{month}|{'|'.join(basket)}\n".encode())
     return digest.hexdigest()[:16]

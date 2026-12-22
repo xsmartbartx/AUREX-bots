@@ -321,13 +321,14 @@ class BotHost:
         *,
         forced: bool = False,
     ) -> None:
+        held = Direction.LONG if quantity >= ZERO else Direction.SHORT
         intent = PositionIntent(
             intent_id=self._new_id("int"),
             bot_id=self._bot.bot_id,
             instrument_id=self._instrument.instrument_id,
             created_at=now,
             action=proposal.action,
-            direction=Direction.LONG if quantity >= ZERO else Direction.SHORT,
+            direction=proposal.direction if proposal.action is IntentAction.OPEN else held,
             stop_loss=proposal.stop_loss,
             rationale=proposal.rationale,
         )

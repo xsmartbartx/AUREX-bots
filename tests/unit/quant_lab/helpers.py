@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from aurex_bots.core import Candle, FeeSchedule, FeeTier, IntentAction, Lifecycle
+from aurex_bots.core import Candle, Direction, FeeSchedule, FeeTier, IntentAction, Lifecycle
 from aurex_bots.market_data.candles import resample
 from aurex_bots.processing import CostModel
 from aurex_bots.quant_lab.backtest import BacktestResult, BacktestSetup, run_backtest
@@ -68,7 +68,10 @@ def hourly_market(
 
 
 class ScriptedStrategy:
-    """Robi dokładnie to, co w scenariuszu: klucz to numer dnia, po którym zapada decyzja."""
+    """Robi dokładnie to, co w scenariuszu: klucz to numer dnia, po którym zapada decyzja.
+
+    ``900`` otwiera długą pozycję ze stop-lossem 900, ``short 1100`` krótką, ``close`` zamyka.
+    """
 
     name = "time_series_momentum"
     version = "0.1.0"
@@ -87,7 +90,13 @@ class ScriptedStrategy:
             return None
         if step == "close":
             return Proposal(action=IntentAction.CLOSE, rationale="scenariusz")
-        return Proposal(action=IntentAction.OPEN, rationale="scenariusz", stop_loss=Decimal(step))
+        side, _, stop = step.rpartition(" ")
+        return Proposal(
+            action=IntentAction.OPEN,
+            rationale="scenariusz",
+            stop_loss=Decimal(stop),
+            direction=Direction.SHORT if side == "short" else Direction.LONG,
+        )
 
 
 def run(

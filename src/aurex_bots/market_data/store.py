@@ -25,7 +25,15 @@ _NUM = "DECIMAL(38,18)"
 _NUM_PRODUCT = "DECIMAL(38,12)"
 
 Source = Literal[
-    "kraken_ohlcvt", "kraken_rest", "kraken_ws", "kraken_futures_mark", "trades", "resampled"
+    "kraken_ohlcvt",
+    "kraken_rest",
+    "kraken_ws",
+    "kraken_futures_mark",
+    "kraken_futures_trade",
+    # ceny ze świec `mark`, obrót ze świec `trade`
+    "kraken_futures",
+    "trades",
+    "resampled",
 ]
 
 _SCHEMA = f"""

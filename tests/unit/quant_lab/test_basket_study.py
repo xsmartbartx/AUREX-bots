@@ -20,6 +20,7 @@ from aurex_bots.core import (
     Candle,
     ConfigurationError,
     Initiator,
+    InstrumentType,
     KillSwitchEvent,
     KillSwitchLevel,
 )
@@ -304,6 +305,29 @@ def test_repository_study_matches_the_card() -> None:
         # Wartości domyślne w kodzie to wariant bazowy z karty.
         assert plan.base_params() == type(plan.base_params())()
     assert [p.name for p in (squeeze, reversion)] == ["squeeze_breakout", "range_reversion"]
+
+
+def test_repository_perpetual_study_matches_the_card() -> None:
+    settings = load_basket_study(ROOT / "config/research/perpetuals-2026-12.yaml")
+    assert settings.market is InstrumentType.PERPETUAL
+    assert (settings.research.start, settings.research.end) == (
+        date(2022, 7, 1),
+        date(2025, 12, 21),
+    )
+    assert settings.frozen.start == settings.research.end
+    assert settings.trials == 64
+    assert settings.risk_per_trade_pct == Decimal("0.10")
+    assert (
+        settings.criteria
+        == load_basket_study(ROOT / "config/research/basket-2026-12.yaml").criteria
+    )
+    assert {"EUR", "USDT", "PAXG", "SPYX", "ETHBTC"} <= settings.universe.excluded
+    trend, reversion = settings.strategies
+    assert (trend.name, reversion.name) == ("donchian_long_short", "reversion_long_short")
+    for plan in settings.strategies:
+        assert len(plan.variants()) == 9
+        assert (ROOT / plan.card).is_file()
+        assert plan.base_params() == type(plan.base_params())()
 
 
 def test_config_rejects_inconsistent_study() -> None:

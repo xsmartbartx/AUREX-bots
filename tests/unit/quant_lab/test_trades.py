@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from aurex_bots.core import Fill, OrderSide
+from aurex_bots.core import Direction, Fill, OrderSide
 from aurex_bots.quant_lab.trades import build_trades
 from aurex_bots.strategy_runtime.fills import RecordedFill
 
@@ -14,7 +14,13 @@ T0 = datetime(2024, 1, 1, tzinfo=UTC)
 
 
 def fill(
-    side: OrderSide, quantity: str, price: str, *, hour: int = 0, stop: str | None = "90"
+    side: OrderSide,
+    quantity: str,
+    price: str,
+    *,
+    hour: int = 0,
+    stop: str | None = "90",
+    kind: str | None = None,
 ) -> RecordedFill:
     ts = T0 + timedelta(hours=hour)
     return RecordedFill(
@@ -30,7 +36,7 @@ def fill(
             exchange_ts=ts,
             received_ts=ts,
         ),
-        kind="entry" if side is OrderSide.BUY else "signal",
+        kind=kind or ("entry" if side is OrderSide.BUY else "signal"),
         decision_id="dec-1",
         planned_stop=Decimal(stop) if stop else None,
     )
@@ -76,7 +82,27 @@ def test_open_position_is_returned_separately() -> None:
         _ = still_open.net_pnl
 
 
+def test_short_trade_earns_when_the_price_falls_and_funding_is_separate() -> None:
+    entry = fill(OrderSide.SELL, "2", "100", hour=1, stop="110", kind="entry")
+    partial = fill(OrderSide.BUY, "1", "90", hour=2, stop=None, kind="signal")
+    last = fill(OrderSide.BUY, "1", "80", hour=3, stop=None, kind="stop")
+    fills = [entry, replace(partial, funding=Decimal("-0.5")), replace(last, funding=Decimal(2))]
+    (trade,), still_open = build_trades(fills, fee_rate=Decimal("0.01"))
+    assert still_open is None
+    assert trade.direction is Direction.SHORT
+    assert (trade.entry_price, trade.exit_price, trade.exit_kind) == (100, 85, "stop")
+    assert (trade.costs, trade.funding) == (3, Decimal("1.5"))
+    assert trade.net_pnl == 2 * 15 - 3 - Decimal("1.5")
+    # 1 R = 2 szt. po (110 - 100 + 1% z 210)
+    assert trade.planned_risk == Decimal("24.2")
+
+
 def test_inconsistent_fills_are_an_error() -> None:
+    long = fill(OrderSide.BUY, "1", "100")
+    with pytest.raises(ValueError, match="przeciw otwartej"):
+        build_trades([long, fill(OrderSide.SELL, "1", "100", kind="entry")], fee_rate=Decimal(0))
+    with pytest.raises(ValueError, match="bez pokrycia"):
+        build_trades([long, fill(OrderSide.BUY, "1", "100", kind="signal")], fee_rate=Decimal(0))
     with pytest.raises(ValueError, match="bez pokrycia"):
         build_trades([fill(OrderSide.SELL, "1", "100")], fee_rate=Decimal(0))
     with pytest.raises(ValueError, match="bez planowanego"):

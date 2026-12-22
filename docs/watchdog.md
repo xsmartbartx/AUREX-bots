@@ -55,6 +55,9 @@ Bot rusza tylko z `lifecycle: paper` w konfiguracji. Przykładowe konfiguracje m
 zamknięciu najbliższej świecy. Świecę, która zamknęła się podczas przerwy, nadrabia po
 starcie, jeśli nie minęła jeszcze połowa następnej.
 
+Alarmy na Telegram i telefon oraz wskaźniki włączają opcje `--secrets` i `--metrics`; opis:
+[`monitoring.md`](monitoring.md).
+
 ## Ćwiczenie trzech poziomów, 22.12.2026
 
 Żywe ceny BTC/USD, bot i strażnik jako osobne procesy, zlecenia na niby. Na czas ćwiczenia
@@ -75,7 +78,6 @@ próg ciszy skrócono do 10 s, a próg przejęcia do 20 s. Wejścia wymuszał sk
   sieciowego i drugiej maszyny, czyli Twojej decyzji o budżecie.
 - **Zdjęcie blokady.** Nie ma jeszcze komendy; dojdzie z konsolą i ponownym uwierzytelnieniem
   (krok 14). Do tego czasu zablokowany bot paper zaczyna od nowa w pustym katalogu.
-- **Alarmy tylko na ekranie.** Telegram i telefon to krok 13.
 - **Klucz do giełdy.** Kraken musi dać strażnikowi osobny klucz bez wypłat. Ograniczenia „tylko
   zamykanie” giełda może nie oferować, więc pilnuje go kod. Do sprawdzenia w kroku 16.
 - **Tryb L1.** Bot na niby nie czeka na zatwierdzenie zleceń; kolejka zatwierdzeń powstanie w

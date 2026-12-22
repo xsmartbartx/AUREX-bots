@@ -111,13 +111,14 @@ class PaperWatchdog:
         )
         self._channel = SqliteChannel(directory / CHANNEL_FILE)
         self.ledger = Ledger(directory / "watchdog.sqlite", clock)
+        self.journal = BotLedger(self.ledger, bot_id, clock)
         self.watchdog = Watchdog(
             bot_id=bot_id,
             instrument=config.instrument,
             config=limits,
             guard=self.guard,
             channel=self._channel,
-            journal=BotLedger(self.ledger, bot_id, clock),
+            journal=self.journal,
             clock=clock,
             alert=alert,
         )

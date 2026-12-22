@@ -68,6 +68,7 @@ class EventKind(StrEnum):
     EQUITY = "equity"
     MISMATCH = "mismatch"
     COMMAND = "command"
+    ALERT = "alert"
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,9 +175,10 @@ class Ledger:
         bot_id: str | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
+        after: int = 0,
     ) -> Iterator[LedgerEvent]:
-        """Zdarzenia w kolejności zapisu, z ``since <= occurred_at < until``."""
-        where, params = ["1 = 1"], list[str]()
+        """Zdarzenia w kolejności zapisu, z ``since <= occurred_at < until`` i ``seq > after``."""
+        where, params = ["seq > ?"], list[str | int]([after])
         if kinds:
             where.append(f"kind IN ({', '.join('?' * len(kinds))})")
             params += [k.value for k in kinds]
@@ -205,6 +207,13 @@ class Ledger:
                 digest=row[8],
             )
 
+    def last_seq(self, *, before: datetime) -> int:
+        """Numer ostatniego zdarzenia zapisanego przed podaną chwilą; 0, gdy takiego nie ma."""
+        row = self._db.execute(
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE recorded_at < ?", [_iso(before)]
+        ).fetchone()
+        return int(row[0])
+
     def bots(self) -> list[str]:
         rows = self._db.execute("SELECT DISTINCT bot_id FROM events ORDER BY bot_id")
         return [str(r[0]) for r in rows]
@@ -219,6 +228,20 @@ class Ledger:
                 raise LedgerError(msg)
             previous = row[8]
         return count
+
+    def verify_contains(self, copy: Ledger) -> int:
+        """Sprawdza, że dziennik zaczyna się dokładnie tak jak kopia; zwraca długość kopii.
+
+        Tylko tak wychodzi na jaw ucięcie końca, bo krótszy łańcuch sam w sobie jest poprawny.
+        """
+        query = "SELECT seq, digest FROM events"
+        last = copy._db.execute(f"{query} ORDER BY seq DESC LIMIT 1").fetchone()
+        if last is None:
+            return 0
+        if self._db.execute(f"{query} WHERE seq = ?", [last[0]]).fetchone() != last:
+            msg = f"W dzienniku brakuje wpisów z kopii albo różnią się od niej (do nr {last[0]})"
+            raise LedgerError(msg)
+        return int(last[0])
 
     # --- bieżący stan bota ---------------------------------------------------------------
 

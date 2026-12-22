@@ -11,6 +11,7 @@ dependencies = [
     "httpx>=0.29.0",
     "nautilus-trader==1.231.0",
     "numpy>=2.0",
+    "prometheus-client>=0.27",
     "pydantic>=2.14,<3",
     "pyyaml>=6.0.5,<7",
     "websockets>=17.4",
@@ -129,6 +130,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -148,6 +150,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -167,6 +170,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -185,6 +189,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -203,6 +208,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -221,6 +227,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -239,6 +246,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -254,6 +262,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -272,6 +281,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -286,6 +296,7 @@ forbidden_modules = [
     "aurex_bots.ledger",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -304,6 +315,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.paper",
     "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -315,6 +327,7 @@ forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.quant_lab",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
 
@@ -331,5 +344,23 @@ forbidden_modules = [
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
     "aurex_bots.paper",
+    "aurex_bots.monitoring",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "monitoring czyta dziennik i niczym nie steruje"
+type = "forbidden"
+source_modules = ["aurex_bots.monitoring"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
+    "aurex_bots.execution",
+    "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]

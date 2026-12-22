@@ -15,6 +15,7 @@
 | `ledger` | Moduły, krytyczny | Niezmienny dziennik zdarzeń, pamięć bota po restarcie, wynik, raporty, eksport do rozliczeń ([opis](ledger.md)) | Nadpisać zdarzenia |
 | `paper` | Moduły | Składa bota na niby z gotowych modułów i trzyma jego pliki w jednym katalogu | Znać giełdę; złożyć prawdziwe zlecenie |
 | `watchdog` | Moduły, krytyczny, osobny host | Nadzór pracy, kill switch, awaryjne zamykanie pozycji ([opis](watchdog.md)) | Otworzyć pozycji; zdjąć blokady |
+| `monitoring` | Moduły | Alerty na Telegram i telefon, wskaźniki dla Grafany ([opis](monitoring.md)) | Sterować botem; zatrzymać handel swoją awarią |
 | `integration` | Platforma | Jedyne wyjście do sieci: adaptery giełd, API AUREX, źródła sygnałów, powiadomienia | Przekazywać surowych odpowiedzi dalej |
 | `analysis` | Platforma | Inferencja modeli ML; cechy z modeli językowych (np. klasyfikacja newsów) przez `integration` | Mieć jakąkolwiek drogę do zleceń |
 | `processing` | Platforma | Deterministyczne obliczenia: wskaźniki, cechy, wynik, miary ryzyka | Czytać i pisać zasobów zewnętrznych |

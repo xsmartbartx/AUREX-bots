@@ -287,7 +287,7 @@ class TestBackfill:
             FakeSource(list(self.pages)), store, BTC,
             since=T0, until=NOW + timedelta(days=1), clock=FixedClock(asked),
         )  # fmt: skip
-        assert result.finished
+        assert not result.finished
         assert result.complete_until == asked
         # Świeca z 10:00 trwa do 11:00, więc o 10:30 nie wolno jej zapisać jako zamkniętej.
         assert store.build_candles_from_trades(BTC, 3600, start=T0, end=result.complete_until) == 1

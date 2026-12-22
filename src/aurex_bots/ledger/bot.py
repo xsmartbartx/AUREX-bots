@@ -16,6 +16,7 @@ from aurex_bots.core import (
     OrderStatus,
     PositionIntent,
     RiskDecision,
+    Severity,
 )
 from aurex_bots.core.types import new_id
 from aurex_bots.ledger.store import EventKind, Ledger
@@ -105,9 +106,16 @@ class BotLedger:
         return self._append(EventKind.FILL, fill.fill_id, fill.exchange_ts, body)
 
     def record_order(
-        self, order: Order, *, purpose: str, status: OrderStatus, filled: Decimal, reason: str
+        self,
+        order: Order,
+        *,
+        purpose: str,
+        status: OrderStatus,
+        filled: Decimal,
+        reason: str,
+        mid: Decimal | None = None,
     ) -> bool:
-        """Każdy etap zlecenia zapisuje się raz."""
+        """Każdy etap zlecenia zapisuje się raz. ``mid``: środek rynku w tej chwili."""
         key = f"{order.client_order_id}:{status.value}"
         if self._ledger.has(EventKind.ORDER, key=key, bot_id=self._bot_id):
             return False
@@ -117,6 +125,7 @@ class BotLedger:
             "status": status.value,
             "filled": str(filled),
             "reason": reason,
+            "mid": None if mid is None else str(mid),
         }
         return self._append(EventKind.ORDER, key, self._clock.now(), body)
 
@@ -128,6 +137,11 @@ class BotLedger:
     def record_command(self, command_id: str, at: datetime, body: Mapping[str, object]) -> None:
         """Polecenie z zewnątrz, zapisane po wykonaniu."""
         self._append(EventKind.COMMAND, command_id, at, body)
+
+    def record_alert(self, name: str, severity: Severity, message: str) -> None:
+        """Alarm, którego nie widać w innych zdarzeniach, np. brak pulsu bota."""
+        body = {"name": name, "severity": severity.value, "message": message}
+        self._append(EventKind.ALERT, new_id("alert"), self._clock.now(), body)
 
     # --- pamięć po restarcie --------------------------------------------------------------
 

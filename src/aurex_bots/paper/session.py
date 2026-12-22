@@ -124,7 +124,6 @@ class PaperSession:
         """Planowe zatrzymanie: zapisuje powód. Otwarta pozycja zostaje pod stop-lossem."""
         self.journal.record_stopped(reason)
         self._send_pulse(stopped=True)
-        self.close()
 
     def close(self) -> None:
         self._channel.close()
@@ -137,6 +136,10 @@ class PaperSession:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+    @property
+    def instrument_id(self) -> str:
+        return self._instrument.instrument_id
 
     # --- zdarzenia z rynku ---------------------------------------------------------------
 
@@ -179,6 +182,13 @@ class PaperSession:
         if self._pulse_at is None or now - self._pulse_at >= _PULSE_EVERY:
             self._pulse_at = now
             self._send_pulse()
+
+    @property
+    def mid(self) -> Decimal | None:
+        return None if self._quote is None else self._quote.mid
+
+    def quote_age(self) -> timedelta | None:
+        return None if self._quote is None else self._clock.now() - self._quote.received_at
 
     # --- wnętrze -------------------------------------------------------------------------
 
@@ -229,6 +239,7 @@ class PaperSession:
                     status=tracked.status,
                     filled=tracked.filled,
                     reason=tracked.reason,
+                    mid=self.mid,
                 )
             for fill in self.orders.fills():
                 foreign = "emergency" if Order.is_emergency_id(fill.client_order_id) else "unknown"

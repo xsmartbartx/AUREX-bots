@@ -10,6 +10,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TextIO
 
+import httpx
+
 from aurex_bots.core import (
     Clock,
     ConfigurationError,
@@ -29,6 +31,8 @@ class Context:
     clock: Clock = field(default_factory=SystemClock)
     rest_factory: Callable[[], KrakenRestClient] = KrakenRestClient
     ws_factory: Callable[[Sequence[Subscription]], KrakenWsClient] = KrakenWsClient
+    #: Podstawiany w testach kanałów alertów; ``None`` oznacza prawdziwą sieć.
+    alert_transport: httpx.BaseTransport | None = None
     out: TextIO = field(default_factory=lambda: sys.stdout)
 
     def echo(self, text: str = "") -> None:

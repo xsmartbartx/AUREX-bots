@@ -15,9 +15,11 @@ from pathlib import Path
 from typing import Any
 
 from aurex_bots.cli.context import Context
-from aurex_bots.cli.live import LEVELS, cmd_halt, cmd_paper_run, cmd_watchdog_run
+from aurex_bots.cli.live import LEVELS, cmd_backup, cmd_halt, cmd_paper_run, cmd_watchdog_run
+from aurex_bots.cli.observe import cmd_alerts_chats, cmd_alerts_test, metrics_address
 from aurex_bots.core import (
     AurexBotsError,
+    ConfigurationError,
     Liquidity,
     OrderSide,
     Quote,
@@ -254,7 +256,9 @@ def cmd_backfill_trades(args: argparse.Namespace, ctx: Context) -> int:
             )
             for interval in args.build
         }
-    state = "zakończone" if result.finished else "przerwane (wznowisz tą samą komendą)"
+    state = "zakończone"
+    if not result.finished:
+        state = f"kompletne do {result.complete_until} (resztę pobierzesz tą samą komendą)"
     ctx.echo(
         f"{args.instrument}: {result.pages} stron, {result.trades_saved} nowych transakcji, "
         f"ostatnia {result.last_trade_at}; {state}"
@@ -395,6 +399,13 @@ def _ledger(args: argparse.Namespace, ctx: Context) -> Ledger:
 def cmd_ledger_verify(args: argparse.Namespace, ctx: Context) -> int:
     with _ledger(args, ctx) as ledger:
         ctx.echo(f"Dziennik spójny, zdarzeń: {ledger.verify()}")
+        if args.copy is not None:
+            if not args.copy.is_file():
+                msg = f"Brak kopii {args.copy}"
+                raise ConfigurationError(msg)
+            with Ledger(args.copy, ctx.clock) as copy:
+                copy.verify()
+                ctx.echo(f"Zawiera całą kopię, zdarzeń: {ledger.verify_contains(copy)}")
     return 0
 
 
@@ -533,6 +544,7 @@ def _add_ledger(groups: Any) -> None:
     q.set_defaults(func=cmd_ledger_export)
 
     r = ledger.add_parser("verify", help="sprawdź, czy nikt nie zmienił dziennika")
+    r.add_argument("--copy", type=Path, help="kopia dziennika: wykryje też ucięty koniec")
     r.set_defaults(func=cmd_ledger_verify)
     for command in (p, q, r):
         command.add_argument("--ledger", type=Path, required=True, help="…/ledger.sqlite")
@@ -548,6 +560,9 @@ def _add_paper(groups: Any) -> None:
     halt.add_argument("--level", choices=sorted(LEVELS), required=True, help=levels)
     halt.add_argument("--reason", required=True)
     halt.set_defaults(func=cmd_halt)
+    backup = paper_commands.add_parser("backup", help="kopia plików bota, także gdy działa")
+    backup.add_argument("--out", type=Path, required=True, help="katalog na kopie")
+    backup.set_defaults(func=cmd_backup)
 
     watchdog = groups.add_parser("watchdog", help="niezależny strażnik bota")
     watchdog_commands = watchdog.add_subparsers(dest="command", required=True)
@@ -555,7 +570,7 @@ def _add_paper(groups: Any) -> None:
     guard.add_argument("--limits", type=Path, default=Path("config/watchdog.yaml"))
     guard.set_defaults(func=cmd_watchdog_run)
 
-    for command in (run, halt, guard):
+    for command in (run, halt, backup, guard):
         command.add_argument("--bot", type=Path, required=True, help="konfiguracja, etap paper")
         command.add_argument("--dir", type=Path, default=Path("data/paper"))
     for command in (run, guard):
@@ -565,6 +580,19 @@ def _add_paper(groups: Any) -> None:
         command.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS)
         command.add_argument("--cash", type=Decimal, default=Decimal(10_000), help="na start")
         command.add_argument("--seconds", type=float, help="domyślnie bez końca")
+        command.add_argument("--secrets", type=Path, help="katalog z sekretami kanałów alertów")
+        command.add_argument("--metrics", type=metrics_address, help="HOST:PORT dla Prometheusa")
+
+
+def _add_alerts(groups: Any) -> None:
+    alerts = groups.add_parser("alerts", help="alerty na Telegram i telefon")
+    commands = alerts.add_subparsers(dest="command", required=True)
+    test = commands.add_parser("test", help="wyślij próbny alarm każdym kanałem")
+    test.set_defaults(func=cmd_alerts_test)
+    chats = commands.add_parser("telegram-chats", help="pokaż numery rozmów z Twoim botem")
+    chats.set_defaults(func=cmd_alerts_chats)
+    for command in (test, chats):
+        command.add_argument("--secrets", type=Path, required=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -577,6 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_backtest(groups)
     _add_ledger(groups)
     _add_paper(groups)
+    _add_alerts(groups)
     return parser
 
 

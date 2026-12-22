@@ -41,7 +41,7 @@
 - Kopia bazy co 24 godziny plus ciągły zapis WAL; test odtworzenia w każdym cyklu wydań.
 - Wdrożenie tylko przy zamkniętych pozycjach albo z aktywnymi stop-lossami po stronie giełdy. Po wdrożeniu rekonsyliacja, potem wznowienie botów.
 
-**Monitoring.** Grafana pokazuje wynik, ekspozycję, wykorzystanie limitów, poślizg, opóźnienia i błędy API. Alerty idą na Telegram i telefon. Logi mają schemat repozytorium: timestamp, module, event, severity, details; poziomy INFO, WARN, ERROR, SECURITY.
+**Monitoring.** Grafana pokazuje wynik, ekspozycję, wykorzystanie limitów, poślizg, opóźnienia i błędy API. Alerty idą na Telegram i telefon; opis: [`monitoring.md`](monitoring.md). Logi mają schemat repozytorium: timestamp, module, event, severity, details; poziomy INFO, WARN, ERROR, SECURITY.
 
 **Runbooki** w `docs/runbooks/`: awaria giełdy, nieświeże dane, bot w pętli, rozbieżność rekonsyliacji, wyciek klucza, przekroczenie obsunięcia, wdrożenie przy otwartych pozycjach. Każdy ma wyzwalacz, pierwsze 5 minut, decyzję, powrót do pracy i wpis do dziennika.
 

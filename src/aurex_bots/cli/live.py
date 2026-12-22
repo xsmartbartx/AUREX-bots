@@ -16,6 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from aurex_bots.cli.context import Context, load_market
+from aurex_bots.cli.observe import FeedStats, Observer, bot_readings, watchdog_readings
 from aurex_bots.core import (
     AurexBotsError,
     BotConfig,
@@ -31,7 +32,9 @@ from aurex_bots.core.types import new_id
 from aurex_bots.integration.kraken import KrakenApiError, Subscription
 from aurex_bots.integration.kraken.ws import Connected, Disconnected, StreamEvent
 from aurex_bots.integration.kraken.ws_messages import SubscriptionResult, TickerEvent
+from aurex_bots.monitoring import LedgerTotals, bot_messages, watchdog_messages
 from aurex_bots.paper import PaperConfig, PaperSession, PaperWatchdog
+from aurex_bots.paper.backup import backup_bot
 from aurex_bots.paper.session import CHANNEL_FILE
 from aurex_bots.risk import load_bot_config, load_policy
 from aurex_bots.strategies import Strategy, TimeSeriesMomentum
@@ -88,9 +91,15 @@ class CandleFeed:
     """Dostarcza świece zaraz po zamknięciu. Pyta giełdę w tle, żeby nie wstrzymywać cen."""
 
     def __init__(
-        self, ctx: Context, fetch: Callable[[], Sequence[Candle]], *, last: Candle
+        self,
+        ctx: Context,
+        fetch: Callable[[], Sequence[Candle]],
+        *,
+        last: Candle,
+        stats: FeedStats | None = None,
     ) -> None:
         self._ctx = ctx
+        self._stats = stats or FeedStats()
         self._fetch = fetch
         self._last = last
         self._task: asyncio.Task[Sequence[Candle]] | None = None
@@ -111,6 +120,7 @@ class CandleFeed:
         try:
             closed = [c for c in task.result() if c.start > self._last.start]
         except AurexBotsError as exc:
+            self._stats.api_errors += 1
             self._ctx.echo(f"{now:%H:%M:%S} nie udało się pobrać świec: {exc}")
             closed = []
         if closed:
@@ -131,11 +141,13 @@ async def run_feed(
     on_quote: Callable[[Quote], None],
     on_tick: Callable[[], Awaitable[None]],
     seconds: float | None,
+    stats: FeedStats | None = None,
 ) -> str:
     """Podaje ceny, a co sekundę woła ``on_tick``. Zwraca powód zakończenia."""
     symbol = instrument_id.removesuffix(".KRAKEN")
     client = ctx.ws_factory([Subscription("ticker", (symbol,), {"event_trigger": "bbo"})])
     queue: asyncio.Queue[StreamEvent] = asyncio.Queue()
+    stats = stats or FeedStats()
 
     async def pump() -> None:
         async for event in client.events():
@@ -160,6 +172,7 @@ async def run_feed(
                 wait = max(0.0, until - loop.time())
                 event = await asyncio.wait_for(queue.get(), timeout=wait)
                 _handle(ctx, symbol, event, on_quote)
+                stats.disconnects += isinstance(event, Disconnected)
             if loop.time() >= next_tick:
                 next_tick = loop.time() + _TICK
                 await on_tick()
@@ -192,6 +205,7 @@ def _handle(
 def cmd_paper_run(args: argparse.Namespace, ctx: Context) -> int:
     bot = load_bot_config(args.bot)
     strategy = _strategy(bot)
+    started = ctx.clock.now()
     with ctx.rest_factory() as kraken:
 
         def fetch() -> Sequence[Candle]:
@@ -201,23 +215,55 @@ def cmd_paper_run(args: argparse.Namespace, ctx: Context) -> int:
         if len(history) < strategy.warmup:
             msg = f"Za krótka historia: {len(history)} świec, potrzeba {strategy.warmup}"
             raise ConfigurationError(msg)
+        config = _paper_config(args, adv_notional=daily_turnover(history))
         session = PaperSession(
-            _paper_config(args, adv_notional=daily_turnover(history)),
+            config,
             strategy=strategy,
             clock=ctx.clock,
             directory=bot_directory(args),
             history=history,
         )
-        feed = CandleFeed(ctx, fetch, last=history[-1])
-        with session:
-            reason = asyncio.run(_run_bot(ctx, session, feed, bot, args.seconds))
+        stats = FeedStats()
+        feed = CandleFeed(ctx, fetch, last=history[-1], stats=stats)
+        totals = LedgerTotals(session.ledger, bot.bot_id)
+        with (
+            session,
+            Observer(
+                args,
+                ctx,
+                role="bot",
+                bot_id=bot.bot_id,
+                title=f"Bot {bot.bot_id} (pieniądze na niby)",
+                ledger=session.ledger,
+                describe=bot_messages(
+                    session.ledger,
+                    base=config.instrument.base_currency,
+                    currency=config.instrument.quote_currency,
+                ),
+                readings=lambda: [
+                    *bot_readings(session, config),
+                    *totals.readings(),
+                    *stats.readings(),
+                ],
+                since=started,
+            ) as observer,
+        ):
+            reason = asyncio.run(
+                _run_bot(ctx, session, feed, observer, seconds=args.seconds, stats=stats)
+            )
             session.stop(reason)
     ctx.echo(f"Bot zatrzymany: {reason}")
     return 0
 
 
 async def _run_bot(
-    ctx: Context, session: PaperSession, feed: CandleFeed, bot: BotConfig, seconds: float | None
+    ctx: Context,
+    session: PaperSession,
+    feed: CandleFeed,
+    observer: Observer,
+    *,
+    seconds: float | None,
+    stats: FeedStats,
 ) -> str:
     reported = ""
 
@@ -230,10 +276,16 @@ async def _run_bot(
         if status != reported:
             reported = status
             ctx.echo(f"{ctx.clock.now():%H:%M:%S} {status}")
+        observer.tick()
 
     try:
         return await run_feed(
-            ctx, bot.instrument_ids[0], on_quote=session.on_quote, on_tick=tick, seconds=seconds
+            ctx,
+            session.instrument_id,
+            on_quote=session.on_quote,
+            on_tick=tick,
+            seconds=seconds,
+            stats=stats,
         )
     finally:
         await feed.aclose()
@@ -257,6 +309,7 @@ def _status(session: PaperSession) -> str:
 
 def cmd_watchdog_run(args: argparse.Namespace, ctx: Context) -> int:
     bot = load_bot_config(args.bot)
+    started = ctx.clock.now()
     with ctx.rest_factory() as kraken:
         daily = kraken.ohlc(bot.instrument_ids[0], 1440).candles
 
@@ -264,18 +317,36 @@ def cmd_watchdog_run(args: argparse.Namespace, ctx: Context) -> int:
         mark = "ALARM" if item.severity is Severity.ERROR else item.severity.value
         ctx.echo(f"{ctx.clock.now():%H:%M:%S} {mark} {item.message}")
 
+    config = _paper_config(args, adv_notional=daily_turnover(daily))
     guard = PaperWatchdog(
-        _paper_config(args, adv_notional=daily_turnover(daily)),
+        config,
         load_watchdog_config(args.limits),
         clock=ctx.clock,
         directory=bot_directory(args),
         alert=alert,
     )
 
-    async def tick() -> None:
-        guard.tick()
+    stats = FeedStats()
+    with (
+        guard,
+        Observer(
+            args,
+            ctx,
+            role="watchdog",
+            bot_id=bot.bot_id,
+            title=f"Strażnik bota {bot.bot_id} (pieniądze na niby)",
+            ledger=guard.ledger,
+            describe=watchdog_messages(config.instrument.quote_currency),
+            readings=lambda: [*watchdog_readings(guard), *stats.readings()],
+            since=started,
+        ) as observer,
+    ):
 
-    with guard:
+        async def tick() -> None:
+            guard.tick()
+            observer.tick()
+
+        guard.journal.record_alert("watchdog", Severity.INFO, "strażnik uruchomiony")
         reason = asyncio.run(
             run_feed(
                 ctx,
@@ -283,8 +354,10 @@ def cmd_watchdog_run(args: argparse.Namespace, ctx: Context) -> int:
                 on_quote=guard.on_quote,
                 on_tick=tick,
                 seconds=args.seconds,
+                stats=stats,
             )
         )
+        guard.journal.record_alert("watchdog", Severity.WARN, f"strażnik zatrzymany: {reason}")
     ctx.echo(f"Strażnik zatrzymany: {reason}")
     return 0
 
@@ -310,10 +383,16 @@ def cmd_halt(args: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
+def cmd_backup(args: argparse.Namespace, ctx: Context) -> int:
+    ctx.echo(f"Zapisano kopię {backup_bot(bot_directory(args), args.out, ctx.clock)}")
+    return 0
+
+
 __all__ = [
     "LEVELS",
     "CandleFeed",
     "bot_directory",
+    "cmd_backup",
     "cmd_halt",
     "cmd_paper_run",
     "cmd_watchdog_run",

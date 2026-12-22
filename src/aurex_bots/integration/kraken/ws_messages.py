@@ -207,7 +207,9 @@ def parse_ws_message(raw: str | bytes, *, received_at: datetime) -> WsEvent:
 
 
 def _subscription(payload: Mapping[str, Any], received_at: datetime) -> WsEvent:
-    result = payload.get("result") or {}
+    result = payload.get("result")
+    if result is None:
+        result = {}
     if not isinstance(result, Mapping):
         msg = "Potwierdzenie subskrypcji: result nie jest obiektem"
         raise KrakenParseError(msg)

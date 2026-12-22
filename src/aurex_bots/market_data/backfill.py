@@ -47,6 +47,7 @@ class BackfillResult:
     trades_saved: int
     last_trade_at: datetime | None
     cursor: str
+    #: Mamy cały zakres. Zakres sięgający w przyszłość kończy się dopiero, gdy ona nadejdzie.
     finished: bool
     #: Do tej chwili transakcje są kompletne, więc tylko do niej wolno budować świece.
     complete_until: datetime
@@ -84,7 +85,6 @@ def backfill_trades(
     cursor = checkpoint.cursor if checkpoint else to_nanos(since)
     pages = saved = 0
     last_at: datetime | None = None
-    finished = False
     complete_until = since
     while max_pages is None or pages < max_pages:
         asked_at = clock.now()
@@ -104,10 +104,9 @@ def backfill_trades(
             # Mamy wszystko do chwili zapytania; późniejszych transakcji jeszcze nie było.
             complete_until = max(complete_until, asked_at)
         if caught_up or (last_at is not None and last_at >= until):
-            finished = True
             complete_until = min(complete_until, until)
             break
-    return BackfillResult(pages, saved, last_at, cursor, finished, complete_until)
+    return BackfillResult(pages, saved, last_at, cursor, complete_until >= until, complete_until)
 
 
 __all__ = ["BackfillResult", "TradePage", "TradeSource", "backfill_trades", "to_nanos"]

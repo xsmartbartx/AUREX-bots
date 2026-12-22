@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import io
 import json
-from collections.abc import AsyncGenerator, Sequence
+import sqlite3
+from collections.abc import AsyncGenerator, Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from prometheus_client import generate_latest
 
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.live import CandleFeed, daily_turnover, run_feed
 from aurex_bots.cli.main import main
-from aurex_bots.core import Candle, ConfigurationError, FixedClock, Quote
+from aurex_bots.cli.observe import bot_readings, metrics_address
+from aurex_bots.core import Candle, ConfigurationError, FixedClock, Initiator, Quote
 from aurex_bots.integration.kraken import (
     Connected,
     Disconnected,
@@ -27,7 +32,9 @@ from aurex_bots.integration.kraken import (
 )
 from aurex_bots.integration.kraken.ws_messages import SubscriptionResult, parse_ws_message
 from aurex_bots.ledger import Ledger
+from aurex_bots.monitoring import MetricsServer, Reading
 from tests import factories as f
+from tests.unit.paper.helpers import BOT, CONFIG, OPEN, Rig
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "tests" / "fixtures" / "kraken"
@@ -220,3 +227,172 @@ def test_turnover_uses_recent_days() -> None:
     assert daily_turnover(candles, days=2) == 300
     with pytest.raises(ConfigurationError, match="Brak świec"):
         daily_turnover([])
+
+
+class AlertServer:
+    """Telegram i Pushover w jednym: zapamiętuje treść, odpowiada, że wszystko w porządku."""
+
+    def __init__(self) -> None:
+        self.telegram: list[str] = []
+        self.phone: list[str] = []
+        self.updates: list[dict[str, Any]] = []
+        self.status = 200
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("getUpdates"):
+            return httpx.Response(200, json={"ok": True, "result": self.updates})
+        if request.url.host == "api.telegram.org":
+            self.telegram.append(json.loads(request.content)["text"])
+            return httpx.Response(self.status, json={"ok": self.status == 200, "result": {}})
+        self.phone.append(parse_qs(request.content.decode())["message"][0])
+        return httpx.Response(200, json={"status": 1})
+
+
+@pytest.fixture
+def alerts(ctx: Context) -> AlertServer:
+    server = AlertServer()
+    ctx.alert_transport = httpx.MockTransport(server)
+    return server
+
+
+@pytest.fixture
+def secrets(tmp_path: Path) -> Path:
+    directory = tmp_path / "secrets"
+    directory.mkdir()
+    for name in ("telegram-token", "telegram-chat-id", "pushover-token", "pushover-user"):
+        (directory / name).write_text("x1", encoding="utf-8")
+        (directory / name).chmod(0o600)
+    return directory
+
+
+@pytest.fixture
+def program_args(bot_args: list[str], market_args: list[str]) -> list[str]:
+    return [*bot_args, *market_args]
+
+
+def test_programs_send_alerts_and_expose_metrics(
+    ctx: Context,
+    alerts: AlertServer,
+    secrets: Path,
+    program_args: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    published: list[str] = []
+    update = MetricsServer.update
+
+    def spy(self: MetricsServer, readings: Iterable[Reading]) -> None:
+        update(self, readings)
+        published.append(generate_latest(self).decode())
+
+    monkeypatch.setattr(MetricsServer, "update", spy)
+    observe = ["--secrets", str(secrets), "--metrics", "127.0.0.1:0"]
+    assert main(["paper", "run", *program_args, *observe], ctx) == 0
+    assert "Alerty: telegram, telefon" in output(ctx)
+    text = "\n".join(alerts.telegram)
+    assert text.startswith("Bot trend-btc-01 (pieniądze na niby)\n13:00 UTC  Bot uruchomiony")
+    assert "Bot zatrzymany: koniec strumienia cen" in text
+    assert alerts.phone == []
+    assert 'aurex_open_orders{bot="trend-btc-01",role="bot"} 0.0' in published[-1]
+    assert 'aurex_alert_channel_failing{bot="trend-btc-01",channel="telefon"' in published[-1]
+
+    alerts.telegram.clear()
+    assert main(["watchdog", "run", *program_args, *observe], ctx) == 0
+    assert "Strażnik zatrzymany: koniec strumienia cen" in "\n".join(alerts.telegram)
+    assert 'aurex_bot_silence_seconds{bot="trend-btc-01",role="watchdog"} 0.0' in published[-1]
+
+
+def test_bot_readings_follow_the_account(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+
+    def read() -> dict[str, Any]:
+        readings = bot_readings(rig.session, CONFIG)
+        return {" ".join((r.name, *r.labels.values())): r.value for r in readings}
+
+    assert "aurex_equity" not in read()  # nie ma jeszcze ceny
+    rig.tick()
+    rig.day(OPEN)
+    rig.clock.advance(timedelta(seconds=7))
+    start = read()
+    assert start["aurex_quote_age_seconds"] == 7
+    assert start["aurex_position"] == rig.position > 0
+    assert start["aurex_open_orders"] == 1  # stop-loss
+    assert start["aurex_exposure"] == rig.position * 100_000
+    share = start["aurex_exposure"] / start["aurex_equity"] * 100
+    assert start["aurex_limit_used_ratio wartość pozycji"] == share / 25
+
+    rig.tick(95_000)
+    after = read()
+    state = rig.session.venue.state()
+    equity = state.cash + state.position * 95_000
+    assert after["aurex_equity"] == equity
+    # Bot ma limity 2% dziennie i 10% obsunięcia.
+    assert rig.session.host.baseline is not None
+    day_start, peak = rig.session.host.baseline
+    assert after["aurex_limit_used_ratio dzienna strata"] == (1 - equity / day_start) * 100 / 2
+    assert after["aurex_limit_used_ratio obsunięcie"] == (1 - equity / peak) * 100 / 10
+    assert after["aurex_kill_switch_level"] == 0
+    rig.session.host.kill_switch.pause_bot(BOT, trigger="x", initiator=Initiator.USER_CONSOLE)
+    assert read()["aurex_kill_switch_level"] == 1
+    rig.session.close()
+
+
+def test_broken_monitoring_does_not_stop_the_bot(
+    ctx: Context, bot_args: list[str], market_args: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise ZeroDivisionError
+
+    monkeypatch.setattr("aurex_bots.cli.live.bot_readings", broken)
+    assert main(["paper", "run", *bot_args, *market_args, "--metrics", "127.0.0.1:0"], ctx) == 0
+    text = output(ctx)
+    assert "Wskaźniki nie działają (ZeroDivisionError), bot pracuje dalej" in text
+    assert "Bot zatrzymany: koniec strumienia cen" in text
+
+
+def test_trial_alarm(ctx: Context, alerts: AlertServer, secrets: Path) -> None:
+    assert main(["alerts", "test", "--secrets", str(secrets)], ctx) == 0
+    assert len(alerts.telegram) == len(alerts.phone) == 1
+    alerts.status = 403
+    assert main(["alerts", "test", "--secrets", str(secrets)], ctx) == 1
+    assert "telegram: NIE DZIAŁA (Telegram odmówił: 403)" in output(ctx)
+
+
+def test_finding_the_telegram_chat(ctx: Context, alerts: AlertServer, secrets: Path) -> None:
+    command = ["alerts", "telegram-chats", "--secrets", str(secrets)]
+    assert main(command, ctx) == 0
+    assert "Napisz do swojego bota" in output(ctx)
+    alerts.updates = [{"message": {"chat": {"id": 42, "first_name": "Ala"}}}, {"edited": {}}]
+    assert main(command, ctx) == 0
+    assert "42  Ala" in output(ctx)
+    (secrets / "telegram-token").unlink()
+    assert main(command, ctx) == 1
+
+
+def test_metrics_address() -> None:
+    assert metrics_address("127.0.0.1:9101") == ("127.0.0.1", 9101)
+    with pytest.raises(argparse.ArgumentTypeError):
+        metrics_address("9101")
+
+
+def test_backup_and_detection_of_a_cut_ledger(
+    ctx: Context, program_args: list[str], bot_args: list[str], tmp_path: Path
+) -> None:
+    copies = tmp_path / "kopie"
+    command = ["paper", "backup", *bot_args, "--out", str(copies)]
+    assert main(command, ctx) == 1
+    assert "Brak dziennika bota" in output(ctx)
+    assert main(["paper", "run", *program_args], ctx) == 0
+    assert main(command, ctx) == 0
+    assert main(command, ctx) == 1  # ta sama chwila, kopia już jest
+    copy = copies / "20261221T130000Z" / "ledger.sqlite"
+    ledger = tmp_path / "paper" / "trend-btc-01" / "ledger.sqlite"
+    verify = ["ledger", "verify", "--ledger", str(ledger), "--copy", str(copy)]
+    assert main(verify, ctx) == 0
+    assert "Zawiera całą kopię" in output(ctx)
+    with sqlite3.connect(ledger) as db:
+        db.execute("DROP TRIGGER events_no_delete")
+        db.execute("DELETE FROM events WHERE seq = (SELECT MAX(seq) FROM events)")
+    assert main(verify[:-2], ctx) == 0  # sam łańcuch wygląda na nienaruszony
+    assert main(verify, ctx) == 1
+    assert "brakuje wpisów z kopii" in output(ctx)
+    assert main([*verify[:-1], str(tmp_path / "nie-ma")], ctx) == 1

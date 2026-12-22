@@ -217,6 +217,11 @@ class BotHost:
     def _stop_hit(self, since: datetime, until: datetime) -> bool:
         return any(f.is_stop and since < f.at <= until for f in self._past_fills)
 
+    @property
+    def baseline(self) -> tuple[Decimal, Decimal] | None:
+        """Kapitał z początku dnia i szczyt, od których liczą się limity strat."""
+        return None if self._day is None else (self._day[1], self._peak)
+
     def on_stop_filled(self) -> None:
         """Wykonanie zgłasza, że pozycję zamknął stop-loss."""
         self._stopped_out = True

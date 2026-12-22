@@ -103,6 +103,8 @@ class Watchdog:
         self._quote: Quote | None = None
         self._unprotected_since: datetime | None = None
         self._conditions: set[str] = set()
+        #: Ostatni odczyt konta z giełdy.
+        self.last_view: AccountView | None = None
 
     # --- wejście -------------------------------------------------------------------------
 
@@ -167,6 +169,7 @@ class Watchdog:
         except GuardUnavailableError as exc:
             self._condition("venue", str(exc), active=True)
             return None
+        self.last_view = view
         self._condition("venue", "giełda nie odpowiada strażnikowi", active=False)
         return view
 
@@ -264,7 +267,12 @@ class Watchdog:
                 return
             ordered_at = self._flatten_event().occurred_at
             open_position = view.position >= self._instrument.min_quantity
-            self._condition("position", "pozycja czeka na zamknięcie", active=open_position)
+            self._condition(
+                "position",
+                "pozycja czeka na zamknięcie",
+                active=open_position,
+                ended="pozycja zamknięta",
+            )
             if not open_position and not view.entries:
                 return
             waited = now - ordered_at
@@ -280,14 +288,20 @@ class Watchdog:
             e for e in reversed(self.kill_switch.events) if e.level is KillSwitchLevel.FLATTEN
         )
 
-    def _condition(self, name: str, message: str, *, active: bool) -> None:
+    def _condition(
+        self, name: str, message: str, *, active: bool, ended: str | None = None
+    ) -> None:
         """Alarmuje raz na początku i raz na końcu problemu."""
         if active and name not in self._conditions:
             self._conditions.add(name)
-            self._alert(Alert(Severity.WARN, name, message))
+            self._report(Severity.WARN, name, message)
         elif not active and name in self._conditions:
             self._conditions.discard(name)
-            self._alert(Alert(Severity.INFO, name, f"koniec: {message}"))
+            self._report(Severity.INFO, name, ended or f"koniec: {message}")
+
+    def _report(self, severity: Severity, name: str, message: str) -> None:
+        self._journal.record_alert(name, severity, message)
+        self._alert(Alert(severity, name, message))
 
 
 __all__ = ["Alert", "Watchdog", "WatchdogConfig", "load_watchdog_config"]

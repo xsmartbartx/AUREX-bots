@@ -192,7 +192,9 @@ def _due_value(current: Decimal, changes: list[LimitChange], *, now: UtcDatetime
         if change.effective_at > now:
             continue
         if change.increases_risk:
-            return change.new if index == 0 and current == change.old else None
+            if index == 0 and current == change.old:
+                return change.new
+            continue  # nie wchodzi w życie, ale starsze obniżenie nadal obowiązuje
         lowers_risk = _is_riskier(change.field, old=change.new, new=current)
         return change.new if lowers_risk else None
     return None
@@ -207,7 +209,8 @@ def apply_due_changes(
 
     - obniżenie ryzyka działa także wtedy, gdy na karencję czeka nowsze podwyższenie;
     - podwyższenie ryzyka działa tylko wtedy, gdy nie zastąpiła go żadna nowsza zmiana
-      (nawet czekająca) i gdy obecna wartość nadal równa się wartości sprzed zmiany.
+      (nawet czekająca) i gdy obecna wartość nadal równa się wartości sprzed zmiany;
+      w przeciwnym razie decyduje najnowsze wcześniejsze obniżenie.
     """
     due: dict[str, Decimal] = {}
     for name in {change.field for change in changes}:

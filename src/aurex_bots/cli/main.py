@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from aurex_bots.core import (
+    AurexBotsError,
     Clock,
     Liquidity,
     OrderSide,
@@ -26,6 +27,7 @@ from aurex_bots.core import (
     load_fee_schedule,
 )
 from aurex_bots.integration.kraken import (
+    KrakenApiError,
     KrakenRestClient,
     KrakenWsClient,
     Subscription,
@@ -36,7 +38,11 @@ from aurex_bots.integration.kraken.parsers import (
     parse_asset_pairs,
 )
 from aurex_bots.integration.kraken.ws import Connected, Disconnected
-from aurex_bots.integration.kraken.ws_messages import Heartbeat, TickerEvent
+from aurex_bots.integration.kraken.ws_messages import (
+    Heartbeat,
+    SubscriptionResult,
+    TickerEvent,
+)
 from aurex_bots.market_data import (
     FreshnessMonitor,
     MarketStore,
@@ -130,6 +136,8 @@ async def _collect_quotes(
                 event = await asyncio.wait_for(anext(events), timeout=remaining)
             except (TimeoutError, StopAsyncIteration):
                 break
+            if isinstance(event, SubscriptionResult) and not event.success:
+                raise KrakenApiError([event.error or f"odmowa subskrypcji {symbol}"])
             on_event(event)
             if isinstance(event, TickerEvent):
                 quotes.extend(u.quote for u in event.updates)
@@ -492,7 +500,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None, ctx: Context | None = None) -> int:
     args = build_parser().parse_args(argv)
     handler: Callable[[argparse.Namespace, Context], int] = args.func
-    return handler(args, ctx or Context())
+    context = ctx or Context()
+    try:
+        return handler(args, context)
+    except AurexBotsError as exc:
+        context.echo(f"Błąd: {exc}")
+        return 1
 
 
 def main_entry() -> None:

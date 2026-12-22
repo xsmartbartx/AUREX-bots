@@ -72,8 +72,16 @@ def _normalize_scalar(value: Any) -> tuple[bool, Any]:
 
 
 def _model_fields(model: BaseModel) -> dict[str, Any]:
-    """Pola modelu bez schodzenia w głąb (``model_dump`` pada na odwołaniach cyklicznych)."""
-    fields = {name: getattr(model, name, None) for name in type(model).model_fields}
+    """Pola modelu bez schodzenia w głąb (``model_dump`` pada na odwołaniach cyklicznych).
+
+    Pola wyłączone z serializacji (``exclude``) pomijamy, tak jak robi to ``model_dump``.
+    """
+    fields = {}
+    for name, info in type(model).model_fields.items():
+        value = getattr(model, name, None)
+        if info.exclude or (info.exclude_if is not None and info.exclude_if(value)):
+            continue
+        fields[name] = value
     return fields | (model.model_extra or {})
 
 

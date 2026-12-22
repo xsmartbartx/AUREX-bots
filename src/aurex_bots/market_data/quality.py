@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
 from aurex_bots.core import ensure_utc
@@ -18,6 +18,8 @@ from aurex_bots.market_data.candles import Gap, align, find_gaps
 from aurex_bots.market_data.store import MarketStore
 
 _MAD_TO_SIGMA = 1.4826
+#: To samo przeliczenie dla średniego odchylenia bezwzględnego (sqrt(pi/2)).
+_MEAN_AD_TO_SIGMA = 1.2533
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,17 +152,24 @@ def _outliers(
     end: datetime,
     k: float,
 ) -> list[Outlier]:
+    """Zwroty dalsze od mediany niż ``k`` odchyleń.
+
+    Gdy ponad połowa zwrotów jest równa medianie (rynek stoi), MAD wynosi zero i niczego nie
+    mierzy; skalę daje wtedy średnie odchylenie bezwzględne.
+    """
     rows = store.connection.execute(
         """WITH r AS (
             SELECT start, ln(close::DOUBLE / lag(close::DOUBLE) OVER (ORDER BY start)) AS lr
             FROM candles
             WHERE instrument_id = $1 AND interval_s = $2 AND start >= $3 AND start < $4
         ), m AS (SELECT median(lr) AS med FROM r WHERE lr IS NOT NULL),
-        s AS (SELECT median(abs(lr - m.med)) AS mad FROM r, m WHERE lr IS NOT NULL)
+        d AS (SELECT median(abs(lr - m.med)) AS mad, avg(abs(lr - m.med)) AS mean_ad
+            FROM r, m WHERE lr IS NOT NULL),
+        s AS (SELECT CASE WHEN mad > 0 THEN mad * $6 ELSE mean_ad * $7 END AS sigma FROM d)
         SELECT r.start, r.lr FROM r, m, s
-        WHERE r.lr IS NOT NULL AND s.mad > 0 AND abs(r.lr - m.med) > $5 * s.mad
+        WHERE r.lr IS NOT NULL AND s.sigma > 0 AND abs(r.lr - m.med) > $5 * s.sigma
         ORDER BY abs(r.lr) DESC""",
-        [instrument_id, interval_s, start, end, k * _MAD_TO_SIGMA],
+        [instrument_id, interval_s, start, end, k, _MAD_TO_SIGMA, _MEAN_AD_TO_SIGMA],
     ).fetchall()
     return [Outlier(start=ensure_utc(r[0]), log_return=float(r[1])) for r in rows]
 
@@ -180,7 +189,8 @@ def build_report(
     starts = store.candle_starts(instrument_id, interval_s, start=window_start, end=window_end)
     expected = int((window_end - window_start).total_seconds()) // interval_s
     gaps = find_gaps(starts, interval_s, start=window_start, end=window_end)
-    coverage = (Decimal(len(starts)) * 100 / expected).quantize(Decimal("0.01"))
+    # W dół, żeby pokazana wartość nie wyglądała na spełniony próg, gdy brakuje do niego świecy.
+    coverage = (Decimal(len(starts)) * 100 / expected).quantize(Decimal("0.01"), ROUND_DOWN)
     span = store.candle_range(instrument_id, interval_s)
     first, last = span if span else (None, None)
     history_days = (
@@ -205,7 +215,7 @@ def build_report(
     warnings: list[str] = []
     if history_days < t.min_days:
         failures.append(f"Historia {history_days} dni, wymagane co najmniej {t.min_days}.")
-    if coverage < t.min_coverage_pct:
+    if len(starts) * 100 < expected * t.min_coverage_pct:
         failures.append(f"Pokrycie {coverage}% poniżej progu {t.min_coverage_pct}%.")
     if invalid:
         failures.append(f"{invalid} świec z niespójnym OHLC w bazie.")

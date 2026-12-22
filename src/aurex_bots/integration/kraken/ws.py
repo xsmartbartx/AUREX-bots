@@ -30,6 +30,10 @@ from aurex_bots.platform.logging import get_logger
 
 _log = get_logger("integration.kraken.ws")
 
+#: Powyżej tego wykładnika opóźnienie i tak przekracza każdy rozsądny limit, a bardzo
+#: długa przerwa w sieci skończyłaby się ``OverflowError``.
+_MAX_BACKOFF_EXPONENT = 30
+
 
 @dataclass(frozen=True, slots=True)
 class Connected:
@@ -76,7 +80,7 @@ class KrakenWsClient:
         self.parse_errors = 0
 
     def _backoff(self, attempt: int) -> float:
-        base: float = min(self._max_backoff, 0.5 * 2 ** (attempt - 1))
+        base: float = min(self._max_backoff, 0.5 * 2 ** min(attempt - 1, _MAX_BACKOFF_EXPONENT))
         return base * (0.5 + random.random() / 2)  # noqa: S311 - jitter, nie kryptografia
 
     async def events(self) -> AsyncGenerator[StreamEvent]:

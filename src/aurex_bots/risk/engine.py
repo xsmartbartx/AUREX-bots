@@ -169,7 +169,8 @@ class RiskEngine:
             # żądania kill switcha powstają także wtedy, gdy intencji nie da się ocenić
             # (np. przy nieświeżych danych).
             if same_ids:
-                self._check_losses(bot_state, account, effective_limits(bot.risk, limits), checks)
+                bot_limits = effective_limits(bot.risk, limits)
+                self._check_losses(bot_state, account, bot_limits, checks, now=now)
             return self._reject(intent, checks, now)
 
         ctx = _Context(
@@ -189,17 +190,20 @@ class RiskEngine:
     def monitor(
         self, *, bot: BotConfig, account: AccountRiskState, bot_state: BotRiskState
     ) -> tuple[KillSwitchTrigger, ...]:
-        """Sprawdza limity strat i obsunięcia bez czekania na intencję.
+        """Sprawdza limity strat, obsunięcia i zgodność z giełdą bez czekania na intencję.
 
-        Otwarta pozycja może przekroczyć limit między decyzjami strategii, więc runtime
-        wywołuje tę metodę przy każdej nowej cenie, a nie tylko przed zleceniem.
+        Otwarta pozycja może przekroczyć limit, a zapis rozejść się z giełdą, między
+        decyzjami strategii. Runtime wywołuje więc tę metodę przy każdej nowej cenie, a nie
+        tylko przed zleceniem.
         """
         if bot.bot_id != bot_state.bot_id or bot.account != account.account_id:
             msg = f"Stan nie należy do bota {bot.bot_id} i jego konta"
             raise ConfigurationError(msg)
+        now = self._clock.now()
         checks = _Checks()
         limits = effective_limits(bot.risk, self._policy.limits)
-        self._check_losses(bot_state, account, limits, checks)
+        self._check_reconciliation(account, checks, now=now)
+        self._check_losses(bot_state, account, limits, checks, now=now)
         return tuple(checks.triggers)
 
     # --- Otwarcie ------------------------------------------------------------
@@ -219,9 +223,9 @@ class RiskEngine:
             account.kill_level is KillSwitchLevel.NONE and not bot_state.paused,
             f"konto: {account.kill_level.name}, bot wstrzymany: {bot_state.paused}",
         )
-        self._check_reconciliation(ctx, checks)
+        self._check_reconciliation(account, checks, now=ctx.now)
         self._check_order_rate(ctx, checks)
-        self._check_losses(bot_state, account, ctx.limits, checks)
+        self._check_losses(bot_state, account, ctx.limits, checks, now=ctx.now)
         checks.check(
             "instrument_status",
             ctx.instrument.status is InstrumentStatus.ACTIVE,
@@ -321,7 +325,8 @@ class RiskEngine:
         has_position = current * sign > ZERO
         checks.check("position_exists", has_position, f"brak pozycji {intent.direction}")
 
-        available = abs(current)
+        # copy_abs, bo abs() zaokrągla do 28 cyfr i mogłoby dać więcej, niż mamy.
+        available = current.copy_abs()
         requested = intent.quantity if intent.quantity is not None else available
         quantity = ctx.instrument.floor_quantity(min(requested, available))
         checks.check(
@@ -354,10 +359,12 @@ class RiskEngine:
 
     # --- Bramki ------------------------------------------------------------------
 
-    def _check_reconciliation(self, ctx: _Context, checks: _Checks) -> None:
-        since = ctx.account.reconciliation_mismatch_since
+    def _check_reconciliation(
+        self, account: AccountRiskState, checks: _Checks, *, now: datetime
+    ) -> None:
+        since = account.reconciliation_mismatch_since
         tolerance = self._policy.limits.reconciliation_tolerance_seconds
-        lasting = since is not None and (ctx.now - since).total_seconds() > tolerance
+        lasting = since is not None and (now - since).total_seconds() > tolerance
         checks.check(
             "reconciliation",
             not lasting,
@@ -386,12 +393,14 @@ class RiskEngine:
         account: AccountRiskState,
         limits: EffectiveLimits,
         checks: _Checks,
+        *,
+        now: datetime,
     ) -> None:
         policy_limits = self._policy.limits
 
         # Pauza po dziennej stracie trwa do północy UTC, nawet gdy wynik się odbije:
         # silnik zgłasza pauzę z czasem wygaśnięcia, a KillSwitch ją przechowuje.
-        midnight = next_utc_midnight(self._clock.now())
+        midnight = next_utc_midnight(now)
         bot_day = pct_change(bot.equity, bot.day_start_equity)
         checks.check(
             "bot_daily_loss",

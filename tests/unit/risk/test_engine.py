@@ -13,7 +13,7 @@ from aurex_bots.core import (
     RiskDecision,
     RiskOutcome,
 )
-from aurex_bots.risk import KillSwitch, max_quantity
+from aurex_bots.risk import KillSwitch, RiskEngine, max_quantity
 from tests import factories as f
 
 
@@ -277,6 +277,34 @@ class TestGates:
             (KillSwitchLevel.FLATTEN, "account", "obsunięcie konta"),
         ]
 
+    def test_monitor_reports_a_lasting_mismatch_with_the_exchange(self) -> None:
+        def check(seconds: int) -> list[str]:
+            since = f.NOW - timedelta(seconds=seconds)
+            account = f.account(reconciliation_mismatch_since=since)
+            found = f.engine().monitor(bot=f.bot(), account=account, bot_state=f.bot_state())
+            return [t.reason for t in found]
+
+        assert check(5) == []
+        assert check(3600) == ["rekonsyliacja"]
+
+    def test_daily_pause_ends_at_the_midnight_after_the_evaluated_moment(self) -> None:
+        class TickingClock:
+            """Każdy odczyt jest późniejszy; drugi wypada już po północy."""
+
+            def __init__(self) -> None:
+                self._next = datetime(2026, 12, 21, 23, 59, 59, tzinfo=UTC)
+
+            def now(self) -> datetime:
+                current, self._next = self._next, self._next + timedelta(seconds=2)
+                return current
+
+        engine = RiskEngine(f.policy(), TickingClock())
+        market = f.market(ts=datetime(2026, 12, 21, 23, 59, 59, tzinfo=UTC))
+        losing = f.bot_state(equity="9700", day_start_equity="10000", peak_equity="10000")
+        decision = evaluate(engine=engine, market=market, bot_state=losing)
+        (trigger,) = decision.kill_switch_triggers
+        assert trigger.expires_at == datetime(2026, 12, 22, tzinfo=UTC)
+
     def test_monitor_is_silent_within_limits(self) -> None:
         healthy = {"bot": f.bot(), "account": f.account(), "bot_state": f.bot_state()}
         assert f.engine().monitor(**healthy) == ()  # type: ignore[arg-type]
@@ -381,6 +409,21 @@ class TestClose:
             "0.01"
         )
         assert evaluate(f.close_intent(quantity="5"), account=account).quantity == Decimal("0.03")
+
+    @pytest.mark.parametrize("direction", [Direction.LONG, Direction.SHORT])
+    def test_close_never_rounds_the_position_up(self, direction: Direction) -> None:
+        # 29 cyfr: abs() w domyślnym kontekście Decimal dałoby równo 1.
+        size = "0.99999999999999999999999999999"
+        quantity = size if direction is Direction.LONG else f"-{size}"
+        account = f.account(
+            positions=[{"instrument_id": f.BTC, "quantity": quantity, "mark_price": "100005"}]
+        )
+        decision = evaluate(
+            f.close_intent(direction=direction),
+            account=account,
+            instrument=f.instrument(size_increment="0.05", min_quantity="0.05"),
+        )
+        assert decision.quantity == Decimal("0.95")
 
     def test_close_allowed_under_kill_switch_and_losses(self) -> None:
         account = f.account(

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from aurex_bots.core import Candle, FixedClock, OrderSide, PublicTrade
+from aurex_bots.core import Candle, ConfigurationError, FixedClock, OrderSide, PublicTrade
 from aurex_bots.market_data import (
     MarketStore,
     QualityThresholds,
@@ -20,6 +20,7 @@ from aurex_bots.market_data import (
 )
 from aurex_bots.market_data.backfill import to_nanos
 from aurex_bots.market_data.ohlcvt import parse_name
+from aurex_bots.market_data.store import Checkpoint
 
 BTC = "BTC/USD.KRAKEN"
 T0 = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
@@ -138,6 +139,21 @@ class TestOhlcvt:
         )
         assert store.count_candles(BTC, 3600) == 2
 
+    def test_rows_with_blank_fields_are_counted_as_rejected(
+        self, store: MarketStore, tmp_path: Path
+    ) -> None:
+        full = [str(int(T0.timestamp())), "100", "110", "90", "105", "1.5", "3"]
+        rows = [",".join(full)]
+        for column in range(7):
+            broken = [str(int(T0.timestamp()) + 3600 * (column + 1)), *full[1:]]
+            broken[column] = ""
+            rows.append(",".join(broken))
+        path = tmp_path / "XBTUSD_60.csv"
+        path.write_text(_csv(rows), encoding="utf-8")
+        result = store.import_ohlcvt_csv(path, BTC, 3600, imported_at=NOW)
+        assert (result.rows_read, result.rows_written, result.rows_rejected) == (8, 1, 7)
+        assert store.count_candles(BTC, 3600) == 1
+
     def test_broken_file_rolls_back(self, store: MarketStore, tmp_path: Path) -> None:
         bad = tmp_path / "XBTUSD_60.csv"
         bad.write_text("not,a,number\n", encoding="utf-8")
@@ -182,7 +198,7 @@ class TestBackfill:
         assert first.calls == [to_nanos(T0), "c1"]
         assert (result.pages, result.trades_saved, result.finished) == (2, 3, False)
         assert seen == [1, 2]
-        assert store.get_checkpoint(f"trades:{BTC}") == "c2"
+        assert store.get_checkpoint(f"trades:{BTC}") == Checkpoint("c2", covered_from=T0)
 
         second = FakeSource(list(self.pages[2:]))
         result = backfill_trades(second, store, BTC, since=T0, until=NOW, clock=clock)
@@ -234,21 +250,56 @@ class TestBackfill:
         assert store.candles(BTC, 3600)[0].trades == 3
         # Początek w środku godziny też nie daje niepełnej świecy.
         fresh = MarketStore()
-        fresh.save_trades_page([trade(1, T0 + timedelta(minutes=40))], job="j", cursor="c", at=NOW)
+        late = trade(1, T0 + timedelta(minutes=40))
+        fresh.save_trades_page([late], job="j", cursor="c", at=NOW, covered_from=T0)
         assert (
             fresh.build_candles_from_trades(BTC, 3600, start=T0 + timedelta(minutes=30), end=NOW)
             == 0
         )
 
+    def test_resume_needs_the_requested_start_to_be_covered(self, store: MarketStore) -> None:
+        clock = FixedClock(NOW)
+        later = T0 + timedelta(minutes=30)
+        backfill_trades(
+            FakeSource([self.pages[1], self.pages[3]]),
+            store,
+            BTC,
+            since=later,
+            until=NOW,
+            clock=clock,
+        )
+        # Wcześniejszy początek: dalsze pobieranie pominęłoby 9:00-9:30 i ucięło świecę 9:00.
+        with pytest.raises(ConfigurationError, match="--restart"):
+            backfill_trades(FakeSource([]), store, BTC, since=T0, until=NOW, clock=clock)
+        # Późniejszy początek mieści się w tym, co już mamy.
+        again = FakeSource([self.pages[3]])
+        backfill_trades(again, store, BTC, since=NOW, until=NOW, clock=clock)
+        assert again.calls == ["c3"]
+        assert store.get_checkpoint(f"trades:{BTC}") == Checkpoint("c3", covered_from=later)
+        # Baza sprzed zapisywania początku zakresu: nie zgadujemy.
+        store.connection.execute("UPDATE checkpoints SET covered_from = NULL")
+        with pytest.raises(ConfigurationError, match="nieznanej chwili"):
+            backfill_trades(FakeSource([]), store, BTC, since=later, until=NOW, clock=clock)
+
+    def test_future_until_is_complete_only_up_to_the_request(self, store: MarketStore) -> None:
+        asked = T0 + timedelta(hours=1, minutes=30)
+        result = backfill_trades(
+            FakeSource(list(self.pages)), store, BTC,
+            since=T0, until=NOW + timedelta(days=1), clock=FixedClock(asked),
+        )  # fmt: skip
+        assert result.finished
+        assert result.complete_until == asked
+        # Świeca z 10:00 trwa do 11:00, więc o 10:30 nie wolno jej zapisać jako zamkniętej.
+        assert store.build_candles_from_trades(BTC, 3600, start=T0, end=result.complete_until) == 1
+
     def test_candles_from_trades_are_rebuilt_when_more_trades_arrive(
         self, store: MarketStore
     ) -> None:
         end = T0 + timedelta(hours=1)
-        store.save_trades_page([trade(1, T0)], job="j", cursor="a", at=NOW)
+        page = {"job": "j", "at": NOW, "covered_from": T0}
+        store.save_trades_page([trade(1, T0)], cursor="a", **page)
         store.build_candles_from_trades(BTC, 3600, start=T0, end=end)
-        store.save_trades_page(
-            [trade(2, T0 + timedelta(minutes=1), "105")], job="j", cursor="b", at=NOW
-        )
+        store.save_trades_page([trade(2, T0 + timedelta(minutes=1), "105")], cursor="b", **page)
         store.build_candles_from_trades(BTC, 3600, start=T0, end=end)
         (rebuilt,) = store.candles(BTC, 3600)
         assert rebuilt.close == Decimal(105)
@@ -278,7 +329,7 @@ class TestQuality:
         assert report.missing_total == 3
         assert report.largest_gaps[0].start == start + timedelta(hours=20)
         assert report.history_days == 8
-        assert report.coverage_pct == Decimal("98.44")
+        assert report.coverage_pct == Decimal("98.43")
         assert not report.passed
         assert any("Pokrycie" in f for f in report.failures)
         assert report.outliers
@@ -289,7 +340,7 @@ class TestQuality:
         assert "NIEZALICZONY" in md
         assert "Największe luki" in md
         data = json.loads(report.to_json())
-        assert data["coverage_pct"] == "98.44"
+        assert data["coverage_pct"] == "98.43"
         assert data["passed"] is False
 
     def test_empty_store_and_passing_report(self, store: MarketStore) -> None:
@@ -309,3 +360,27 @@ class TestQuality:
         assert report.coverage_pct == Decimal("100.00")
         assert "ZALICZONY" in report.to_markdown()
         assert report.outliers == ()
+
+    def test_coverage_threshold_is_not_rounded_up(self, store: MarketStore) -> None:
+        start = T0 - timedelta(days=730)
+        needed = 17_345  # 99% z 17 520 godzin to 17 344,8
+        hours = [candle(start + timedelta(hours=h)) for h in range(needed)]
+        store.upsert_candles(hours[:-1], source="kraken_ohlcvt")
+        report = build_report(store, BTC, 3600, now=T0)
+        assert report.coverage_pct == Decimal("98.99")
+        assert any("Pokrycie" in f for f in report.failures)
+        store.upsert_candles(hours[-1:], source="kraken_ohlcvt")
+        report = build_report(store, BTC, 3600, now=T0)
+        assert report.coverage_pct == Decimal("99.00")
+        assert not any("Pokrycie" in f for f in report.failures)
+
+    def test_single_jump_on_a_flat_market_is_an_outlier(self, store: MarketStore) -> None:
+        start = T0 - timedelta(days=10)
+        closes = ["100"] * 240
+        closes[100:] = ["130"] * 140  # MAD zwrotów wynosi zero
+        store.upsert_candles(
+            [candle(start + timedelta(hours=h), close=c) for h, c in enumerate(closes)],
+            source="kraken_ohlcvt",
+        )
+        report = build_report(store, BTC, 3600, now=T0, thresholds=QualityThresholds(min_days=10))
+        assert [o.start for o in report.outliers] == [start + timedelta(hours=100)]

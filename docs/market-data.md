@@ -124,8 +124,9 @@ więcej, żeby cokolwiek zostało; częsty handel na tym progu jest nieopłacaln
 
 - **Zmiany po stronie Krakena.** Parsery sprawdza test kontraktowy na prawdziwych
   odpowiedziach REST i WebSocket z 21.12.2026 (`tests/fixtures/kraken/recorded`). Testy nie
-  łączą się z siecią, więc zmianę API wykryje dopiero ponowne nagranie:
-  `uv run aurex-bots kraken record-fixtures`.
+  łączą się z siecią, więc zmianę API wykryje dopiero ponowne nagranie.
+  `uv run aurex-bots kraken record-fixtures` nagrywa odpowiedzi REST; wiadomości WebSocket
+  (`ws_v2_messages.jsonl`) trzeba na razie zapisać ręcznie.
 - **TimescaleDB.** Na etapie badań wystarcza plik DuckDB. Stały zapis danych na żywo do
   TimescaleDB wejdzie razem z paper tradingiem (krok 15).
 - **Perpetual.** Klient obsługuje na razie rynek spot. Kraken Futures ma osobne API

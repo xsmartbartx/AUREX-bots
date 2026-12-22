@@ -14,7 +14,11 @@ import pytest
 from aurex_bots.cli.main import Context, instrument_arg, main, utc_arg
 from aurex_bots.core import Candle, FixedClock
 from aurex_bots.integration.kraken import Connected, Disconnected, KrakenRestClient, Subscription
-from aurex_bots.integration.kraken.ws_messages import Heartbeat, parse_ws_message
+from aurex_bots.integration.kraken.ws_messages import (
+    Heartbeat,
+    SubscriptionResult,
+    parse_ws_message,
+)
 from aurex_bots.market_data import MarketStore
 from aurex_bots.market_data.candles import resample
 
@@ -135,6 +139,21 @@ def test_stream_and_calibration(ctx: Context) -> None:
         main(["kraken", "calibrate-spread", "--instrument", "BTC/USD", "--seconds", "1"], ctx) == 0
     )
     assert "mediana połowy spreadu" in output(ctx)
+
+
+@pytest.mark.parametrize("command", ["stream", "calibrate-spread"])
+def test_rejected_subscription_is_an_error(ctx: Context, command: str) -> None:
+    class Rejecting(FakeWs):
+        async def events(self) -> AsyncGenerator[Any]:
+            yield Connected(url="ws://test", at=NOW)
+            yield SubscriptionResult(
+                channel="", symbol="FOO/BAR", success=False,
+                error="Currency pair not supported FOO/BAR", received_at=NOW,
+            )  # fmt: skip
+
+    ctx.ws_factory = Rejecting  # type: ignore[assignment]
+    assert main(["kraken", command, "--instrument", "FOO/BAR", "--seconds", "1"], ctx) == 1
+    assert "Błąd: Currency pair not supported FOO/BAR" in output(ctx)
 
 
 def test_calibration_without_quotes(ctx: Context) -> None:

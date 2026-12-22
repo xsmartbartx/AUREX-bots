@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
-from aurex_bots.core import Clock, PublicTrade, ensure_utc
+from aurex_bots.core import Clock, ConfigurationError, PublicTrade, ensure_utc
 from aurex_bots.market_data.store import MarketStore
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -63,27 +63,50 @@ def backfill_trades(
     max_pages: int | None = None,
     on_page: Callable[[int, datetime | None], None] | None = None,
 ) -> BackfillResult:
-    """Pobiera transakcje od ``since`` (albo od zapisanego kursora) do ``until``."""
+    """Pobiera transakcje od ``since`` (albo od zapisanego kursora) do ``until``.
+
+    Kursor wolno wznowić tylko wtedy, gdy zapisane dane sięgają ``since``. Inaczej początek
+    zakresu zostałby po cichu pominięty, a świece z niego byłyby niepełne.
+    """
     job = f"trades:{instrument_id}"
-    cursor = store.get_checkpoint(job) or to_nanos(since)
+    checkpoint = store.get_checkpoint(job)
+    if checkpoint is not None:
+        covered = checkpoint.covered_from
+        if covered is None or since < covered:
+            start = (
+                "od nieznanej chwili" if covered is None else f"dopiero od {covered.isoformat()}"
+            )
+            msg = (
+                f"Zapisane transakcje {instrument_id} są kompletne {start}, a potrzebne od "
+                f"{since.isoformat()}. Pobierz je od początku (--restart)."
+            )
+            raise ConfigurationError(msg)
+    cursor = checkpoint.cursor if checkpoint else to_nanos(since)
     pages = saved = 0
     last_at: datetime | None = None
     finished = False
+    complete_until = since
     while max_pages is None or pages < max_pages:
+        asked_at = clock.now()
         page = source.trades(instrument_id, since=cursor)
         trades = list(page.trades)
-        saved += store.save_trades_page(trades, job=job, cursor=page.last, at=clock.now())
+        saved += store.save_trades_page(
+            trades, job=job, cursor=page.last, at=clock.now(), covered_from=since
+        )
         pages += 1
         if trades:
-            last_at = trades[-1].ts
+            last_at = complete_until = trades[-1].ts
         if on_page is not None:
             on_page(pages, last_at)
         caught_up = not trades or page.last == cursor
         cursor = page.last
+        if caught_up:
+            # Mamy wszystko do chwili zapytania; późniejszych transakcji jeszcze nie było.
+            complete_until = max(complete_until, asked_at)
         if caught_up or (last_at is not None and last_at >= until):
             finished = True
+            complete_until = min(complete_until, until)
             break
-    complete_until = until if finished else (last_at or since)
     return BackfillResult(pages, saved, last_at, cursor, finished, complete_until)
 
 

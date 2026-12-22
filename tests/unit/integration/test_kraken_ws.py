@@ -101,11 +101,24 @@ class TestMessages:
             "[1, 2]",
             '{"channel": "ticker", "data": {}}',
             '{"channel": "ticker", "data": [{"symbol": "BTC/USD"}]}',
+            '{"channel": "ticker", "data": ["BTC/USD"]}',
+            '{"channel": "status", "data": []}',
+            '{"channel": "status", "data": ["online"]}',
+            '{"method": "subscribe", "result": ["ticker"], "success": true}',
         ],
     )
     def test_bad_messages(self, raw: str) -> None:
         with pytest.raises(KrakenParseError):
             parse(raw)
+
+    def test_rejected_subscription_keeps_its_symbol(self) -> None:
+        recorded = (FIXTURES / "recorded" / "ws_v2_messages.jsonl").read_text(encoding="utf-8")
+        rejected = [
+            event
+            for event in map(parse, recorded.splitlines())
+            if isinstance(event, SubscriptionResult) and not event.success
+        ]
+        assert [(r.symbol, bool(r.error)) for r in rejected] == [("FOO/BAR", True)]
 
     def test_rfc3339(self) -> None:
         assert parse_rfc3339("2026-12-21T12:00:00Z") == datetime(2026, 12, 21, 12, tzinfo=UTC)
@@ -206,6 +219,12 @@ def test_unreachable_server_reports_disconnect() -> None:
     event = asyncio.run(main())
     assert isinstance(event, Disconnected)
     assert event.attempt == 1
+
+
+def test_backoff_survives_a_very_long_outage() -> None:
+    client = KrakenWsClient([Subscription("ticker", ("BTC/USD",))], max_backoff_s=30)
+    assert 0.25 <= client._backoff(1) <= 0.5
+    assert 15 <= client._backoff(100_000) <= 30
 
 
 def test_invalid_url_and_empty_subscriptions() -> None:

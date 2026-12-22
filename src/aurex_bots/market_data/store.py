@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS checkpoints (
     cursor VARCHAR NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
 );
+ALTER TABLE checkpoints ADD COLUMN IF NOT EXISTS covered_from TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS import_log (
     imported_at TIMESTAMPTZ NOT NULL,
     source VARCHAR NOT NULL,
@@ -71,9 +72,21 @@ _UPDATE_CANDLE = """DO UPDATE SET open = excluded.open, high = excluded.high, lo
     close = excluded.close, volume = excluded.volume, vwap = excluded.vwap,
     trades = excluded.trades, source = excluded.source"""
 
-#: Wiersz CSV z błędnymi danymi: niespójne OHLC, cena <= 0, ujemny wolumen, zły czas.
-_INVALID_ROW = """(low > least(open, close) OR high < greatest(open, close) OR low <= 0
-    OR volume < 0 OR trades < 0 OR ts IS NULL OR ts % {interval} <> 0)"""
+#: Wiersz CSV z błędnymi danymi: puste pole, niespójne OHLC, cena <= 0, ujemny wolumen, zły czas.
+#: Puste pola sprawdzamy jawnie, bo porównanie z NULL nie jest ani prawdą, ani fałszem.
+_INVALID_ROW = """(open IS NULL OR high IS NULL OR low IS NULL OR close IS NULL
+    OR volume IS NULL OR trades IS NULL OR ts IS NULL
+    OR low > least(open, close) OR high < greatest(open, close) OR low <= 0
+    OR volume < 0 OR trades < 0 OR ts % {interval} <> 0)"""
+
+
+@dataclass(frozen=True, slots=True)
+class Checkpoint:
+    """Miejsce wznowienia zadania i chwila, od której dane są kompletne."""
+
+    cursor: str
+    #: ``None`` w bazach sprzed zapisywania początku zakresu.
+    covered_from: datetime | None
 
 
 def _micros(ts: datetime) -> int:
@@ -296,17 +309,22 @@ class MarketStore:
         job: str,
         cursor: str,
         at: datetime,
+        covered_from: datetime,
     ) -> int:
-        """Transakcje i nowy kursor w jednej transakcji bazy (wznawianie bez dziur)."""
+        """Transakcje i nowy kursor w jednej transakcji bazy (wznawianie bez dziur).
+
+        ``covered_from`` zapisuje się tylko przy pierwszej stronie zadania.
+        """
         con = self._con
         con.execute("BEGIN TRANSACTION")
         try:
             inserted = self._insert_trades(trades)
             con.execute(
-                """INSERT INTO checkpoints VALUES ($1, $2, $3)
+                """INSERT INTO checkpoints (job, cursor, updated_at, covered_from)
+                VALUES ($1, $2, $3, $4)
                 ON CONFLICT (job) DO UPDATE SET cursor = excluded.cursor,
                     updated_at = excluded.updated_at""",
-                [job, cursor, at],
+                [job, cursor, at, covered_from],
             )
             con.execute("COMMIT")
         except Exception:
@@ -359,9 +377,13 @@ class MarketStore:
             for r in rows
         ]
 
-    def get_checkpoint(self, job: str) -> str | None:
-        row = self._con.execute("SELECT cursor FROM checkpoints WHERE job = $1", [job]).fetchone()
-        return None if row is None else str(row[0])
+    def get_checkpoint(self, job: str) -> Checkpoint | None:
+        row = self._con.execute(
+            "SELECT cursor, covered_from FROM checkpoints WHERE job = $1", [job]
+        ).fetchone()
+        if row is None:
+            return None
+        return Checkpoint(str(row[0]), None if row[1] is None else ensure_utc(row[1]))
 
     def clear_checkpoint(self, job: str) -> None:
         self._con.execute("DELETE FROM checkpoints WHERE job = $1", [job])

@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from aurex_bots.core import ConfigurationError, RiskPolicyError
+from aurex_bots.core.config import load_yaml
 from aurex_bots.risk import (
     HARD_CEILINGS,
     RiskPolicy,
@@ -188,6 +189,22 @@ class TestAsymmetry:
         assert result.max_effective_leverage == Decimal("1.2")
         assert apply_due_changes(result, first + second, now=f.NOW + 2 * hour) is result
 
+    def test_increase_that_cannot_apply_does_not_hide_an_earlier_reduction(self) -> None:
+        base = f.limits()  # ryzyko 0,5% i pułap 1%
+        hour = timedelta(hours=1)
+        tight = f.limits(risk_per_trade_pct="0.2", max_risk_per_trade_pct="0.8")
+        first = plan_limit_changes(base, tight, requested_at=f.NOW)
+        second = plan_limit_changes(
+            tight,
+            f.limits(risk_per_trade_pct="0.3", max_risk_per_trade_pct="0.4"),
+            requested_at=f.NOW + hour,
+        )
+        # Podwyższenie do 0,3 planowano od 0,2, a obowiązuje jeszcze 0,5. Bez obniżenia do 0,2
+        # ryzyko na transakcję przekroczyłoby nowy pułap 0,4 i limity byłyby niepoprawne.
+        result = apply_due_changes(base, first + second, now=f.NOW + 26 * hour)
+        assert result.risk_per_trade_pct == Decimal("0.2")
+        assert result.max_risk_per_trade_pct == Decimal("0.4")
+
 
 class TestLoading:
     root = Path(__file__).resolve().parents[3]
@@ -205,6 +222,11 @@ class TestLoading:
         for path in bots:
             bot = load_bot_config(path)
             assert check_bot_against_policy(bot, policy.limits) == [], path.name
+
+    def test_decimals_are_read_exactly_as_written(self, tmp_path: Path) -> None:
+        path = tmp_path / "amounts.yaml"
+        path.write_text("a: 0.12345678901234567890\nb: [1.10, 5]\n", encoding="utf-8")
+        assert load_yaml(path, what="kwot") == {"a": "0.12345678901234567890", "b": ["1.10", 5]}
 
     def test_missing_or_broken_file(self, tmp_path: Path) -> None:
         with pytest.raises(ConfigurationError):

@@ -183,6 +183,9 @@ def _data(payload: Mapping[str, Any]) -> Sequence[Mapping[str, Any]]:
     if not isinstance(data, list):
         msg = f"Kanał {payload.get('channel')} bez listy data"
         raise KrakenParseError(msg)
+    if not all(isinstance(item, Mapping) for item in data):
+        msg = f"Kanał {payload.get('channel')}: element data nie jest obiektem"
+        raise KrakenParseError(msg)
     return data
 
 
@@ -205,9 +208,13 @@ def parse_ws_message(raw: str | bytes, *, received_at: datetime) -> WsEvent:
 
 def _subscription(payload: Mapping[str, Any], received_at: datetime) -> WsEvent:
     result = payload.get("result") or {}
+    if not isinstance(result, Mapping):
+        msg = "Potwierdzenie subskrypcji: result nie jest obiektem"
+        raise KrakenParseError(msg)
     return SubscriptionResult(
         channel=str(result.get("channel", "")),
-        symbol=result.get("symbol"),
+        # Odmowa nie ma pola result, a symbol podaje na najwyższym poziomie.
+        symbol=result.get("symbol") or payload.get("symbol"),
         success=bool(payload.get("success")),
         error=payload.get("error"),
         received_at=received_at,
@@ -215,7 +222,11 @@ def _subscription(payload: Mapping[str, Any], received_at: datetime) -> WsEvent:
 
 
 def _status(payload: Mapping[str, Any], received_at: datetime) -> WsEvent:
-    info = _data(payload)[0]
+    data = _data(payload)
+    if not data:
+        msg = "Kanał status bez danych"
+        raise KrakenParseError(msg)
+    info = data[0]
     return StatusUpdate(
         system=str(info.get("system", "")),
         version=str(info.get("version", "")),

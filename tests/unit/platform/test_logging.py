@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from aurex_bots.core import KillSwitchLevel, Severity
 from aurex_bots.platform.logging import REDACTED, configure_logging, get_logger, redact
@@ -88,6 +88,25 @@ def test_objects_are_normalized_before_redaction() -> None:
     assert details["creds"] == {"user": "u", "secret": REDACTED}
     assert details["error"] == {"exception": "RuntimeError"}
     assert details["other"] == "<_Opaque>"
+
+
+class _WithHidden(BaseModel):
+    login: str
+    credential: str = Field(exclude=True)
+    note: str = Field(default="", exclude_if=lambda v: v == "ukryj")
+
+
+def test_fields_excluded_from_serialization_are_not_logged() -> None:
+    stream = io.StringIO()
+    configure_logging(stream=stream)
+    get_logger("risk").event(
+        "risk.x",
+        Severity.INFO,
+        a=_WithHidden(login="ok", credential="tajne", note="ukryj"),
+        b=_WithHidden(login="ok", credential="tajne", note="widoczne"),
+    )
+    details = json.loads(stream.getvalue())["details"]
+    assert details == {"a": {"login": "ok"}, "b": {"login": "ok", "note": "widoczne"}}
 
 
 def test_critical_maps_to_error() -> None:

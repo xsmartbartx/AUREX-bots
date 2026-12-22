@@ -1,0 +1,23 @@
+# Cennik Kraken Pro, kontrakty perpetual na krypto (liniowe, np. PF_XBTUSD, PF_ETHUSD).
+#
+# Strona Krakena pokazuje dwie tabele, które od progu 250 mln USD obrotu różnią się między
+# sobą. Tu są tylko progi, w których obie są zgodne. Dla klientów z EOG Kraken nie podaje
+# osobnych stawek dla kontraktów na krypto i odsyła do tego samego cennika
+# (https://support.kraken.com/articles/fees-for-derivatives-trading-eea).
+# Kontrakty na akcje, indeksy i towary mają osobny cennik.
+#
+# Stawki jako ułamek: 0.0005 = 0,05%.
+source: "https://www.kraken.com/pro/fees"
+checked_on: 2026-12-22
+volume_currency: USD
+tiers:
+  - { min_volume: 0,         maker_rate: 0.0002,   taker_rate: 0.0005 }
+  - { min_volume: 5000000,   maker_rate: 0.000175, taker_rate: 0.00045 }
+  - { min_volume: 10000000,  maker_rate: 0.00015,  taker_rate: 0.0004 }
+  - { min_volume: 15000000,  maker_rate: 0.000125, taker_rate: 0.00035 }
+  - { min_volume: 25000000,  maker_rate: 0.0001,   taker_rate: 0.0003 }
+  - { min_volume: 40000000,  maker_rate: 0.000075, taker_rate: 0.000275 }
+  - { min_volume: 50000000,  maker_rate: 0.00005,  taker_rate: 0.00025 }
+  - { min_volume: 75000000,  maker_rate: 0.00005,  taker_rate: 0.000225 }
+  - { min_volume: 100000000, maker_rate: 0,        taker_rate: 0.0002 }
+  - { min_volume: 150000000, maker_rate: 0,        taker_rate: 0.00018 }

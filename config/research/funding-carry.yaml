@@ -1,0 +1,43 @@
+# Badanie zarobku na finansowaniu: spot kupiony, taki sam perpetual sprzedany.
+#
+# Odpowiada karcie docs/strategies/funding-carry.md, zapisanej przed pobraniem historii
+# finansowania. Zmiana dat, wariantów, założeń kosztowych lub progów po obejrzeniu wyniku to
+# nowe badanie: nowa wersja strategii i kolejne próby.
+strategy: funding_carry
+strategy_version: "0.1.0"
+card: docs/strategies/funding-carry.md
+capital: 10000                 # USD, po równo na każdą monetę; założenie
+legs:
+  - { spot: BTC/USD.KRAKEN, perpetual: BTC/USD-PERP.KRAKEN, venue_symbol: PF_XBTUSD, lot: 0.0001 }
+  - { spot: ETH/USD.KRAKEN, perpetual: ETH/USD-PERP.KRAKEN, venue_symbol: PF_ETHUSD, lot: 0.001 }
+research: { start: 2022-05-01, end: 2025-12-21 }   # dzień `end` już nie należy do okresu
+frozen: { start: 2025-12-21, end: 2026-12-21 }     # backtest odmówi, gdy dostanie te dane
+second_half_from: 2024-03-01
+last_year_from: 2024-12-21
+base: { window_days: 14, enter_annual_pct: 10, exit_annual_pct: 0 }
+grid: { window_days: [7, 14, 28], enter_annual_pct: [5, 10, 20] }
+min_funding_coverage_pct: 95   # tyle godzin okna musi mieć stawkę, żeby wolno było wejść
+margin:
+  spot_share_pct: 60           # część kapitału monety w spocie; reszta to depozyt perpetuala
+  rebalance_below_pct: 30      # depozyt / wartość kontraktów, od którego zmniejszamy obie nogi
+  maintenance_pct: 5           # depozyt podtrzymujący, klasa A, do 30 mln USD
+max_drawdown_pct: 10           # limit obsunięcia bota z polityki ryzyka
+perpetual_costs:
+  half_spread_bps: 2
+  slippage: { base_bps: 3, impact_bps: 0 }
+  latency_ms: 500
+  source: "Założenie startowe; przy zleceniu ok. 3000 USD wpływ na cenę pomijalny"
+cash_rate_pct:                 # średnia roczna bonów skarbowych USA 3M, seria RIFSGFSM03NA (FRED)
+  2022: 2.02
+  2023: 5.07
+  2024: 4.97
+  2025: 4.07
+earlier_trials: 36             # warianty z dwóch poprzednich badań, doliczane do DSR
+block_days: 28                 # drugi krok liczenia DSR, odporny na zależność dzień do dnia
+cscv_blocks: 16
+bootstrap_samples: 10000
+bootstrap_seed: 20261222
+criteria:
+  min_dsr: 0.95
+  max_pbo: 0.25
+  min_days_in_position: 365

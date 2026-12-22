@@ -126,6 +126,8 @@ forbidden_modules = [
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -142,6 +144,8 @@ forbidden_modules = [
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -158,6 +162,8 @@ forbidden_modules = [
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -173,6 +179,8 @@ forbidden_modules = [
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -188,6 +196,8 @@ forbidden_modules = [
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -203,6 +213,8 @@ forbidden_modules = [
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -218,6 +230,8 @@ forbidden_modules = [
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -230,6 +244,8 @@ forbidden_modules = [
     "aurex_bots.market_data",
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -245,6 +261,8 @@ forbidden_modules = [
     "aurex_bots.strategies",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]
 
@@ -256,5 +274,35 @@ forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.execution",
+    "aurex_bots.ledger",
+    "aurex_bots.paper",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "ledger zapisuje fakty: nie zna giełdy, strategii ani silnika ryzyka"
+type = "forbidden"
+source_modules = ["aurex_bots.ledger"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.platform",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
+    "aurex_bots.execution",
+    "aurex_bots.paper",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "paper składa bota z modułów, a ceny dostaje z zewnątrz"
+type = "forbidden"
+source_modules = ["aurex_bots.paper"]
+forbidden_modules = [
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.quant_lab",
     "aurex_bots.cli",
 ]

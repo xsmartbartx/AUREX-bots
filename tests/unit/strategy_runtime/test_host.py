@@ -19,7 +19,7 @@ from aurex_bots.core import (
     OrderSide,
 )
 from aurex_bots.strategies import Proposal, StrategyContext
-from aurex_bots.strategy_runtime import BotHost
+from aurex_bots.strategy_runtime import BotHost, HostJournal, HostMemory
 from tests import factories as f
 
 DAY = timedelta(days=1)
@@ -76,11 +76,13 @@ class NextProposal:
 
 
 class Rig:
-    def __init__(self, trade_from: datetime = START) -> None:
+    def __init__(self, trade_from: datetime = START, memory: HostMemory | None = None) -> None:
         self.clock = FixedClock(START)
         self.port = FakePort(self.clock)
         self.strategy = NextProposal()
+        self.journal = HostJournal()
         self.host = BotHost(
+            journal=self.journal,
             bot=f.bot(instruments=["BTCUSD"]),
             instrument=f.instrument(),
             strategy=self.strategy,
@@ -89,6 +91,7 @@ class Rig:
             clock=self.clock,
             trade_from=trade_from,
             id_factory=f.sequential_ids,
+            memory=memory,
         )
 
     def day(self, proposal: Proposal | None = None, *, instrument_id: str = f.BTC) -> None:
@@ -115,7 +118,7 @@ def test_order_comes_only_from_approved_risk_decision() -> None:
     rig = Rig()
     rig.day(OPEN)
     (order,) = rig.port.orders
-    (decision,) = rig.host.journal.decisions
+    (decision,) = rig.journal.decisions
     assert decision.approved
     assert order.decision_id == decision.decision_id
     assert order.quantity == decision.quantity
@@ -130,7 +133,7 @@ def test_rejected_intent_leaves_a_trace_but_no_order() -> None:
     rig = Rig()
     rig.day(Proposal(action=IntentAction.OPEN, rationale="test", stop_loss=Decimal(110_000)))
     assert rig.port.orders == []
-    assert [d.approved for d in rig.host.journal.decisions] == [False]
+    assert [d.approved for d in rig.journal.decisions] == [False]
 
 
 def test_lasting_mismatch_with_the_exchange_pauses_the_account() -> None:
@@ -180,7 +183,7 @@ def test_warmup_feeds_strategy_without_trading() -> None:
     rig.day(OPEN)
     assert len(rig.strategy.contexts) == 2
     assert rig.port.orders == []
-    assert rig.host.journal.equity == []
+    assert rig.journal.equity == []
     rig.day(OPEN)
     assert len(rig.port.orders) == 1
 
@@ -189,7 +192,7 @@ def test_daily_equity_and_exposure_are_recorded() -> None:
     rig = Rig()
     rig.port.quantity = Decimal("0.02")
     rig.day()
-    (point,) = rig.host.journal.equity
+    (point,) = rig.journal.equity
     assert (point.ts, point.equity, point.exposure) == (START + DAY, 10_000, 2_000)
 
 
@@ -240,7 +243,7 @@ def test_account_drawdown_closes_position_without_waiting_for_a_decision() -> No
     rig.host.on_price()
     (order,) = rig.port.orders
     assert (order.side, order.quantity) == (OrderSide.SELL, Decimal("0.02"))
-    assert rig.host.journal.forced_exits == {order.decision_id}
+    assert rig.journal.forced_exits == {order.decision_id}
     # Ta sama chwila nie wysyła drugiego zlecenia, następna ponawia niewykonane.
     rig.host.on_price()
     assert len(rig.port.orders) == 1
@@ -286,3 +289,12 @@ def test_rejects_wrong_strategy_instrument_and_candle() -> None:
     other.version = "9.9.9"
     with pytest.raises(ConfigurationError, match="wymaga"):
         BotHost(bot=f.bot(instruments=["BTCUSD"]), strategy=other, **kwargs)  # type: ignore[arg-type]
+
+
+def test_rate_limit_remembers_orders_from_before_the_restart() -> None:
+    recent = START + DAY - timedelta(seconds=30)
+    old = START + DAY - timedelta(seconds=90)
+    for moment, orders in ((recent, 0), (old, 1)):
+        rig = Rig(memory=HostMemory(order_times=(moment,) * 10))
+        rig.day(OPEN)
+        assert len(rig.port.orders) == orders

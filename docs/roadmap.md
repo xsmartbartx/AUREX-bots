@@ -34,11 +34,11 @@ flowchart TB
 8. **F2.** Integracja NautilusTrader i pierwszy backtest strategii bazowej na naszych danych. — _✓ zrobione: silnik, badanie według karty i raport. Strategia bazowa `time_series_momentum` 0.1.0 nie przeszła bramki B2, wynik: [`strategies/time-series-momentum.md`](strategies/time-series-momentum.md#wynik-badania-21122026)_
 9. **F2.** `risk`: kontrole przed zleceniem, wielkość pozycji, limity, wyłączniki i testy własności. — _✓ zrobione wcześniej (nie zależy od giełdy): silnik ryzyka, kill switch, testy własności_
 10. **F2.** `execution`: adapter paper, idempotencja, rekonsyliacja. — _✓ zrobione: giełda na niby na prawdziwych kwotowaniach, zapis przed wysłaniem, stop-loss zawsze na całą pozycję (wraca też po niewykonanym wyjściu), testy z losowymi awariami; opis: [`execution.md`](execution.md)_
-11. **F2.** `ledger`: dziennik zdarzeń, wynik, raport dzienny. — _○ do zrobienia; dopisać: trwały zapis kill switcha, początku dnia i szczytu kapitału, bo dziś giną przy restarcie bota_
+11. **F2.** `ledger`: dziennik zdarzeń, wynik, raport dzienny. — _✓ zrobione: dziennik tylko do dopisywania z łańcuchem skrótów, pamięć bota po restarcie (blokady, limity strat, stop-lossy), raport dzienny i eksport CSV; opis: [`ledger.md`](ledger.md)_
 12. **F2.** `watchdog` i kill switch na osobnym serwerze oraz pierwsze ćwiczenie trzech poziomów. — _○ do zrobienia_
 13. **F2.** Monitoring i alerty: Grafana, Telegram, telefon. — _○ do zrobienia_
 14. **F2.** `api` i `console-web` w wersji MVP: boty, pozycje, wynik, limity, kill switch, kolejka zatwierdzeń L1. — _○ do zrobienia_
-15. **F2.** Paper trading 2–3 strategii bazowych przez co najmniej 2 tygodnie. — _○ do zrobienia_
+15. **F2.** Paper trading 2–3 strategii bazowych przez co najmniej 2 tygodnie. — _○ do zrobienia; bot (`PaperSession`) jest złożony i sprawdzony na żywych cenach, brakuje pętli działającej na stałe, nadrabiania świecy przegapionej w przerwie i strategii, która przeszła B2_
 16. **F3.** Adapter live, sejf kluczy, subkonto i pilot techniczny na minimalnych pozycjach. — _○ do zrobienia_
 17. **F3.** Przegląd tygodniowy: live kontra paper kontra backtest; kalibracja kosztów. — _○ do zrobienia_
 18. **F4.** `signal-hub`: format sygnału, webhook TradingView, konektor API AUREX i wybrane źródła. — _○ do zrobienia_

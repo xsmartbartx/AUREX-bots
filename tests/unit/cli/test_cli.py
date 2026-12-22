@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import sqlite3
 from collections.abc import AsyncGenerator, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -21,6 +22,7 @@ from aurex_bots.integration.kraken.ws_messages import (
 )
 from aurex_bots.market_data import MarketStore
 from aurex_bots.market_data.candles import resample
+from tests.unit.ledger.helpers import write_two_days
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "kraken"
 ROOT = Path(__file__).resolve().parents[3]
@@ -239,3 +241,39 @@ criteria: { min_dsr: 0.95, max_pbo: 0.25, min_trades: 200 }
     diagnostic = out.read_text(encoding="utf-8")
     assert "To diagnostyka, a nie ocena strategii" in diagnostic
     assert "Bot ryzykuje 0,05% kapitału" in diagnostic
+
+
+def test_ledger_commands(ctx: Context, tmp_path: Path) -> None:
+    path = tmp_path / "ledger.sqlite"
+    write_two_days(path)
+    ledger = ["--ledger", str(path)]
+    assert main(["ledger", "verify", *ledger], ctx) == 0
+    assert "Dziennik spójny" in output(ctx)
+    report = tmp_path / "out" / "raport.md"
+    day = ["--day", "2025-12-31", "--out", str(report)]
+    assert main(["ledger", "report", *ledger, *day], ctx) == 0
+    assert "Wynik dnia: +1 920.00 USD" in report.read_text(encoding="utf-8")
+    export = tmp_path / "out" / "transakcje.csv"
+    assert main(["ledger", "export", *ledger, "--year", "2026", "--out", str(export)], ctx) == 0
+    assert len(export.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_ledger_commands_refuse_missing_or_damaged_files(ctx: Context, tmp_path: Path) -> None:
+    missing = tmp_path / "nie-ma.sqlite"
+    assert main(["ledger", "verify", "--ledger", str(missing)], ctx) == 1
+    assert "Nie ma dziennika" in output(ctx)
+    assert not missing.exists()
+    broken = tmp_path / "broken.sqlite"
+    broken.write_text("to nie jest baza danych" * 100, encoding="utf-8")
+    assert main(["ledger", "verify", "--ledger", str(broken)], ctx) == 1
+    assert "Nie można otworzyć dziennika" in output(ctx)
+    changed = tmp_path / "changed.sqlite"
+    write_two_days(changed)
+    db = sqlite3.connect(changed)
+    db.executescript(
+        "DROP TRIGGER events_no_update; UPDATE events SET body = '{}' WHERE kind = 'fill';"
+    )
+    db.close()
+    assert main(["ledger", "export", "--ledger", str(changed), "--out", str(missing)], ctx) == 1
+    assert "Dziennik został zmieniony" in output(ctx)
+    assert not missing.exists()

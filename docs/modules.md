@@ -12,7 +12,8 @@
 | `strategy-runtime` | Moduły | Uruchamianie botów na silniku; wynikiem jest intencja pozycji, nie zlecenie | Wysyłać zleceń bezpośrednio |
 | `risk` | Moduły, krytyczny | Wielkość pozycji, limity, wyłączniki, kontrola przed każdym zleceniem | Zostać pominięty; zmieniać logiki strategii |
 | `execution` | Moduły, krytyczny | Zlecenia, idempotencja, rekonsyliacja z giełdą, adaptery paper i live ([opis](execution.md)) | Przyjąć zlecenia bez decyzji `risk` |
-| `ledger` | Moduły | Niezmienny dziennik zdarzeń, wynik, raporty, eksport do rozliczeń | Nadpisać zdarzenia |
+| `ledger` | Moduły, krytyczny | Niezmienny dziennik zdarzeń, pamięć bota po restarcie, wynik, raporty, eksport do rozliczeń ([opis](ledger.md)) | Nadpisać zdarzenia |
+| `paper` | Moduły | Składa bota na niby z gotowych modułów i trzyma jego pliki w jednym katalogu | Znać giełdę; złożyć prawdziwe zlecenie |
 | `watchdog` | Moduły, osobny host | Nadzór pracy, kill switch, awaryjne zamykanie pozycji | Otworzyć pozycji |
 | `integration` | Platforma | Jedyne wyjście do sieci: adaptery giełd, API AUREX, źródła sygnałów, powiadomienia | Przekazywać surowych odpowiedzi dalej |
 | `analysis` | Platforma | Inferencja modeli ML; cechy z modeli językowych (np. klasyfikacja newsów) przez `integration` | Mieć jakąkolwiek drogę do zleceń |

@@ -1,8 +1,18 @@
+import contextlib
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
-from aurex_bots.core import FixedClock, Initiator, KillSwitchError, KillSwitchLevel
+from aurex_bots.core import (
+    FixedClock,
+    Initiator,
+    KillSwitchError,
+    KillSwitchEvent,
+    KillSwitchLevel,
+)
 from aurex_bots.core.models import KillSwitchTrigger
 from aurex_bots.risk import KillSwitch
 from tests import factories as f
@@ -305,3 +315,75 @@ def test_release_records_pending_account_expiry() -> None:
     assert expiry.level is KillSwitchLevel.FLATTEN
     assert release.previous_level is KillSwitchLevel.FLATTEN
     assert release.level is KillSwitchLevel.NONE
+
+
+# --- Odtwarzanie z dziennika -------------------------------------------------------
+
+BOTS = ("bot-1", "bot-2")
+_actions = st.one_of(
+    st.tuples(st.just("pause"), st.sampled_from(BOTS), st.sampled_from([None, 1, 5, 24])),
+    st.tuples(st.just("resume"), st.sampled_from(BOTS), st.none()),
+    st.tuples(
+        st.just("engage"),
+        st.sampled_from([KillSwitchLevel.PAUSE_ACCOUNT, KillSwitchLevel.FLATTEN]),
+        st.sampled_from([None, 1, 5, 24]),
+    ),
+    st.tuples(
+        st.just("release"),
+        st.sampled_from([KillSwitchLevel.NONE, KillSwitchLevel.PAUSE_ACCOUNT]),
+        st.none(),
+    ),
+    st.tuples(st.just("expire"), st.none(), st.none()),
+    st.tuples(st.just("wait"), st.integers(1, 12), st.none()),
+)
+
+
+@given(st.lists(_actions, max_size=25))
+def test_restored_switch_behaves_like_the_original(actions: list[tuple[str, Any, Any]]) -> None:
+    clock = FixedClock(f.NOW)
+    saved: list[KillSwitchEvent] = []
+    ks = KillSwitch(clock, f.sequential_ids, saved.append)
+    console: dict[str, Any] = {"initiator": Initiator.USER_CONSOLE, "reauthenticated": True}
+    for action, target, hours in actions:
+        until = None if hours is None else clock.now() + timedelta(hours=hours)
+        with contextlib.suppress(KillSwitchError):  # np. zdjęcie blokady, której nie ma
+            if action == "pause":
+                ks.pause_bot(target, initiator=Initiator.WATCHDOG, trigger="t", expires_at=until)
+            elif action == "resume":
+                ks.resume_bot(target, reason="r", **console)
+            elif action == "engage":
+                ks.engage_account(
+                    target, initiator=Initiator.WATCHDOG, trigger="t", expires_at=until
+                )
+            elif action == "release":
+                ks.release_account(target, reason="r", **console)
+            elif action == "expire":
+                ks.expire_timed_pauses()
+            else:
+                clock.advance(timedelta(hours=target))
+    assert saved == list(ks.events)
+    restored = KillSwitch.restore(saved, clock, f.sequential_ids)
+    assert restored.events == ks.events
+    for _ in range(30):  # także po wygaśnięciu pauz czasowych
+        assert restored.account_level is ks.account_level
+        assert restored.paused_bots == ks.paused_bots
+        clock.advance(timedelta(hours=1))
+
+
+def test_block_works_even_if_the_ledger_fails_but_release_does_not() -> None:
+    def broken(_: KillSwitchEvent) -> None:
+        msg = "dysk pełny"
+        raise OSError(msg)
+
+    ks = KillSwitch(FixedClock(f.NOW), f.sequential_ids, broken)
+    with pytest.raises(OSError, match="dysk"):
+        ks.engage_account(KillSwitchLevel.FLATTEN, initiator=Initiator.WATCHDOG, trigger="t")
+    with pytest.raises(OSError, match="dysk"):
+        ks.pause_bot("bot-1", initiator=Initiator.WATCHDOG, trigger="t")
+    console: dict[str, Any] = {"initiator": Initiator.USER_CONSOLE, "reauthenticated": True}
+    with pytest.raises(OSError, match="dysk"):
+        ks.release_account(KillSwitchLevel.NONE, reason="r", **console)
+    with pytest.raises(OSError, match="dysk"):
+        ks.resume_bot("bot-1", reason="r", **console)
+    assert ks.account_level is KillSwitchLevel.FLATTEN
+    assert ks.is_bot_paused("bot-1")

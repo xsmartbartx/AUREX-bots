@@ -9,7 +9,11 @@
 - ``FLATTEN`` nigdy nie wygasa sam, nawet jeśli wywołujący poda czas wygaśnięcia.
 
 Każda zmiana stanu ma zdarzenie w historii. Zdarzenie jest budowane i walidowane
-przed zmianą stanu, więc błąd walidacji zostawia stan i historię bez zmian.
+przed zmianą stanu, więc błąd walidacji zostawia stan i historię bez zmian. Stan da się
+odtworzyć z samej historii (:meth:`KillSwitch.restore`), więc blokada przeżywa restart.
+
+``on_event`` dostaje każde zdarzenie i zapisuje je trwale. Gdy zapis się nie uda, blokada i
+tak zaczyna działać, ale jej zdjęcie nie: bez śladu w dzienniku nie wolno zwiększyć ryzyka.
 
 Klasa trzyma tylko stan i historię zdarzeń. Skutki (anulowanie zleceń, zamknięcie
 pozycji) wykonuje moduł ``execution`` i niezależnie ``watchdog``.
@@ -31,9 +35,15 @@ EXPIRY_REASON = "wygaśnięcie pauzy czasowej"
 
 
 class KillSwitch:
-    def __init__(self, clock: Clock, id_factory: Callable[[str], str] = new_id) -> None:
+    def __init__(
+        self,
+        clock: Clock,
+        id_factory: Callable[[str], str] = new_id,
+        on_event: Callable[[KillSwitchEvent], None] | None = None,
+    ) -> None:
         self._clock = clock
         self._new_id = id_factory
+        self._on_event = on_event
         self._account_level = KillSwitchLevel.NONE
         self._account_timed: tuple[KillSwitchLevel, datetime] | None = None
         self._paused_bots: set[str] = set()
@@ -41,6 +51,38 @@ class KillSwitch:
         self._events: list[KillSwitchEvent] = []
         #: Wygaśnięcia zapisane w historii, których nie zwrócono jeszcze wywołującemu.
         self._unreported_expiries: list[KillSwitchEvent] = []
+
+    @classmethod
+    def restore(
+        cls,
+        events: Iterable[KillSwitchEvent],
+        clock: Clock,
+        id_factory: Callable[[str], str] = new_id,
+        on_event: Callable[[KillSwitchEvent], None] | None = None,
+    ) -> KillSwitch:
+        """Odtwarza stan z zapisanych zdarzeń, podanych od najstarszego."""
+        switch = cls(clock, id_factory, on_event)
+        for event in events:
+            switch._replay(event)
+            switch._events.append(event)
+        return switch
+
+    def _replay(self, event: KillSwitchEvent) -> None:
+        if event.bot_id is not None:
+            self._paused_bots.discard(event.bot_id)
+            self._timed_bot_pauses.pop(event.bot_id, None)
+            if event.level is KillSwitchLevel.PAUSE_BOT and event.expires_at is None:
+                self._paused_bots.add(event.bot_id)
+            elif event.level is KillSwitchLevel.PAUSE_BOT and event.expires_at is not None:
+                self._timed_bot_pauses[event.bot_id] = event.expires_at
+        elif event.expires_at is not None:
+            self._account_timed = (event.level, event.expires_at)
+        elif event.trigger == EXPIRY_REASON and event.initiator is Initiator.RISK_ENGINE:
+            self._account_timed = None
+        elif event.reauthenticated:
+            self._drop_account_to(event.level)
+        else:
+            self._account_level = event.level
 
     # --- Odczyt -----------------------------------------------------------------
 
@@ -229,9 +271,10 @@ class KillSwitch:
             initiator=initiator,
             reauthenticated=True,
         )
+        self._commit(event)
         self._paused_bots.discard(bot_id)
         self._timed_bot_pauses.pop(bot_id, None)
-        return self._commit(event)
+        return event
 
     def release_account(
         self,
@@ -259,12 +302,16 @@ class KillSwitch:
             initiator=initiator,
             reauthenticated=True,
         )
-        self._account_level = min(self._account_level, to_level)
-        if self._account_timed is not None and self._account_timed[0] > to_level:
-            self._account_timed = None
-        return self._commit(event)
+        self._commit(event)
+        self._drop_account_to(to_level)
+        return event
 
     # --- Pomocnicze ------------------------------------------------------------
+
+    def _drop_account_to(self, level: KillSwitchLevel) -> None:
+        self._account_level = min(self._account_level, level)
+        if self._account_timed is not None and self._account_timed[0] > level:
+            self._account_timed = None
 
     def _active_account_timed(self) -> tuple[KillSwitchLevel, datetime] | None:
         timed = self._account_timed
@@ -310,5 +357,7 @@ class KillSwitch:
         )
 
     def _commit(self, event: KillSwitchEvent) -> KillSwitchEvent:
+        if self._on_event is not None:
+            self._on_event(event)
         self._events.append(event)
         return event

@@ -76,6 +76,10 @@ class OrderStore:
     def __exit__(self, *_: object) -> None:
         self.close()
 
+    def version(self) -> int:
+        """Rośnie przy każdej zmianie zapisu w tym połączeniu."""
+        return self._db.total_changes
+
     def add(self, tracked: TrackedOrder) -> bool:
         """Zapisuje nowe zlecenie; ``False``, gdy takie już jest."""
         cursor = self._db.execute(

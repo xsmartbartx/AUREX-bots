@@ -48,7 +48,7 @@ from aurex_bots.processing import CostBreakdown, CostModel
 from aurex_bots.quant_lab.trades import Trade, build_trades
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.strategies import Strategy
-from aurex_bots.strategy_runtime import BotHost, EquityPoint
+from aurex_bots.strategy_runtime import BotHost, EquityPoint, HostJournal
 from aurex_bots.strategy_runtime.nautilus import (
     NautilusBot,
     NautilusClockAdapter,
@@ -277,6 +277,7 @@ def run_backtest(
             quote_currency=instrument.quote_currency,
         )
         engine.add_strategy(runner)
+        journal = HostJournal()
         host = BotHost(
             bot=setup.bot,
             instrument=instrument,
@@ -286,21 +287,22 @@ def run_backtest(
             clock=NautilusClockAdapter(runner.clock),
             trade_from=setup.trade_from,
             id_factory=_IdFactory(),
+            journal=journal,
         )
         runner.attach(host)
         engine.run()
     finally:
         engine.dispose()
 
-    forced = host.journal.forced_exits
+    forced = journal.forced_exits
     fills = [replace(f, kind="kill_switch") if f.decision_id in forced else f for f in runner.fills]
     closed, still_open = build_trades(fills, fee_rate=instrument.taker_fee_rate)
     return BacktestResult(
         setup=setup,
         trades=closed,
         open_trade=still_open,
-        equity=tuple(host.journal.equity),
-        decisions=tuple(host.journal.decisions),
+        equity=tuple(journal.equity),
+        decisions=tuple(journal.decisions),
         kill_switch_events=host.kill_switch.events,
         costs=tuple(fees.breakdowns),
         problems=tuple(runner.problems),

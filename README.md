@@ -15,7 +15,7 @@ backtest, paper trading, pilot z minimalnym kapitałem, skalowanie.
 | --- | --- | --- |
 | F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: giełda wybrana (Kraken, ADR-B05) |
 | F1 | `core`, dane rynkowe, historia, model kosztów | `core`, dane Krakena, narzędzia historii i model kosztów gotowe; 2 lata świec 4 h i dziennych pobrane, świece 1 h w trakcie uzupełniania |
-| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk`, silnik backtestu i `execution` na niby gotowe; pierwsza strategia nie przeszła bramki B2 ([wynik](docs/strategies/time-series-momentum.md#wynik-badania-21122026)) |
+| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk`, silnik backtestu, `execution` na niby i `ledger` gotowe; pierwsza strategia nie przeszła bramki B2 ([wynik](docs/strategies/time-series-momentum.md#wynik-badania-21122026)) |
 | F3 | Pilot techniczny na żywo | Nie rozpoczęty, wymaga Twojej zgody |
 | F4–F6 | Sygnały, modele ML, skalowanie | Nie rozpoczęte |
 
@@ -51,6 +51,8 @@ src/aurex_bots/
   strategies/   reguły strategii (czysta logika, bez giełdy i wielkości pozycji)
   strategy_runtime/  prowadzi bota: świeca → strategia → risk → zlecenie; adapter NautilusTrader
   execution/    zlecenia bez dubli, stop-loss na całą pozycję, giełda na niby (paper)
+  ledger/       dziennik tylko do dopisywania, wynik, raport dzienny, eksport do rozliczeń
+  paper/        cały bot na niby: giełda paper + execution + risk + strategia + dziennik
   quant_lab/    backtest, miary (Deflated Sharpe, PBO), badanie według karty, raport
   cli/          komendy aurex-bots (składa moduły w całość)
 config/
@@ -110,6 +112,7 @@ uv run aurex-bots backtest --study config/research/time-series-momentum.yaml \
 | [`docs/modules.md`](docs/modules.md) | Moduły i ich granice |
 | [`docs/risk-policy.md`](docs/risk-policy.md) | Limity, kill switch, zasada asymetrii |
 | [`docs/execution.md`](docs/execution.md) | Wykonanie zleceń, awarie, giełda na niby |
+| [`docs/ledger.md`](docs/ledger.md) | Dziennik, pamięć bota po restarcie, raport dzienny, eksport |
 | [`docs/market-data.md`](docs/market-data.md) | Dane Krakena, 2 lata historii, raport jakości, model kosztów |
 | [`docs/validation-methodology.md`](docs/validation-methodology.md) | Backtest, walidacja, bramki B1–B4 |
 | [`docs/signal-sources.md`](docs/signal-sources.md) | Weryfikacja źródeł sygnałów |

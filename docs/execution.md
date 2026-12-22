@@ -7,7 +7,7 @@ prawdziwej giełdy powstanie w kroku 16 i będzie wymagał Twojej zgody.
 
 ## Jak to działa
 
-`Executor` najpierw zapisuje zlecenie w swoim dzienniku (SQLite), a dopiero potem je wysyła.
+`Executor` najpierw zapisuje zlecenie u siebie (SQLite), a dopiero potem je wysyła.
 Resztę robi `sync()`, wywoływany przy każdym kwotowaniu i po starcie procesu:
 
 1. pobiera nowe wykonania i losy otwartych zleceń,
@@ -50,6 +50,9 @@ uzgadnianie porównuje dwa zapisy, tak jak będzie z prawdziwą giełdą.
 - Próba z 22.12.2026 na żywych kwotowaniach BTC/USD (1766 w ok. 2 minuty): wejście,
   stop-loss, restart procesu, ręcznie skasowany stop-loss, wyjście. Stan zgadzał się na
   każdym etapie. Wynik wyniósł −11,15 USD przy pozycji ok. 700 USD, czyli prawie same opłaty.
+- Druga próba tego samego dnia, już z dziennikiem (1281 kwotowań w ok. minutę): wejście,
+  restart, kill switch poziomu 3, drugi restart. Pozycja zamknęła się jednym zleceniem po
+  9 kwotowaniach, a blokada przetrwała restart. Wynik: −12,05 USD, z czego 11,15 USD to opłaty.
 
 ## Ograniczenia
 
@@ -58,8 +61,6 @@ uzgadnianie porównuje dwa zapisy, tak jak będzie z prawdziwą giełdą.
 - **Resztki.** Pozycji mniejszej niż minimum giełdy nie da się objąć stop-lossem ani sprzedać.
 - **Odrzucony stop-loss.** Po trzech odrzuceniach moduł przestaje próbować i zgłasza
   rozbieżność. Zamknięcie takiej pozycji to zadanie `watchdog` (krok 12).
-- **Pamięć bota.** Kill switch, początek dnia i szczyt kapitału żyją jeszcze w pamięci
-  procesu. Muszą trafić do `ledger` (krok 11), zanim ruszy paper trading (krok 15).
 - **Tempo anulowania zleceń.** Kontrola zapowiedziana w [`compliance.md`](compliance.md)
   jeszcze nie istnieje; dojdzie najpóźniej z adapterem live.
 - **Tylko spot i pozycje długie.** Perpetual wymaga innego rozliczania i osobnego adaptera.

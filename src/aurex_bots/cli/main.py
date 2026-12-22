@@ -1,4 +1,4 @@
-"""Komendy ``aurex-bots``: instrumenty Krakena, historia świec, jakość, koszty i backtest.
+"""Komendy ``aurex-bots``: dane Krakena, historia świec, koszty, backtest i dziennik bota.
 
 Tylko dane publiczne i obliczenia lokalne. Żadna komenda nie składa zleceń.
 """
@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO
@@ -43,6 +43,7 @@ from aurex_bots.integration.kraken.ws_messages import (
     SubscriptionResult,
     TickerEvent,
 )
+from aurex_bots.ledger import Ledger, LedgerError, build_daily_report, export_fills
 from aurex_bots.market_data import (
     FreshnessMonitor,
     MarketStore,
@@ -391,6 +392,53 @@ def cmd_backtest(args: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
+# --- dziennik -----------------------------------------------------------------------------
+
+
+def _ledger(args: argparse.Namespace, ctx: Context) -> Ledger:
+    """Otwiera istniejący dziennik po sprawdzeniu, że nikt go nie zmienił."""
+    if not args.ledger.is_file():
+        msg = f"Nie ma dziennika {args.ledger}"
+        raise LedgerError(msg)
+    ledger = Ledger(args.ledger, ctx.clock)
+    try:
+        ledger.verify()
+    except BaseException:
+        ledger.close()
+        raise
+    return ledger
+
+
+def cmd_ledger_verify(args: argparse.Namespace, ctx: Context) -> int:
+    with _ledger(args, ctx) as ledger:
+        ctx.echo(f"Dziennik spójny, zdarzeń: {ledger.verify()}")
+    return 0
+
+
+def cmd_ledger_report(args: argparse.Namespace, ctx: Context) -> int:
+    day = args.day or (ctx.clock.now() - timedelta(days=1)).date()
+    with _ledger(args, ctx) as ledger:
+        reports = [
+            build_daily_report(ledger, bot_id, day, quote_currency=args.currency).to_markdown()
+            for bot_id in ledger.bots()
+        ]
+    text = "\n".join(reports)
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text, encoding="utf-8")
+    ctx.echo(text)
+    return 0
+
+
+def cmd_ledger_export(args: argparse.Namespace, ctx: Context) -> int:
+    with _ledger(args, ctx) as ledger:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with args.out.open("w", encoding="utf-8", newline="") as out:
+            count = export_fills(ledger, out, year=args.year)
+    ctx.echo(f"Zapisano transakcji: {count}, plik {args.out}")
+    return 0
+
+
 # --- parser -------------------------------------------------------------------------------
 
 
@@ -486,6 +534,27 @@ def _add_backtest(groups: Any) -> None:
     p.set_defaults(func=cmd_backtest)
 
 
+def _add_ledger(groups: Any) -> None:
+    ledger = groups.add_parser("ledger", help="dziennik zdarzeń bota").add_subparsers(
+        dest="command", required=True
+    )
+    p = ledger.add_parser("report", help="raport dzienny (doba UTC)")
+    p.add_argument("--day", type=date.fromisoformat, help="domyślnie wczoraj")
+    p.add_argument("--currency", default="USD")
+    p.add_argument("--out", type=Path)
+    p.set_defaults(func=cmd_ledger_report)
+
+    q = ledger.add_parser("export", help="transakcje do rozliczeń (CSV)")
+    q.add_argument("--year", type=int, help="rok według UTC; domyślnie wszystkie")
+    q.add_argument("--out", type=Path, required=True)
+    q.set_defaults(func=cmd_ledger_export)
+
+    r = ledger.add_parser("verify", help="sprawdź, czy nikt nie zmienił dziennika")
+    r.set_defaults(func=cmd_ledger_verify)
+    for command in (p, q, r):
+        command.add_argument("--ledger", type=Path, required=True, help="…/ledger.sqlite")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aurex-bots", description=__doc__)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="plik DuckDB z historią")
@@ -494,6 +563,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_history(groups)
     _add_costs(groups)
     _add_backtest(groups)
+    _add_ledger(groups)
     return parser
 
 

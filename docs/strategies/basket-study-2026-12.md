@@ -101,6 +101,19 @@ wygra, decyduje przypadek i PBO zbliża się do 0,5, choć taka strategia jest o
 powodu nie zmieniamy. Jeśli zdarzy się, że to jedyne niespełnione kryterium, raport to opisze, a
 decyzja należy do właściciela.
 
+## Doprecyzowania
+
+Dopisane 22.12.2026 przy budowie symulatora, **przed pierwszym uruchomieniem badania**:
+
+1. Gdy w ostatniej godzinie przed decyzją nie było żadnej transakcji, `risk` uznaje cenę za
+   nieświeżą i odrzuca zlecenie, tak samo jak w pierwszym badaniu. Strategia ponawia je następnego
+   dnia, jeśli jej warunek nadal zachodzi.
+2. 1 R to kwota ryzykowana w chwili decyzji, liczona od ceny granicznej. Gdyby liczyć ją od ceny
+   wykonania, kupno po luce poniżej stop-lossa dawałoby fałszywy wynik w R.
+3. Po awarii z 11–13.01.2018 pierwsze transakcje na Krakenie zawarto po 0,01 USD na XMR i po
+   10 USD na ZEC. To prawdziwe transakcje, więc zostają w danych, a stop-loss trafiony w tej
+   godzinie sprzedaje po takiej cenie. Jeśli zaważy to na wyniku, raport to pokaże.
+
 ## Co wiem przed uruchomieniem
 
 - Wynik pierwszego badania na BTC i ETH: trend na tych samych latach zarabiał, ale dzięki kilku

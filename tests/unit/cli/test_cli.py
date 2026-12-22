@@ -243,6 +243,127 @@ criteria: { min_dsr: 0.95, max_pbo: 0.25, min_trades: 200 }
     assert "Bot ryzykuje 0,05% kapitału" in diagnostic
 
 
+BASKET_STUDY = """
+card: test
+capital: 10000
+risk_per_trade_pct: 0.25
+research: { start: 2024-01-15, end: 2024-03-01 }
+frozen: { start: 2024-03-01, end: 2024-04-01 }
+second_half_from: 2024-02-10
+universe:
+  max_instruments: 2
+  min_daily_turnover: 1000
+  lookback_days: 10
+  min_active_days: 5
+  excluded:
+    - [EUR]
+execution:
+  entry_limit_pct: 0.5
+  stop_extra_bps: 50
+  delisted_after_days: 3
+  delisted_haircut_pct: 10
+  trim_above: 1.2
+costs:
+  half_spread_bps: 10
+  slippage: { base_bps: 10, impact_bps: 60 }
+  latency_ms: 500
+  source: test
+strategies:
+  - name: donchian_trend
+    version: "0.1.0"
+    card: test
+    base: { entry_days: 4, atr_days: 2, stop_atr: 2 }
+    grid: { stop_atr: [2, 3] }
+earlier_trials: 0
+cscv_blocks: 2
+bootstrap_samples: 1000
+bootstrap_seed: 1
+criteria: { min_dsr: 0.95, max_pbo: 0.25, min_trades: 200 }
+"""
+
+
+def write_archive(folder: Path) -> None:
+    """Trzy pary w formacie archiwum; GONE znika 20 lutego, a EUR to waluta."""
+    folder.mkdir()
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    for altname, days in {"XBTUSD": 75, "GONEUSD": 50, "EURUSD": 75}.items():
+        hourly = []
+        for hour in range(days * 24):
+            # Zygzak: 6 dni w górę, 6 dni w dół.
+            phase = abs((hour // 24) % 12 - 6)
+            hourly.append(
+                Candle(
+                    instrument_id="X/USD.KRAKEN",
+                    interval=3600,
+                    start=start + timedelta(hours=hour),
+                    open=Decimal(100 - 3 * phase),
+                    high=Decimal(102 - 3 * phase),
+                    low=Decimal(99 - 3 * phase),
+                    close=Decimal(100 - 3 * phase),
+                    volume=Decimal("500.125"),
+                    trades=5,
+                )
+            )
+        for minutes, candles in ((60, hourly), (1440, resample(hourly, 86_400))):
+            rows = [
+                f"{int(c.start.timestamp())},{c.open},{c.high},{c.low},{c.close},{c.volume},5"
+                for c in candles
+            ]
+            (folder / f"{altname}_{minutes}.csv").write_text("\n".join(rows) + "\n", "utf-8")
+
+
+def test_basket_pipeline_from_archive_to_report(ctx: Context, tmp_path: Path) -> None:
+    archive = tmp_path / "archive"
+    write_archive(archive)
+    study = tmp_path / "study.yaml"
+    study.write_text(BASKET_STUDY, encoding="utf-8")
+    members = tmp_path / "members.txt"
+    base = ["--db", str(tmp_path / "basket.duckdb")]
+    load = [*base, "history", "import-ohlcvt", str(archive), "--quote", "usd"]
+    assert main([*load, "--interval", "1440"], ctx) == 0
+    command = [*base, "basket", "members", "--study", str(study), "--out", str(members)]
+    assert main(command, ctx) == 0
+    assert "2024-02 (2): BTC, GONE" in output(ctx)
+    assert "EUR" not in output(ctx).split("2024-01 ")[1]
+    assert members.read_text("utf-8").splitlines() == ["BTC/USD.KRAKEN", "GONE/USD.KRAKEN"]
+
+    pairs = tmp_path / "pairs.json"
+    fees = ["--fees", str(ROOT / "config/fees/kraken-spot.yaml")]
+    assert main(["kraken", "instruments", "--out", str(pairs), *fees], ctx) == 0
+    out, trades = tmp_path / "basket.md", tmp_path / "trades.csv"
+    run = [
+        *(*base, "basket", "backtest", "--study", str(study), "--out", str(out), *fees),
+        *("--trades", str(trades), "--pairs", str(pairs)),
+        *("--policy", str(ROOT / "config/risk-policy.yaml")),
+        *("--assumptions", str(ROOT / "config/costs/kraken-spot.example.yaml")),
+    ]
+    assert main(run, ctx) == 1  # brak świec godzinowych
+    assert main([*load, "--interval", "60", "--only", str(members)], ctx) == 0
+    assert "EURUSD_60.csv" not in output(ctx)
+
+    # Dane w magazynie sięgają 15 marca, a badanie kończy się 1 marca: okresu zamrożonego
+    # komenda nie wczytuje, więc nie ma czego odrzucić.
+    assert main(run, ctx) == 0
+    assert "w tym dziś nienotowanych: 1" in output(ctx)
+    report = out.read_text("utf-8")
+    assert "Żadna strategia nie spełnia wszystkich kryteriów" in report
+    exported = trades.read_text("utf-8")
+    assert "GONE/USD" in exported
+    # Liczenie w kilku procesach daje dokładnie ten sam raport.
+    assert main([*run, "--jobs", "2"], ctx) == 0
+    assert out.read_text("utf-8") == report
+    assert trades.read_text("utf-8") == exported
+
+
+def test_import_reports_pairs_missing_from_the_archive(ctx: Context, tmp_path: Path) -> None:
+    archive = tmp_path / "archive"
+    write_archive(archive)
+    wanted = tmp_path / "wanted.txt"
+    wanted.write_text("BTC/USD.KRAKEN\nABC/USD.KRAKEN\n", encoding="utf-8")
+    command = ["--db", str(tmp_path / "x.duckdb"), "history", "import-ohlcvt", str(archive)]
+    assert main([*command, "--quote", "USD", "--only", str(wanted)], ctx) == 1
+
+
 def test_ledger_commands(ctx: Context, tmp_path: Path) -> None:
     path = tmp_path / "ledger.sqlite"
     write_two_days(path)

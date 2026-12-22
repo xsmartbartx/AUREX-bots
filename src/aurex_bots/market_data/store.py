@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal, Self
 
 import duckdb
+from numpy.typing import NDArray
 
 from aurex_bots.core import Candle, OrderSide, PublicTrade, ensure_utc
 from aurex_bots.market_data.candles import align
@@ -208,6 +209,30 @@ class MarketStore:
             )
             for r in rows
         ]
+
+    def instruments(self, interval_s: int) -> list[str]:
+        """Instrumenty, które mają jakiekolwiek świece o tym interwale."""
+        rows = self._con.execute(
+            "SELECT DISTINCT instrument_id FROM candles WHERE interval_s = $1 ORDER BY 1",
+            [interval_s],
+        ).fetchall()
+        return [str(r[0]) for r in rows]
+
+    def ohlc_columns(
+        self, instrument_id: str, interval_s: int, *, end: datetime
+    ) -> dict[str, NDArray[Any]]:
+        """Kolumny ``start`` (sekundy od epoki) i OHLC jako tablice, do obliczeń na milionach świec.
+
+        Ceny są tu typu ``float``; do księgowania służy :meth:`candles`.
+        """
+        columns: dict[str, NDArray[Any]] = self._con.execute(
+            """SELECT epoch(start)::BIGINT AS start, open::DOUBLE AS open, high::DOUBLE AS high,
+                low::DOUBLE AS low, close::DOUBLE AS close
+            FROM candles WHERE instrument_id = $1 AND interval_s = $2 AND candles.start < $3
+            ORDER BY candles.start""",
+            [instrument_id, interval_s, end],
+        ).fetchnumpy()
+        return columns
 
     def candle_starts(
         self, instrument_id: str, interval_s: int, *, start: datetime, end: datetime

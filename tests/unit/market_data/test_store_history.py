@@ -82,6 +82,19 @@ class TestCandles:
         with MarketStore(path) as db:
             assert db.count_candles(BTC, 3600) == 1
 
+    def test_lists_instruments_and_reads_price_columns(self, store: MarketStore) -> None:
+        hours = [candle(T0 + timedelta(hours=n), close=f"10{n}.5") for n in range(3)]
+        ether = candle(T0).model_copy(update={"instrument_id": "ETH/USD.KRAKEN"})
+        store.upsert_candles([*reversed(hours), ether], source="test")
+        store.upsert_candles([candle(T0, interval=60)], source="test")
+        assert store.instruments(3600) == [BTC, "ETH/USD.KRAKEN"]
+        assert store.instruments(60) == [BTC]
+        assert store.instruments(86_400) == []
+        columns = store.ohlc_columns(BTC, 3600, end=T0 + timedelta(hours=2))
+        assert columns["start"].tolist() == [int(c.start.timestamp()) for c in hours[:2]]
+        assert columns["close"].tolist() == [100.5, 101.5]
+        assert columns["low"].tolist() == [90.0, 90.0]
+
     def test_export_parquet(self, store: MarketStore, tmp_path: Path) -> None:
         store.upsert_candles([candle(T0)], source="kraken_rest")
         out = tmp_path / "x" / "btc's.parquet"

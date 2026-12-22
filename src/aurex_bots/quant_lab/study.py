@@ -35,7 +35,6 @@ from aurex_bots.processing import CostModel
 from aurex_bots.quant_lab.backtest import (
     BacktestResult,
     BacktestSetup,
-    CostModelFees,
     run_backtest,
 )
 from aurex_bots.quant_lab.metrics import (
@@ -47,6 +46,7 @@ from aurex_bots.quant_lab.metrics import (
     overfitting_probability,
     returns_from_equity,
 )
+from aurex_bots.quant_lab.turnover import DailyTurnover
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.strategies import MomentumParams, TimeSeriesMomentum
 
@@ -220,9 +220,9 @@ def _buy_and_hold(
     source: StudyInput, capital: Decimal, points: Sequence[datetime]
 ) -> tuple[tuple[datetime, float], ...]:
     """Kupno za cały kapitał na otwarciu okresu i sprzedaż na końcu, z tymi samymi kosztami."""
-    fees = CostModelFees(source.costs, source.daily)
+    turnover = DailyTurnover(source.daily)
     entry = next(c for c in source.hourly if c.start >= points[0]).open
-    adv = fees.average_daily_turnover(points[0])
+    adv = turnover.average(points[0])
     cost = source.costs.estimate(
         OrderSide.BUY, capital / entry, entry, liquidity=Liquidity.TAKER, adv_notional=adv
     )
@@ -235,7 +235,7 @@ def _buy_and_hold(
         quantity,
         closes[points[-1]],
         liquidity=Liquidity.TAKER,
-        adv_notional=fees.average_daily_turnover(points[-1]),
+        adv_notional=turnover.average(points[-1]),
     )
     values[-1] = (points[-1], values[-1][1] - exit_cost.total)
     return tuple((ts, float(v)) for ts, v in values)

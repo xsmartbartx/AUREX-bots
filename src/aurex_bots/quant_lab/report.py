@@ -9,25 +9,10 @@ from datetime import datetime
 from decimal import Decimal
 
 from aurex_bots.core import Liquidity
+from aurex_bots.quant_lab.markdown import number, percent, table
 from aurex_bots.quant_lab.study import InstrumentStudy, StudyConfig, Variant
 from aurex_bots.quant_lab.trades import Trade
 from aurex_bots.risk import EXPIRY_REASON, RiskPolicy
-
-
-def _number(value: float | Decimal, digits: int = 2) -> str:
-    text = f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
-    # „-0,00” i „-0” to zero, a nie strata.
-    return text.removeprefix("-") if not text.strip("-0, ") else text
-
-
-def _percent(value: float | Decimal, digits: int = 1) -> str:
-    return f"{_number(value * 100, digits)}%"
-
-
-def _table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
-    align = ["---", *["---:"] * (len(header) - 1)]
-    lines = [header, align, *rows]
-    return [f"| {' | '.join(cells)} |" for cells in lines]
 
 
 def _symbol(study: InstrumentStudy) -> str:
@@ -37,7 +22,7 @@ def _symbol(study: InstrumentStudy) -> str:
 def _by_instrument(
     studies: Sequence[InstrumentStudy], rows: Sequence[tuple[str, Callable[[InstrumentStudy], str]]]
 ) -> list[str]:
-    return _table(
+    return table(
         ["", *(_symbol(s) for s in studies)],
         [[label, *(value(s) for s in studies)] for label, value in rows],
     )
@@ -79,11 +64,11 @@ def _summary(studies: Sequence[InstrumentStudy], capital: Decimal) -> list[str]:
     header = ["", *(name for s in studies for name in (_symbol(s), f"trzymanie {_symbol(s)}"))]
     rows = [
         [
-            f"Kapitał na końcu (start {_number(capital, 0)} USD)",
+            f"Kapitał na końcu (start {number(capital, 0)} USD)",
             *pair(
                 lambda s: (
-                    f"{_number(s.base.performance.final_equity, 0)} USD",
-                    f"{_number(s.benchmark.final_equity, 0)} USD",
+                    f"{number(s.base.performance.final_equity, 0)} USD",
+                    f"{number(s.benchmark.final_equity, 0)} USD",
                 )
             ),
         ],
@@ -91,8 +76,8 @@ def _summary(studies: Sequence[InstrumentStudy], capital: Decimal) -> list[str]:
             "Zysk za cały okres",
             *pair(
                 lambda s: (
-                    _percent(s.base.performance.total_return),
-                    _percent(s.benchmark.total_return),
+                    percent(s.base.performance.total_return),
+                    percent(s.benchmark.total_return),
                 )
             ),
         ],
@@ -100,23 +85,23 @@ def _summary(studies: Sequence[InstrumentStudy], capital: Decimal) -> list[str]:
             "Największe obsunięcie",
             *pair(
                 lambda s: (
-                    _percent(s.base.performance.max_drawdown),
-                    _percent(s.benchmark.max_drawdown),
+                    percent(s.base.performance.max_drawdown),
+                    percent(s.benchmark.max_drawdown),
                 )
             ),
         ],
         [
             "Sharpe roczny",
-            *pair(lambda s: (_number(s.base.performance.sharpe), _number(s.benchmark.sharpe))),
+            *pair(lambda s: (number(s.base.performance.sharpe), number(s.benchmark.sharpe))),
         ],
         ["Bot zatrzymany na stałe przez `risk`", *pair(lambda s: (_halted(s.base), "nie dotyczy"))],
-        ["Dni z pozycją", *pair(lambda s: (_percent(s.base.exposed_days, 0), "100%"))],
+        ["Dni z pozycją", *pair(lambda s: (percent(s.base.exposed_days, 0), "100%"))],
         [
             "Orientacyjnie: cały kapitał w każdej transakcji",
-            *pair(lambda s: (_percent(s.base.compounded_return(), 0), "jak wyżej")),
+            *pair(lambda s: (percent(s.base.compounded_return(), 0), "jak wyżej")),
         ],
     ]
-    return _table(header, rows)
+    return table(header, rows)
 
 
 def _criteria(studies: Sequence[InstrumentStudy]) -> list[str]:
@@ -126,14 +111,14 @@ def _criteria(studies: Sequence[InstrumentStudy]) -> list[str]:
         for study in studies:
             item = study.checks[index]
             digits = 0 if float(item.value or 0).is_integer() and "Liczba" in item.name else 2
-            shown = "brak" if item.value is None else _number(item.value, digits)
+            shown = "brak" if item.value is None else number(item.value, digits)
             cells.append(f"{shown} {'✓' if item.passed else '✗'}")
         rows.append(cells)
-    return _table(["Kryterium", "Próg", *(_symbol(s) for s in studies)], rows)
+    return table(["Kryterium", "Próg", *(_symbol(s) for s in studies)], rows)
 
 
 def _mean(values: Sequence[float]) -> str:
-    return _number(sum(values) / len(values)) if values else "brak"
+    return number(sum(values) / len(values)) if values else "brak"
 
 
 def _r(trades: Iterable[Trade]) -> list[float]:
@@ -147,21 +132,21 @@ def _anatomy(studies: Sequence[InstrumentStudy]) -> list[str]:
     def interval(s: InstrumentStudy) -> str:
         if s.r_interval is None:
             return "brak"
-        return f"od {_number(s.r_interval[0])} do {_number(s.r_interval[1])}"
+        return f"od {number(s.r_interval[0])} do {number(s.r_interval[1])}"
 
     def top(s: InstrumentStudy) -> str:
         ordered = sorted(_r(trades(s)), reverse=True)
-        return f"{_number(sum(ordered[:3]), 1)} R z {_number(sum(ordered), 1)} R"
+        return f"{number(sum(ordered[:3]), 1)} R z {number(sum(ordered), 1)} R"
 
     def holding(s: InstrumentStudy) -> str:
         days = [(t.closed_at - t.opened_at).days for t in trades(s) if t.closed_at]
-        return _number(sum(days) / len(days), 0) if days else "brak"
+        return number(sum(days) / len(days), 0) if days else "brak"
 
     def costs(s: InstrumentStudy) -> str:
         parts = s.base.result.costs
         fee = sum(c.fee for c in parts)
         rest = sum(c.spread + c.slippage for c in parts)
-        return f"{_number(fee, 0)} + {_number(rest, 0)} USD"
+        return f"{number(fee, 0)} + {number(rest, 0)} USD"
 
     return _by_instrument(
         studies,
@@ -170,7 +155,7 @@ def _anatomy(studies: Sequence[InstrumentStudy]) -> list[str]:
             (
                 "Zyskowne",
                 lambda s: (
-                    _percent(sum(t.net_pnl > 0 for t in trades(s)) / len(trades(s)), 0)
+                    percent(sum(t.net_pnl > 0 for t in trades(s)) / len(trades(s)), 0)
                     if trades(s)
                     else "brak"
                 ),
@@ -187,11 +172,11 @@ def _anatomy(studies: Sequence[InstrumentStudy]) -> list[str]:
             ("Średni czas trzymania (dni)", holding),
             (
                 "Wynik zamkniętych przed kosztami",
-                lambda s: f"{_number(sum(t.net_pnl + t.costs for t in trades(s)), 0)} USD",
+                lambda s: f"{number(sum(t.net_pnl + t.costs for t in trades(s)), 0)} USD",
             ),
             (
                 "Wynik zamkniętych po kosztach",
-                lambda s: f"{_number(sum(t.net_pnl for t in trades(s)), 0)} USD",
+                lambda s: f"{number(sum(t.net_pnl for t in trades(s)), 0)} USD",
             ),
             ("Koszty: opłaty + spread i poślizg", costs),
         ],
@@ -219,12 +204,12 @@ def _years(study: InstrumentStudy) -> list[str]:
             [
                 str(year),
                 str(len(trades)),
-                _number(sum(_r(trades)), 1),
-                f"{_number(sum(t.net_pnl for t in trades), 0)} USD",
-                _percent(last / first - 1, 0),
+                number(sum(_r(trades)), 1),
+                f"{number(sum(t.net_pnl for t in trades), 0)} USD",
+                percent(last / first - 1, 0),
             ]
         )
-    return _table(
+    return table(
         ["Rok zamknięcia", "Transakcje", "Suma R", "Wynik netto", f"Trzymanie {_symbol(study)}"],
         rows,
     )
@@ -236,17 +221,17 @@ def _variant_row(variant: Variant, *, is_base: bool) -> list[str]:
     return [
         f"**{name} (bazowy)**" if is_base else name,
         str(len(variant.result.trades)),
-        _number(variant.performance.sharpe),
-        "brak" if variant.mean_r is None else _number(variant.mean_r),
-        _percent(variant.performance.total_return),
-        _percent(variant.performance.max_drawdown),
-        _percent(variant.compounded_return(), 0),
+        number(variant.performance.sharpe),
+        "brak" if variant.mean_r is None else number(variant.mean_r),
+        percent(variant.performance.total_return),
+        percent(variant.performance.max_drawdown),
+        percent(variant.compounded_return(), 0),
         _halted(variant),
     ]
 
 
 def _variants(study: InstrumentStudy) -> list[str]:
-    return _table(
+    return table(
         [
             "Wariant",
             "Transakcje",
@@ -278,15 +263,15 @@ def _trade_rows(study: InstrumentStudy) -> list[str]:
             [
                 f"{t.opened_at:%Y-%m-%d}",
                 f"{t.closed_at:%Y-%m-%d}" if t.closed_at else "",
-                _number(t.entry_price),
-                _number(t.exit_price) if t.exit_price is not None else "",
+                number(t.entry_price),
+                number(t.exit_price) if t.exit_price is not None else "",
                 reasons[t.exit_kind],
-                _number(t.costs),
-                _number(t.net_pnl) if closed else "",
-                _number(t.r_multiple) if closed else "",
+                number(t.costs),
+                number(t.net_pnl) if closed else "",
+                number(t.r_multiple) if closed else "",
             ]
         )
-    return _table(
+    return table(
         ["Otwarcie", "Zamknięcie", "Wejście", "Wyjście", "Powód", "Koszty", "Netto (USD)", "R"],
         rows,
     )
@@ -327,7 +312,7 @@ def render_report(
     last_day = max(p.ts for p in studies[0].base.result.equity)
     risk_pct = studies[0].source.bot.risk.risk_per_trade_pct
     costs = studies[0].source.costs
-    fee = _percent(costs.fee_rate(Liquidity.TAKER), 2)
+    fee = percent(costs.fee_rate(Liquidity.TAKER), 2)
     lines = [
         f"# {'Diagnostyka' if diagnostic else 'Backtest'}: `{config.strategy}` "
         f"{config.strategy_version}",
@@ -345,7 +330,7 @@ def render_report(
         "",
         *_summary(studies, config.capital),
         "",
-        f"Bot ryzykuje {_number(risk_pct, 2)}% kapitału na transakcję, więc angażuje tylko małą "
+        f"Bot ryzykuje {number(risk_pct, 2)}% kapitału na transakcję, więc angażuje tylko małą "
         "część pieniędzy, a reszta leży w gotówce. Dlatego kwoty zysku nie da się wprost "
         "porównać z trzymaniem za cały kapitał; do porównania służą Sharpe i ostatni wiersz. "
         "Ostatni wiersz to rachunek poza limitami `risk`, nie zalecenie.",

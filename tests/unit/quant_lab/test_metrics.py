@@ -95,3 +95,31 @@ def test_bootstrap_interval_is_reproducible_and_covers_mean() -> None:
     assert (low, high) == m.bootstrap_mean_interval(values, samples=5000, seed=1)
     with pytest.raises(ValueError, match="co najmniej dwóch"):
         m.bootstrap_mean_interval([1.0], samples=10, seed=1)
+
+
+def test_earlier_trials_make_the_deflated_sharpe_stricter() -> None:
+    rng = np.random.default_rng(7)
+    trials = [rng.normal(0.0005 * n, 0.01, 1000) for n in range(4)]
+    alone = m.deflated_sharpe(trials[3], trials)
+    assert m.deflated_sharpe(trials[3], trials, earlier_trials=0) == alone
+    assert m.deflated_sharpe(trials[3], trials, earlier_trials=9) < alone
+
+
+def test_cluster_bootstrap_sees_dependence_inside_a_month() -> None:
+    # Te same 40 wyników: raz jako niezależne, raz jako 4 miesiące po 10 jednakowych.
+    clusters = [[1.0] * 10, [-1.0] * 10, [2.0] * 10, [0.0] * 10]
+    values = [v for c in clusters for v in c]
+    low, high = m.bootstrap_cluster_mean_interval(clusters, samples=5000, seed=1)
+    narrow = m.bootstrap_mean_interval(values, samples=5000, seed=1)
+    assert low < 0.5 < high
+    assert high - low > 2 * (narrow[1] - narrow[0])
+    assert (low, high) == m.bootstrap_cluster_mean_interval(clusters, samples=5000, seed=1)
+
+
+def test_cluster_bootstrap_weights_months_by_their_size() -> None:
+    low, high = m.bootstrap_cluster_mean_interval([[1.0], [0.0] * 9], samples=2000, seed=1)
+    # Możliwe losowania: 1, 1/10 i 0; średnia liczona po transakcjach, nie po miesiącach.
+    assert (low, high) == (0.0, 1.0)
+    for bad in ([[1.0]], [[1.0], []]):
+        with pytest.raises(ValueError, match="dwóch niepustych"):
+            m.bootstrap_cluster_mean_interval(bad, samples=10, seed=1)

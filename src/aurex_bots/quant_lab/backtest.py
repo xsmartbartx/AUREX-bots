@@ -15,7 +15,6 @@ Założenia wykonania:
 from __future__ import annotations
 
 import itertools
-from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -46,6 +45,7 @@ from aurex_bots.core import (
 )
 from aurex_bots.processing import CostBreakdown, CostModel
 from aurex_bots.quant_lab.trades import Trade, build_trades
+from aurex_bots.quant_lab.turnover import ADV_DAYS, DailyTurnover
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.strategies import Strategy
 from aurex_bots.strategy_runtime import BotHost, EquityPoint, HostJournal
@@ -59,7 +59,6 @@ from aurex_bots.strategy_runtime.nautilus import (
 
 _HOUR = 3_600
 _DAY = 86_400
-_ADV_DAYS = 30
 #: Otwarcie doby trafia do silnika przed zleceniem z północy (najmniejsze opóźnienie: 1 ms).
 _OPEN_DELAY = timedelta(microseconds=100)
 
@@ -110,20 +109,9 @@ class CostModelFees(FeeModel):
     def __init__(self, costs: CostModel, daily: Sequence[Candle]) -> None:
         super().__init__()
         self._costs = costs
-        self._ends = [c.end for c in daily]
-        turnover = [c.close * c.volume for c in daily]
-        self._cumulative = list(itertools.accumulate(turnover, initial=Decimal(0)))
+        self._turnover = DailyTurnover(daily)
         self.now: datetime | None = None
         self.breakdowns: list[CostBreakdown] = []
-
-    def average_daily_turnover(self, at: datetime) -> Decimal:
-        """Średni obrót z 30 ostatnich dób zamkniętych do chwili ``at``."""
-        index = bisect_left(self._ends, at + timedelta(microseconds=1))
-        first = max(0, index - _ADV_DAYS)
-        if index == first:
-            msg = f"Brak historii obrotu przed {at.isoformat()}"
-            raise ValueError(msg)
-        return (self._cumulative[index] - self._cumulative[first]) / (index - first)
 
     def get_commission(
         self, order: NautilusOrder, fill_qty: Quantity, fill_px: Price, instrument: CurrencyPair
@@ -136,7 +124,7 @@ class CostModelFees(FeeModel):
             fill_qty.as_decimal(),
             fill_px.as_decimal(),
             liquidity=Liquidity.TAKER,
-            adv_notional=self.average_daily_turnover(self.now),
+            adv_notional=self._turnover.average(self.now),
         )
         self.breakdowns.append(cost)
         return Money(cost.total, instrument.quote_currency)
@@ -219,7 +207,7 @@ def run_backtest(
 ) -> BacktestResult:
     """Uruchamia bota na świecach zamkniętych najpóźniej w ``trade_until``."""
     daily = [c for c in daily if c.end <= setup.trade_until]
-    first_needed = setup.trade_from - timedelta(days=strategy.warmup + _ADV_DAYS)
+    first_needed = setup.trade_from - timedelta(days=strategy.warmup + ADV_DAYS)
     daily = [c for c in daily if c.start >= first_needed]
     hourly = [c for c in hourly if first_needed <= c.start and c.end <= setup.trade_until]
     _check_series(daily, _DAY, "dzienne")

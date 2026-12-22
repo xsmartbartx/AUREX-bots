@@ -39,8 +39,8 @@ from aurex_bots.risk import (
     RiskPolicy,
 )
 from aurex_bots.strategies import Proposal, Strategy, StrategyContext
+from aurex_bots.strategy_runtime.book import AccountBook
 
-_RATE_WINDOW = timedelta(minutes=1)
 #: Tyle czasu ma zlecenie zamykające po kill switchu, zanim host złoży następne. Ceny przychodzą
 #: wiele razy na sekundę, więc bez tej przerwy każde zlecenie byłoby anulowane przed wykonaniem.
 _FLATTEN_RETRY = timedelta(minutes=1)
@@ -190,9 +190,14 @@ class BotHost:
             memory.kill_switch_events, clock, id_factory, self._journal.record_kill_switch
         )
         self._stopped_out = False
-        self._day = None if memory.day is None else (memory.day, memory.day_start_equity)
-        self._peak = memory.peak
-        self._order_times = list(memory.order_times)
+        self._book = AccountBook(
+            bot,
+            self.kill_switch,
+            self._journal.save_baseline,
+            day=None if memory.day is None else (memory.day, memory.day_start_equity),
+            peak=memory.peak,
+            order_times=memory.order_times,
+        )
         self._past_fills = memory.fills
         self._flattened_at: datetime | None = None
 
@@ -220,7 +225,7 @@ class BotHost:
     @property
     def baseline(self) -> tuple[Decimal, Decimal] | None:
         """Kapitał z początku dnia i szczyt, od których liczą się limity strat."""
-        return None if self._day is None else (self._day[1], self._peak)
+        return self._book.baseline
 
     def on_stop_filled(self) -> None:
         """Wykonanie zgłasza, że pozycję zamknął stop-loss."""
@@ -290,14 +295,7 @@ class BotHost:
     def _states(
         self, now: datetime, equity: Decimal, quantity: Decimal = ZERO
     ) -> tuple[AccountRiskState, BotRiskState]:
-        """Stan konta i bota dla ``risk``; bot jest jedynym na swoim subkoncie."""
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        if self._day is None or self._day[0] != midnight or equity > self._peak:
-            if self._day is None or self._day[0] != midnight:
-                self._day = (midnight, equity)
-            self._peak = max(self._peak, equity)
-            self._journal.save_baseline(*self._day, self._peak)
-        self._order_times = [t for t in self._order_times if now - t < _RATE_WINDOW]
+        """Stan konta i bota dla ``risk``."""
         positions = (
             (
                 PositionState(
@@ -310,24 +308,9 @@ class BotHost:
             if quantity != ZERO
             else ()
         )
-        account = AccountRiskState(
-            account_id=self._bot.account,
-            equity=equity,
-            day_start_equity=self._day[1],
-            peak_equity=self._peak,
-            kill_level=self.kill_switch.account_level,
-            positions=positions,
-            reconciliation_mismatch_since=self._port.mismatch_since(),
+        return self._book.states(
+            now, equity, positions=positions, mismatch_since=self._port.mismatch_since()
         )
-        bot_state = BotRiskState(
-            bot_id=self._bot.bot_id,
-            equity=equity,
-            day_start_equity=self._day[1],
-            peak_equity=self._peak,
-            paused=self.kill_switch.is_bot_paused(self._bot.bot_id),
-            recent_order_times=tuple(self._order_times),
-        )
-        return account, bot_state
 
     def _execute(
         self,
@@ -360,7 +343,7 @@ class BotHost:
         self._journal.record_decision(decision, intent=intent, forced=forced)
         self.kill_switch.apply_triggers(decision.kill_switch_triggers, bot_id=self._bot.bot_id)
         if decision.approved:
-            self._order_times.append(now)
+            self._book.order_sent(now)
             self._port.submit(
                 Order.from_decision(decision, created_at=now, requires_approval=False)
             )

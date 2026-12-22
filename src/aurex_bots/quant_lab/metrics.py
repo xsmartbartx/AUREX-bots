@@ -70,10 +70,14 @@ def probabilistic_sharpe(
     return _NORMAL.cdf((observed - benchmark) * math.sqrt(observations - 1) / math.sqrt(variance))
 
 
-def deflated_sharpe(returns: FloatArray, trial_returns: Sequence[FloatArray]) -> float:
+def deflated_sharpe(
+    returns: FloatArray, trial_returns: Sequence[FloatArray], *, earlier_trials: int = 0
+) -> float:
     """Deflated Sharpe Ratio (Bailey, López de Prado 2014).
 
-    ``trial_returns`` to zwroty wszystkich prób, także ocenianej.
+    ``trial_returns`` to zwroty wszystkich prób, także ocenianej. ``earlier_trials`` to próby z
+    poprzednich badań: podnoszą liczbę szans na przypadkowy sukces, a rozrzut wyników bierzemy
+    z prób obecnych.
     """
     deviation = float(np.std(returns))
     if deviation == 0:
@@ -82,7 +86,7 @@ def deflated_sharpe(returns: FloatArray, trial_returns: Sequence[FloatArray]) ->
     variance = float(np.var([sharpe(r) for r in trial_returns], ddof=1))
     return probabilistic_sharpe(
         sharpe(returns),
-        expected_max_sharpe(len(trial_returns), variance),
+        expected_max_sharpe(len(trial_returns) + earlier_trials, variance),
         observations=len(returns),
         skew=float(np.mean(centred**3)),
         kurtosis=float(np.mean(centred**4)),
@@ -152,10 +156,32 @@ def bootstrap_mean_interval(
     return float(low), float(high)
 
 
+def bootstrap_cluster_mean_interval(
+    clusters: Sequence[Sequence[float]], *, samples: int, seed: int, confidence: float = 0.95
+) -> tuple[float, float]:
+    """Przedział ufności średniej z losowania całych grup obserwacji, a nie pojedynczych.
+
+    Dla obserwacji zależnych wewnątrz grupy, np. transakcji otwartych w tym samym miesiącu na
+    monetach, które rosną i spadają razem.
+    """
+    sizes = np.asarray([len(c) for c in clusters], dtype=np.float64)
+    if len(clusters) < 2 or np.any(sizes == 0):
+        msg = "Przedział ufności wymaga co najmniej dwóch niepustych grup"
+        raise ValueError(msg)
+    totals = np.asarray([math.fsum(c) for c in clusters], dtype=np.float64)
+    generator = np.random.default_rng(seed)
+    draws = generator.integers(0, len(clusters), size=(samples, len(clusters)))
+    means = totals[draws].sum(axis=1) / sizes[draws].sum(axis=1)
+    tail = (1 - confidence) / 2
+    low, high = np.quantile(means, [tail, 1 - tail])
+    return float(low), float(high)
+
+
 __all__ = [
     "DAYS_PER_YEAR",
     "FloatArray",
     "annualised_sharpe",
+    "bootstrap_cluster_mean_interval",
     "bootstrap_mean_interval",
     "deflated_sharpe",
     "expected_max_sharpe",

@@ -35,6 +35,7 @@ from aurex_bots.integration.kraken.parsers import (
     OHLC_INTERVALS,
     parse_asset_pairs,
 )
+from aurex_bots.integration.kraken.symbols import normalize_asset
 from aurex_bots.integration.kraken.ws import Connected, Disconnected
 from aurex_bots.integration.kraken.ws_messages import (
     Heartbeat,
@@ -50,6 +51,7 @@ from aurex_bots.market_data import (
     build_report,
     import_ohlcvt,
 )
+from aurex_bots.market_data.ohlcvt import OhlcvtEntry, list_entries
 from aurex_bots.processing import (
     build_cost_model,
     calibrate_half_spread_bps,
@@ -204,8 +206,26 @@ def _store(args: argparse.Namespace) -> MarketStore:
     return MarketStore(args.db)
 
 
+def _pairs_quoted_in(quote: str, entries: Sequence[OhlcvtEntry]) -> dict[str, str]:
+    """Wszystkie pary do ``quote`` z nazw plików, także te, których Kraken już nie notuje."""
+    return {
+        e.pair: instrument_id_for(f"{normalize_asset(e.pair.removesuffix(quote))}/{quote}")
+        for e in entries
+        if e.pair.endswith(quote) and e.pair != quote
+    }
+
+
 def cmd_import_ohlcvt(args: argparse.Namespace, ctx: Context) -> int:
     pairs = dict(DEFAULT_OHLCVT_PAIRS)
+    if args.quote:
+        pairs = _pairs_quoted_in(args.quote.upper(), list_entries(args.source))
+    if args.only is not None:
+        wanted = {line.strip() for line in args.only.read_text(encoding="utf-8").splitlines()}
+        missing = wanted - {"", *pairs.values()}
+        if missing:
+            msg = f"Brak w archiwum: {', '.join(sorted(missing))}"
+            raise ConfigurationError(msg)
+        pairs = {altname: i for altname, i in pairs.items() if i in wanted}
     for item in args.pair or []:
         altname, _, instrument = item.partition("=")
         pairs[altname.upper()] = instrument_arg(instrument)
@@ -469,6 +489,8 @@ def _add_history(groups: Any) -> None:
     p = history.add_parser("import-ohlcvt", help="import plików Kraken OHLCVT (ZIP/katalog/CSV)")
     p.add_argument("source", type=Path)
     p.add_argument("--pair", action="append", help="ALTNAME=INSTRUMENT, np. SOLUSD=SOL/USD")
+    p.add_argument("--quote", help="wszystkie pary do tej waluty, np. USD, także wycofane")
+    p.add_argument("--only", type=Path, help="plik z listą instrumentów (z `basket members`)")
     p.add_argument("--interval", type=int, action="append", help="minuty, np. 60 (powtarzalne)")
     p.set_defaults(func=cmd_import_ohlcvt)
 
@@ -526,6 +548,38 @@ def _add_backtest(groups: Any) -> None:
     )
     p.add_argument("--out", type=Path, default=Path("reports/backtest.md"))
     p.set_defaults(func=cmd_backtest)
+
+
+def _cmd_basket_backtest(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.basket import cmd_basket_backtest  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_basket_backtest(args, ctx)
+
+
+def _cmd_basket_members(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.basket import cmd_basket_members  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_basket_members(args, ctx)
+
+
+def _add_basket(groups: Any) -> None:
+    basket = groups.add_parser("basket", help="strategie na koszyku par").add_subparsers(
+        dest="command", required=True
+    )
+    members = basket.add_parser("members", help="skład koszyka miesiąc po miesiącu")
+    members.add_argument("--out", type=Path, help="zapisz listę wszystkich par koszyka")
+    members.set_defaults(func=_cmd_basket_members)
+    run = basket.add_parser("backtest", help="badanie wszystkich strategii i wariantów z kart")
+    run.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))
+    run.add_argument("--assumptions", type=Path, default=DEFAULT_ASSUMPTIONS)
+    run.add_argument("--fees", type=Path, default=DEFAULT_FEES)
+    run.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS, help="reguły handlu")
+    run.add_argument("--jobs", type=int, default=1, help="ile wariantów liczyć naraz")
+    run.add_argument("--out", type=Path, default=Path("reports/basket.md"))
+    run.add_argument("--trades", type=Path, help="zapisz transakcje wariantów bazowych (CSV)")
+    run.set_defaults(func=_cmd_basket_backtest)
+    for command in (members, run):
+        command.add_argument("--study", type=Path, required=True, help="np. config/research/….yaml")
 
 
 def _add_ledger(groups: Any) -> None:
@@ -603,6 +657,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_history(groups)
     _add_costs(groups)
     _add_backtest(groups)
+    _add_basket(groups)
     _add_ledger(groups)
     _add_paper(groups)
     _add_alerts(groups)

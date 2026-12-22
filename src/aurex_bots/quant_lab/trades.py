@@ -48,6 +48,7 @@ class Trade:
 class _Building:
     opened_at: datetime
     stop: Decimal
+    planned_entry: Decimal | None
     bought: Decimal = ZERO
     bought_value: Decimal = ZERO
     sold: Decimal = ZERO
@@ -58,7 +59,8 @@ class _Building:
 
     def finish(self, fee_rate: Decimal) -> Trade:
         entry = self.bought_value / self.bought
-        loss_per_unit = entry - self.stop + fee_rate * (entry + self.stop)
+        planned = entry if self.planned_entry is None else self.planned_entry
+        loss_per_unit = planned - self.stop + fee_rate * (planned + self.stop)
         closed = self.sold == self.bought
         return Trade(
             opened_at=self.opened_at,
@@ -85,7 +87,11 @@ def build_trades(
                 if item.planned_stop is None:
                     msg = f"Wejście {fill.client_order_id} bez planowanego stop-lossa"
                     raise ValueError(msg)
-                current = _Building(opened_at=fill.exchange_ts, stop=item.planned_stop)
+                current = _Building(
+                    opened_at=fill.exchange_ts,
+                    stop=item.planned_stop,
+                    planned_entry=item.planned_entry,
+                )
             current.bought += fill.quantity
             current.bought_value += fill.quantity * fill.price
         else:

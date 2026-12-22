@@ -15,6 +15,8 @@ class RecordedFill:
     kind: str
     decision_id: str
     planned_stop: Decimal | None
+    #: Cena, od której liczono ryzyko decyzji; ``None`` oznacza cenę wykonania.
+    planned_entry: Decimal | None = None
 
 
 __all__ = ["RecordedFill"]

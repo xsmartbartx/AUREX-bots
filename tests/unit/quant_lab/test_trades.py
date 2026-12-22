@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -52,6 +53,17 @@ def test_partial_fills_form_one_trade() -> None:
     assert trade.planned_risk == Decimal("59.72")
     assert trade.r_multiple == Decimal(44) / Decimal("59.72")
     assert trade.net_return == Decimal(44) / 412
+
+
+def test_planned_risk_comes_from_the_decision_when_it_is_known() -> None:
+    # Kupno po 80 USD, już pod stop-lossem 90, choć bot liczył ryzyko od 100 USD.
+    entry = replace(fill(OrderSide.BUY, "2", "80", hour=1), planned_entry=Decimal(100))
+    (trade,), _ = build_trades(
+        [entry, fill(OrderSide.SELL, "2", "79", hour=2)], fee_rate=Decimal("0.01")
+    )
+    assert trade.entry_price == 80
+    assert trade.planned_risk == 2 * (Decimal(10) + Decimal("1.9"))
+    assert trade.r_multiple == Decimal(-4) / Decimal("23.8")
 
 
 def test_open_position_is_returned_separately() -> None:

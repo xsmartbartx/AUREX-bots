@@ -146,6 +146,15 @@ def _share(study: StrategyStudy, wanted: Callable[[BasketTrade], bool]) -> str:
     return percent(sum(map(wanted, trades)) / len(trades), 0) if trades else "brak"
 
 
+def _still_open(study: StrategyStudy, capital: Decimal) -> str:
+    """Tych pozycji nie ma w statystykach transakcji, a są w kapitale na końcu."""
+    result = study.base.result
+    if not result.open_trades:
+        return "0"
+    closed = sum((t.trade.net_pnl for t in result.trades), start=capital)
+    return f"{len(result.open_trades)} ({number(result.equity[-1].equity - closed, 0)} USD)"
+
+
 def _anatomy(study: BasketStudy) -> list[str]:
     lines: list[tuple[str, Callable[[StrategyStudy], str]]] = [
         ("Zamknięte transakcje", lambda s: str(len(s.base.result.trades))),
@@ -164,6 +173,10 @@ def _anatomy(study: BasketStudy) -> list[str]:
         (
             "Wynik zamkniętych po kosztach",
             lambda s: f"{number(sum(t.trade.net_pnl for t in s.base.result.trades), 0)} USD",
+        ),
+        (
+            "Pozycje wciąż otwarte na końcu (wynik na papierze)",
+            lambda s: _still_open(s, study.config.capital),
         ),
         ("Koszty: opłaty + spread i poślizg", _costs),
         *(

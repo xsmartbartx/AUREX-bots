@@ -33,6 +33,7 @@ from aurex_bots.core import (
 )
 from aurex_bots.core.config import load_yaml
 from aurex_bots.core.models import BotRiskConfig, DomainModel
+from aurex_bots.core.money import HUNDRED
 from aurex_bots.core.types import (
     Identifier,
     NonNegativeAmount,
@@ -400,18 +401,20 @@ def _assess(
 
 
 def _hold(
+    config: BasketStudyConfig,
     market: BasketMarket,
-    capital: Decimal,
     days: Sequence[datetime],
     targets: Mapping[date, tuple[str, ...]],
 ) -> tuple[float, ...]:
     """Cały kapitał w równych częściach w parach z ``targets``, wymiana pierwszego dnia miesiąca.
 
     Wykonanie po cenie zamknięcia z chwili wymiany, z pełnym kosztem taker od każdej zmiany.
+    Instrument wycofany z giełdy schodzi po ostatniej cenie z tym samym potrąceniem co u bota.
     """
+    haircut = config.execution.delisted_haircut_pct / HUNDRED
     closes = {i: {c.end: c.close for c in market.daily[i]} for i in market.instruments}
     turnover = {i: DailyTurnover(market.daily[i]) for i in market.instruments}
-    cash, held, prices = capital, dict[str, Decimal](), dict[str, Decimal]()
+    cash, held, prices = config.capital, dict[str, Decimal](), dict[str, Decimal]()
     values = []
     for index, day in enumerate(days):
         for instrument_id in market.instruments:
@@ -429,12 +432,16 @@ def _hold(
                 change = wanted.get(instrument_id, Decimal(0)) - held.get(instrument_id, Decimal(0))
                 if change == 0:
                     continue
+                adv_notional = turnover[instrument_id].average(day)
+                if adv_notional == 0:
+                    cash -= change * prices[instrument_id] * (1 - haircut)
+                    continue
                 cost = market.costs[instrument_id].estimate(
                     OrderSide.BUY if change > 0 else OrderSide.SELL,
                     abs(change),
                     prices[instrument_id],
                     liquidity=Liquidity.TAKER,
-                    adv_notional=turnover[instrument_id].average(day),
+                    adv_notional=adv_notional,
                 )
                 cash -= change * prices[instrument_id] + cost.total
             held = wanted
@@ -451,8 +458,8 @@ def _benchmarks(
     found = []
     if bitcoin is not None:
         first = {days[0].date().replace(day=1): (bitcoin,)}
-        found.append((f"Trzymanie BTC{note}", _hold(market, config.capital, days, first)))
-    found.append((f"Trzymanie koszyka{note}", _hold(market, config.capital, days, market.baskets)))
+        found.append((f"Trzymanie BTC{note}", _hold(config, market, days, first)))
+    found.append((f"Trzymanie koszyka{note}", _hold(config, market, days, market.baskets)))
     return tuple(Benchmark(name, Performance.of(equity), equity) for name, equity in found)
 
 

@@ -8,9 +8,9 @@
 
 | Rodzina | Logika | Kiedy działa | Główne ryzyko |
 | --- | --- | --- | --- |
-| Podążanie za trendem | Pozycja w kierunku trendu z kilku horyzontów, wielkość skalowana zmiennością | Długie, wyraźne ruchy | Seria małych strat w konsolidacji |
-| Powrót do średniej | Gra przeciw krótkim wychyleniom, tylko w reżimie bocznym | Rynek w zakresie | Duża strata, gdy zakres pęka |
-| Wybicie z konsolidacji | Wejście przy wzroście zmienności po okresie spokoju | Początki trendów | Fałszywe wybicia |
+| Podążanie za trendem | Pozycja w kierunku trendu z kilku horyzontów, wielkość skalowana zmiennością | Długie, wyraźne ruchy | Seria małych strat w konsolidacji; wyniki: [spot](strategies/basket-study-2026-12.md#wynik-badania-22122026), [perpetuale](strategies/perpetual-study-2026-12.md#wynik-badania-22122026) |
+| Powrót do średniej | Gra przeciw krótkim wychyleniom, tylko w reżimie bocznym | Rynek w zakresie | Duża strata, gdy zakres pęka; wyniki: [spot](strategies/basket-study-2026-12.md#wynik-badania-22122026), [perpetuale](strategies/perpetual-study-2026-12.md#wynik-badania-22122026) |
+| Wybicie z konsolidacji | Wejście przy wzroście zmienności po okresie spokoju | Początki trendów | Fałszywe wybicia; [wynik na spocie](strategies/basket-study-2026-12.md#wynik-badania-22122026) |
 | Carry na finansowaniu (krypto) | Pozycja neutralna: spot długo, perpetual krótko, zysk z opłat finansowania | Dodatnie finansowanie | Ryzyko giełdy jako kontrahenta, zmiana znaku opłat; [wynik badania](strategies/funding-carry.md#wynik-badania-22122026) |
 | Zatwierdzone sygnały | Wejścia ze źródeł o statusie „zatwierdzone”, filtrowane meta-modelem | Gdy źródło ma przewagę | Zanik przewagi źródła |
 

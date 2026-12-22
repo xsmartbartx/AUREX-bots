@@ -155,3 +155,53 @@ wziął się wynik.
 - Ogólny przebieg rynku: koniec bessy w 2022 r., hossa 2023–2024, zmienny rok 2025.
 - Średnie finansowanie BTC i ETH z [poprzedniego badania](funding-carry.md): dodatnie, kilka procent
   rocznie. Stawek pozostałych kontraktów nie oglądałem.
+
+## Wynik badania (22.12.2026)
+
+**Żadna z dwóch strategii nie spełnia kryteriów.** Żadna nie idzie do paper tradingu, a okres
+zamrożony zostaje nieotwarty. Pełny raport:
+[`results/perpetuals-2026-12.md`](results/perpetuals-2026-12.md).
+
+| Wariant bazowy | `donchian_long_short` | `reversion_long_short` | Próg |
+| --- | ---: | ---: | ---: |
+| Deflated Sharpe Ratio | 0,32 | 0,15 | ≥ 0,95 |
+| PBO | 0,57 | 0,85 | < 0,25 |
+| Transakcje | 327 | 357 | ≥ 200 |
+| Średni wynik w R, dolna granica 95% | −0,22 | −0,13 | > 0 |
+| Zysk netto od 1.04.2024 | −12 USD | 33 USD | > 0 |
+
+Kapitał 10 000 USD po 3,5 roku: trend 10 325 USD (0,9% rocznie, Sharpe 0,21), powrót do średniej
+9 963 USD.
+
+Wnioski:
+
+1. **Powrotu do średniej nie zatrzymały koszty, tylko brak przewagi.** Na 357 transakcjach zarobił
+   23 USD przed kosztami. Nawet darmowy handel nic by tu nie zmienił. Razem z wynikiem na spocie to
+   wystarczy, żeby tę rodzinę zamknąć.
+2. **Trend zarobił tylko na długich pozycjach, a finansowanie zjadło większość zysku.** Zamknięte
+   transakcje dały 426 USD przed kosztami. Opłaty, spread i poślizg zabrały 83 USD, a finansowanie
+   260 USD.
+3. **Pozycje krótkie nie pomogły.** W trendzie straciły 306 USD na zamkniętych transakcjach. Na
+   koniec okresu 20 krótkich pozycji z jesieni 2025 r. było 241 USD na plusie na papierze, czyli
+   razem strona krótka jest nadal pod kreską.
+4. **Wynik trendu wisi na kilku transakcjach.** Pięć najlepszych dało 53,6 R, a wszystkie razem 9,2 R.
+5. **Koszty spadły zgodnie z założeniem**: wejście i wyjście kosztowało średnio 0,47% wartości
+   pozycji zamiast ok. 2% na spocie. To nie wystarczyło.
+6. Trzymanie BTC miało w tym okresie Sharpe 1,12 (bez finansowania), za cenę obsunięcia 35%.
+
+Statystyki w R obejmują tylko transakcje zamknięte, więc nie ma w nich 20 otwartych pozycji. Kapitał,
+Sharpe, DSR, PBO i zysk od 1.04.2024 je uwzględniają, a na tych miarach trend też nie przechodzi.
+
+**Sprawdzenie niezależne.** Osobny skrypt, bez kodu projektu, odtworzył ze świec i stawek sygnał,
+cenę, stop-loss, koszt i finansowanie każdej z 684 transakcji oraz skład koszyka. Wszystkie się
+zgadzają. Trzy sygnały nie skończyły się wejściem (MATIC dwa razy, RUNE raz): odrzucił je `risk`, bo
+w ostatniej godzinie nie było transakcji.
+
+**Przebieg.** Pierwsze uruchomienie przerwał błąd w punkcie odniesienia „Trzymanie koszyka”: nie
+umiał sprzedać kontraktu wycofanego ponad miesiąc wcześniej. Nie pokazało żadnego wyniku. Poprawka
+stosuje tam to samo potrącenie 10% co u bota i nie dotyka strategii.
+
+**Skutek dla następnych badań.** Wszystkie rodziny strategii z planu, czyli trend, powrót do
+średniej, wybicie i finansowanie, są sprawdzone i żadna nie przeszła. Kolejne badanie na tej samej
+historii dolicza już 64 próby. Do sprawdzenia zostały zewnętrzne sygnały (F4), które przejdą te same
+bramki.

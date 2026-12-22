@@ -195,6 +195,32 @@ def test_benchmarks_hold_with_costs(study: BasketStudy, market: BasketMarket) ->
     assert len(basket.equity) == len(study.days)
 
 
+def test_benchmark_sells_a_withdrawn_instrument_with_the_haircut(study: BasketStudy) -> None:
+    """Po miesiącu bez obrotu nie ma z czego policzyć poślizgu; zostaje potrącenie jak u bota."""
+    flat = basket_market({BTC: hourly_market(DAYS), ETH: hourly_market(DAYS)})
+    withdrawn = [
+        c if c.start < day(59) else c.model_copy(update={"volume": Decimal(0)})
+        for c in flat.daily[ETH]
+    ]
+    market = replace(
+        flat,
+        daily={**flat.daily, ETH: withdrawn},
+        baskets={m: (BTC,) if m >= day(91).date() else b for m, b in flat.baskets.items()},
+    )
+    results = {item.plan.name: item.variants for item in study.strategies}
+
+    def held_with(haircut: int) -> list[float]:
+        execution = {**config().model_dump()["execution"], "delisted_haircut_pct": haircut}
+        return list(conclude(config(execution=execution), market, results).benchmarks[1].equity)
+
+    mild, harsh = held_with(10), held_with(20)
+    exchange = study.days.index(day(91))
+    assert mild[:exchange] == harsh[:exchange]
+    # Przy ostatniej wymianie ETH dostało 49% kapitału i od tego czasu cena stoi.
+    lost = 0.49 * mild[study.days.index(day(59))] * 0.10
+    assert mild[exchange] - harsh[exchange] == pytest.approx(lost, abs=1e-6)
+
+
 def test_report_states_failure_and_lists_everything(
     study: BasketStudy, market: BasketMarket
 ) -> None:
@@ -209,6 +235,13 @@ def test_report_states_failure_and_lists_everything(
     assert study.data_fingerprint in text
     assert "| 2024 |" in text
     assert text == render_basket_report(study, market, policy(), generated_at=NOW)
+    # Kapitał na końcu zawiera też pozycje otwarte, których nie ma w statystykach transakcji.
+    row = next(line for line in text.splitlines() if line.startswith("| Pozycje wciąż otwarte"))
+    trend, reversion = (item.base.result for item in study.strategies)
+    paper = reversion.equity[-1].equity - 10_000 - sum(t.trade.net_pnl for t in reversion.trades)
+    assert not trend.open_trades
+    assert reversion.open_trades
+    assert row.split(" | ")[1:] == ["0", f"{len(reversion.open_trades)} ({paper:.0f} USD) |"]
     # Opłata, spread i poślizg z modelu, a wynik przed kosztami minus koszty daje wynik po.
     assert "Opłata taker 0,40%" in text
 

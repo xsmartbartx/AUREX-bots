@@ -1,15 +1,16 @@
 """Składa jednego bota w trybie paper z gotowych modułów. Bez sieci: ceny podaje wywołujący.
 
-W katalogu bota leżą trzy pliki: ``venue.sqlite`` (giełda na niby), ``orders.sqlite``
-(zlecenia według ``execution``) i ``ledger.sqlite`` (dziennik). Po restarcie sesja odtwarza z
-nich cały stan: pozycję, stop-loss, blokady, punkty odniesienia limitów i pamięć strategii.
+W katalogu bota leżą cztery pliki: ``venue.sqlite`` (giełda na niby), ``orders.sqlite``
+(zlecenia według ``execution``), ``ledger.sqlite`` (dziennik) i ``channel.sqlite`` (łącze ze
+strażnikiem). Po restarcie sesja odtwarza z nich cały stan: pozycję, stop-loss, blokady,
+punkty odniesienia limitów i pamięć strategii.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Self
@@ -20,7 +21,9 @@ from aurex_bots.core import (
     Clock,
     ConfigurationError,
     Instrument,
+    KillSwitchLevel,
     MarketSnapshot,
+    Order,
     OrderSide,
     Quote,
 )
@@ -31,6 +34,10 @@ from aurex_bots.processing import CostModel
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.strategies import Strategy
 from aurex_bots.strategy_runtime import BotHost, HostMemory, PastFill
+from aurex_bots.watchdog import Pulse, SqliteChannel
+
+CHANNEL_FILE = "channel.sqlite"
+_PULSE_EVERY = timedelta(seconds=5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +51,18 @@ class PaperConfig:
     adv_notional: Decimal
 
 
+def open_venue(config: PaperConfig, directory: Path, clock: Clock) -> PaperVenue:
+    """Giełda na niby z katalogu bota; mogą ją otworzyć bot i strażnik jednocześnie."""
+    return PaperVenue(
+        directory / "venue.sqlite",
+        instrument=config.instrument,
+        costs=config.costs,
+        clock=clock,
+        starting_cash=config.starting_cash,
+        adv_notional=config.adv_notional,
+    )
+
+
 class PaperSession:
     def __init__(
         self,
@@ -54,7 +73,11 @@ class PaperSession:
         directory: Path,
         history: Sequence[Candle] = (),
     ) -> None:
-        """``history``: zamknięte świece decyzyjne strategii, od najstarszej."""
+        """``history``: wszystkie zamknięte świece decyzyjne strategii, od najstarszej.
+
+        Jeśli ostatnia z nich zamknęła się podczas przerwy w pracy, bot podejmie decyzję zaraz
+        po pierwszej cenie, chyba że minęła już połowa następnej świecy.
+        """
         bot = config.bot
         if bot.lifecycle is not Lifecycle.PAPER:
             msg = f"Bot {bot.bot_id} jest na etapie {bot.lifecycle}, a nie paper"
@@ -63,14 +86,10 @@ class PaperSession:
         self._instrument = config.instrument
         self._clock = clock
         self._quote: Quote | None = None
-        self.venue = PaperVenue(
-            directory / "venue.sqlite",
-            instrument=config.instrument,
-            costs=config.costs,
-            clock=clock,
-            starting_cash=config.starting_cash,
-            adv_notional=config.adv_notional,
-        )
+        self.venue = open_venue(config, directory, clock)
+        self._bot_id = bot.bot_id
+        self._channel = SqliteChannel(directory / CHANNEL_FILE)
+        self._pulse_at: datetime | None = None
         self.orders = OrderStore(directory / "orders.sqlite")
         self.ledger = Ledger(directory / "ledger.sqlite", clock)
         self.journal = BotLedger(self.ledger, bot.bot_id, clock)
@@ -97,15 +116,18 @@ class PaperSession:
             journal=self.journal,
             memory=self._memory(),
         )
-        self.host.warm_up(history)
+        self._missed = self._missed_candle(history)
+        self.host.warm_up(history[:-1] if self._missed else history)
         self.journal.record_started(bot, policy_version=config.policy.version)
 
     def stop(self, reason: str) -> None:
         """Planowe zatrzymanie: zapisuje powód. Otwarta pozycja zostaje pod stop-lossem."""
         self.journal.record_stopped(reason)
+        self._send_pulse(stopped=True)
         self.close()
 
     def close(self) -> None:
+        self._channel.close()
         self.ledger.close()
         self.orders.close()
         self.venue.close()
@@ -128,13 +150,58 @@ class PaperSession:
         self._mirror()
         self.host.on_price()
         self._mirror()
+        if self._missed is not None:
+            missed, self._missed = self._missed, None
+            self.on_candle(missed)
 
     def on_candle(self, candle: Candle) -> None:
         """Zamknięta świeca decyzyjna; wymaga wcześniejszego kwotowania."""
         self.host.on_candle(candle)
         self._mirror()
 
+    def heartbeat(self) -> None:
+        """Co sekundę, także gdy nie ma cen: polecenia strażnika i puls."""
+        for command in self._channel.commands(self._bot_id):
+            if self.journal.has_command(command.command_id):
+                continue
+            if command.level is KillSwitchLevel.PAUSE_BOT:
+                self.host.kill_switch.pause_bot(
+                    self._bot_id, trigger=command.trigger, initiator=command.initiator
+                )
+            elif command.level > self.host.kill_switch.account_level:
+                self.host.kill_switch.engage_account(
+                    command.level, trigger=command.trigger, initiator=command.initiator
+                )
+            self.journal.record_command(
+                command.command_id, command.issued_at, command.model_dump(mode="json")
+            )
+        now = self._clock.now()
+        if self._pulse_at is None or now - self._pulse_at >= _PULSE_EVERY:
+            self._pulse_at = now
+            self._send_pulse()
+
     # --- wnętrze -------------------------------------------------------------------------
+
+    def _missed_candle(self, history: Sequence[Candle]) -> Candle | None:
+        watched_since = self.journal.watched_since()
+        if watched_since is None or not history:
+            return None
+        interval = timedelta(seconds=history[-1].interval)
+        closed_at = history[-1].start + interval
+        late = self._clock.now() - closed_at
+        return history[-1] if closed_at > watched_since and late <= interval / 2 else None
+
+    def _send_pulse(self, *, stopped: bool = False) -> None:
+        self._channel.send_pulse(
+            Pulse(
+                bot_id=self._bot_id,
+                sent_at=self._clock.now(),
+                level=self.host.kill_switch.account_level,
+                rejections_in_row=self.orders.rejections_in_row(),
+                mismatches=self._mismatches,
+                stopped=stopped,
+            )
+        )
 
     def _market(self) -> MarketSnapshot:
         if self._quote is None:
@@ -164,9 +231,8 @@ class PaperSession:
                     reason=tracked.reason,
                 )
             for fill in self.orders.fills():
-                self.journal.record_fill(
-                    fill, purpose=purposes.get(fill.client_order_id, "unknown")
-                )
+                foreign = "emergency" if Order.is_emergency_id(fill.client_order_id) else "unknown"
+                self.journal.record_fill(fill, purpose=purposes.get(fill.client_order_id, foreign))
             self._mirrored = self.orders.version()
         if self.executor.mismatches != self._mismatches:
             self._mismatches = self.executor.mismatches

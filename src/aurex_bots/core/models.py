@@ -331,6 +331,10 @@ class RiskDecision(DomainModel):
 # --- Zlecenia, transakcje, pozycje -----------------------------------------
 
 
+#: Po tym przedrostku bot poznaje zlecenia złożone przez ``watchdog``.
+_EMERGENCY_PREFIX = "wd"
+
+
 class Order(DomainModel):
     client_order_id: str = Field(min_length=1, max_length=64)
     bot_id: Identifier
@@ -370,6 +374,15 @@ class Order(DomainModel):
         Ponowne wysłanie po błędzie sieci nie złoży więc drugiego zlecenia (idempotencja).
         """
         return "ax" + hashlib.sha256(decision_id.encode()).hexdigest()[:30]
+
+    @staticmethod
+    def emergency_id_for(key: str) -> str:
+        """Identyfikator zamknięcia, które ``watchdog`` składa z pominięciem bota."""
+        return _EMERGENCY_PREFIX + hashlib.sha256(key.encode()).hexdigest()[:30]
+
+    @staticmethod
+    def is_emergency_id(client_order_id: str) -> bool:
+        return client_order_id.startswith(_EMERGENCY_PREFIX)
 
     @classmethod
     def from_decision(

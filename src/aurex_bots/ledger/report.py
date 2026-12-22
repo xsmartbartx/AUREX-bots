@@ -14,7 +14,7 @@ from aurex_bots.ledger.store import EventKind, Ledger
 from aurex_bots.processing.pnl import PnlSummary, summarize_pnl
 
 _CENT = Decimal("0.01")
-_PURPOSE = {"entry": "wejście", "exit": "wyjście", "stop": "stop-loss"}
+_PURPOSE = {"entry": "wejście", "exit": "wyjście", "stop": "stop-loss", "emergency": "strażnik"}
 _SIDE = {"buy": "kupno", "sell": "sprzedaż"}
 _LEVEL = {
     KillSwitchLevel.NONE: "zdjęta",

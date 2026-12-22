@@ -1,0 +1,54 @@
+"""Zależności komend i odczyt konfiguracji wspólny dla kilku z nich."""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import TextIO
+
+from aurex_bots.core import (
+    Clock,
+    ConfigurationError,
+    Instrument,
+    SystemClock,
+    load_fee_schedule,
+)
+from aurex_bots.integration.kraken import KrakenRestClient, KrakenWsClient, Subscription
+from aurex_bots.integration.kraken.parsers import parse_asset_pairs
+from aurex_bots.processing import CostModel, build_cost_model, load_cost_assumptions
+
+
+@dataclass
+class Context:
+    """Zależności komend; testy podmieniają zegar, klienta REST i wyjście."""
+
+    clock: Clock = field(default_factory=SystemClock)
+    rest_factory: Callable[[], KrakenRestClient] = KrakenRestClient
+    ws_factory: Callable[[Sequence[Subscription]], KrakenWsClient] = KrakenWsClient
+    out: TextIO = field(default_factory=lambda: sys.stdout)
+
+    def echo(self, text: str = "") -> None:
+        print(text, file=self.out, flush=True)
+
+
+def load_market(
+    instrument_id: str, *, pairs: Path, fees: Path, assumptions: Path
+) -> tuple[Instrument, CostModel]:
+    """Reguły handlu i model kosztów jednego instrumentu z zapisanych plików."""
+    schedule = load_fee_schedule(fees)
+    raw = json.loads(pairs.read_text(encoding="utf-8"), parse_float=Decimal)
+    instruments = {
+        p.instrument.instrument_id: p.instrument for p in parse_asset_pairs(raw, fees=schedule)
+    }
+    costs = {a.instrument_id: a for a in load_cost_assumptions(assumptions)}
+    if instrument_id not in instruments or instrument_id not in costs:
+        msg = f"Brak reguł handlu albo założeń kosztowych dla {instrument_id}"
+        raise ConfigurationError(msg)
+    return instruments[instrument_id], build_cost_model(costs[instrument_id], schedule)
+
+
+__all__ = ["Context", "load_market"]

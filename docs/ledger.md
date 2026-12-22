@@ -14,6 +14,7 @@ dopisywać. Ten sam dziennik jest pamięcią bota po restarcie.
 | Wykonanie | Raz na `fill_id`, z czasem giełdy |
 | Kill switch | Przed zdjęciem blokady; założenie blokady działa nawet wtedy, gdy zapis się nie uda |
 | Kapitał | Przy każdej decyzji strategii |
+| Polecenie | Raz na polecenie strażnika albo właściciela, po wykonaniu |
 | Rozbieżność z giełdą | Gdy się zaczyna, zmienia i kończy |
 
 Każde zdarzenie zawiera skrót SHA-256 poprzedniego. Zmiana albo usunięcie starego wpisu
@@ -29,7 +30,8 @@ wychodzi przy `ledger verify`, a raport i eksport najpierw robią to sprawdzenie
 | Pozycja i stop-lossy widziane przez strategię | Wykonania i historia świec | Strategia mogłaby wejść od razu po stop-lossie |
 
 Moduł `paper` (`PaperSession`) składa z tego całego bota: giełdę na niby, `execution`,
-`risk`, strategię i dziennik. Każdy bot ma własny katalog z trzema plikami SQLite.
+`risk`, strategię i dziennik. Każdy bot ma własny katalog z plikami SQLite. Strażnik trzyma tam osobny dziennik,
+`watchdog.sqlite`, o tym samym formacie.
 
 ## Komendy
 
@@ -55,7 +57,5 @@ własności sprawdza, że zysk, opłaty i wycena pozycji razem dają dokładnie 
 - **Metoda średniej ceny to miara wyniku, nie zasada podatkowa.**
 - **Dwa pliki, nie jedna transakcja.** `execution` i `ledger` mają osobne bazy. Po awarii
   brakujące wykonania dopisują się przy starcie, z czasem giełdy i późniejszym czasem zapisu.
-- **Uruchamianie bota na stałe.** Pętla z danymi na żywo i nadrabianie świecy, która zamknęła
-  się podczas przerwy, dojdą przed paper tradingiem (krok 15).
 - **Polityka ryzyka w dzienniku.** Zapisujemy numer wersji. Kolejka zmian limitów z
   24-godzinną karencją dojdzie razem z konsolą, przed handlem na żywo.

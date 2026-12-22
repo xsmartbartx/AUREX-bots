@@ -128,6 +128,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -146,6 +147,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -164,6 +166,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -181,6 +184,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -198,6 +202,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -215,6 +220,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -232,6 +238,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -246,6 +253,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -263,6 +271,7 @@ forbidden_modules = [
     "aurex_bots.quant_lab",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -276,6 +285,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -293,6 +303,7 @@ forbidden_modules = [
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
     "aurex_bots.paper",
+    "aurex_bots.watchdog",
     "aurex_bots.cli",
 ]
 
@@ -304,5 +315,21 @@ forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.quant_lab",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "watchdog nie zna bota, strategii ani wykonania: sam ocenia stan konta"
+type = "forbidden"
+source_modules = ["aurex_bots.watchdog"]
+forbidden_modules = [
+    "aurex_bots.platform",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
+    "aurex_bots.execution",
+    "aurex_bots.paper",
     "aurex_bots.cli",
 ]

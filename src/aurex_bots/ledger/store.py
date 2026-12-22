@@ -67,6 +67,7 @@ class EventKind(StrEnum):
     KILL_SWITCH = "kill_switch"
     EQUITY = "equity"
     MISMATCH = "mismatch"
+    COMMAND = "command"
 
 
 @dataclass(frozen=True, slots=True)

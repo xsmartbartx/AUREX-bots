@@ -59,6 +59,10 @@ class ExecutionPort(Protocol):
         """Składa zlecenie; po wejściu stawia ``order.protective_stop`` na giełdzie."""
         ...
 
+    def cancel_entries(self) -> None:
+        """Anuluje niewykonane zlecenia wejścia. Nic nie robi, gdy ich nie ma."""
+        ...
+
     def cancel_unfilled(self) -> None:
         """Anuluje niewykonane zlecenia wejścia i wyjścia. Nie rusza stop-lossa."""
         ...
@@ -231,6 +235,10 @@ class BotHost:
         )
         if self.kill_switch.account_level is KillSwitchLevel.FLATTEN:
             self._flatten(now, equity)
+        elif self.kill_switch.account_level >= KillSwitchLevel.PAUSE_ACCOUNT or (
+            self.kill_switch.is_bot_paused(self._bot.bot_id)
+        ):
+            self._port.cancel_entries()
 
     def on_candle(self, candle: Candle) -> None:
         """Zamknięta świeca decyzyjna strategii."""

@@ -1,0 +1,110 @@
+"""Łącze bota ze strażnikiem: bot wysyła puls, a strażnik i właściciel polecenia.
+
+Polecenie może tylko podnieść poziom kill switcha. Zdjęcie blokady nie ma tu nawet formatu,
+więc przejęcie tego kanału nie pozwala zwiększyć ryzyka.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Protocol, Self
+
+from pydantic import Field, model_validator
+
+from aurex_bots.core import Initiator, KillSwitchLevel
+from aurex_bots.core.models import DomainModel
+from aurex_bots.core.types import Identifier, UtcDatetime
+
+
+class Pulse(DomainModel):
+    """Znak życia bota z jego własnym obrazem sytuacji."""
+
+    bot_id: Identifier
+    sent_at: UtcDatetime
+    level: KillSwitchLevel
+    #: Zlecenia odrzucone przez giełdę jedno po drugim, licząc od ostatniego przyjętego.
+    rejections_in_row: int = Field(default=0, ge=0)
+    mismatches: tuple[str, ...] = ()
+    #: Bot zatrzymany planowo: brak kolejnych pulsów nie jest awarią.
+    stopped: bool = False
+
+
+class Command(DomainModel):
+    command_id: Identifier
+    bot_id: Identifier
+    level: KillSwitchLevel
+    trigger: str = Field(min_length=1)
+    initiator: Initiator = Initiator.WATCHDOG
+    issued_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.level is KillSwitchLevel.NONE:
+            msg = "Kanał przyjmuje tylko polecenia blokady, bez jej zdejmowania"
+            raise ValueError(msg)
+        return self
+
+
+class Channel(Protocol):
+    def send_pulse(self, pulse: Pulse) -> None: ...
+
+    def last_pulse(self, bot_id: str) -> Pulse | None: ...
+
+    def send_command(self, command: Command) -> None:
+        """Ponowne wysłanie tego samego polecenia niczego nie zmienia."""
+        ...
+
+    def commands(self, bot_id: str) -> tuple[Command, ...]: ...
+
+
+class SqliteChannel:
+    """Wspólny plik dla procesów na jednym komputerze. Na dwa serwery potrzeba sieci."""
+
+    def __init__(self, path: str | Path) -> None:
+        self._db = sqlite3.connect(str(path), isolation_level=None)
+        self._db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS pulses (bot_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS commands (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                command_id TEXT NOT NULL UNIQUE,
+                bot_id TEXT NOT NULL,
+                body TEXT NOT NULL
+            );
+            """
+        )
+
+    def close(self) -> None:
+        self._db.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def send_pulse(self, pulse: Pulse) -> None:
+        self._db.execute(
+            """INSERT INTO pulses VALUES (?, ?)
+            ON CONFLICT (bot_id) DO UPDATE SET body = excluded.body""",
+            [pulse.bot_id, pulse.model_dump_json()],
+        )
+
+    def last_pulse(self, bot_id: str) -> Pulse | None:
+        row = self._db.execute("SELECT body FROM pulses WHERE bot_id = ?", [bot_id]).fetchone()
+        return None if row is None else Pulse.model_validate_json(row[0])
+
+    def send_command(self, command: Command) -> None:
+        self._db.execute(
+            """INSERT INTO commands (command_id, bot_id, body) VALUES (?, ?, ?)
+            ON CONFLICT (command_id) DO NOTHING""",
+            [command.command_id, command.bot_id, command.model_dump_json()],
+        )
+
+    def commands(self, bot_id: str) -> tuple[Command, ...]:
+        rows = self._db.execute("SELECT body FROM commands WHERE bot_id = ? ORDER BY seq", [bot_id])
+        return tuple(Command.model_validate_json(r[0]) for r in rows)
+
+
+__all__ = ["Channel", "Command", "Pulse", "SqliteChannel"]

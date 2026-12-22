@@ -117,6 +117,13 @@ class Executor:
         self._store.add(TrackedOrder(order=order, kind=kind, status=order.status))
         self.sync()
 
+    def cancel_entries(self) -> None:
+        entries = [o for o in self._store.open_orders(OrderKind.ENTRY) if not o.cancel_requested]
+        for tracked in entries:
+            self._request_cancel(tracked)
+        if entries:
+            self.sync()
+
     def cancel_unfilled(self) -> None:
         for tracked in self._store.open_orders(OrderKind.ENTRY, OrderKind.EXIT):
             self._request_cancel(tracked)
@@ -209,9 +216,13 @@ class Executor:
         """Pilnuje, żeby stop-loss obejmował dokładnie całą pozycję."""
         if self._store.open_orders(OrderKind.EXIT):
             return
-        for stop in self._store.open_orders(OrderKind.STOP):
-            if stop.status is OrderStatus.SUBMITTED:
-                self._venue.submit(stop.order)
+        unsent = [
+            s for s in self._store.open_orders(OrderKind.STOP) if s.status is OrderStatus.SUBMITTED
+        ]
+        if (unsent or self._store.position() != self._covered()) and self._emergency_open():
+            return
+        for stop in unsent:
+            self._venue.submit(stop.order)
         self._refresh()
 
         position = self._store.position()
@@ -236,6 +247,12 @@ class Executor:
         stop = self._new_stop(entry, missing, number=len(earlier))
         self._store.add(stop)
         self._venue.submit(stop.order)
+
+    def _emergency_open(self) -> bool:
+        """Czy ``watchdog`` właśnie zamyka pozycję; nowy stop-loss zablokowałby mu monety."""
+        return any(
+            Order.is_emergency_id(o.client_order_id) for o in self._venue.state().open_orders
+        )
 
     def _covered(self) -> Decimal:
         return sum((s.remaining for s in self._store.open_orders(OrderKind.STOP)), start=ZERO)
@@ -274,6 +291,8 @@ class Executor:
         theirs = {o.client_order_id for o in state.open_orders}
         for client_order_id in sorted(theirs - ours):
             known = self._store.get(client_order_id)
+            if known is None and Order.is_emergency_id(client_order_id):
+                continue
             if known is None:
                 problems.append(f"obce zlecenie na giełdzie: {client_order_id}")
                 continue
@@ -286,8 +305,11 @@ class Executor:
             f"wykonanie bez naszego zlecenia: {f.fill_id}"
             for f in self._store.fills()
             if self._store.get(f.client_order_id) is None
+            and not Order.is_emergency_id(f.client_order_id)
         ]
-        exiting = bool(self._store.open_orders(OrderKind.EXIT))
+        exiting = bool(self._store.open_orders(OrderKind.EXIT)) or any(
+            Order.is_emergency_id(i) for i in theirs
+        )
         covered = self._covered()
         # Resztki poniżej minimum giełdy nie da się objąć zleceniem.
         if not exiting and position - covered >= self._instrument.min_quantity:

@@ -76,6 +76,16 @@ class OrderStore:
     def __exit__(self, *_: object) -> None:
         self.close()
 
+    def rejections_in_row(self) -> int:
+        """Ile ostatnich zleceń giełda odrzuciła, licząc od ostatniego przyjętego."""
+        count = 0
+        for tracked in reversed(self.orders()):
+            if tracked.status is OrderStatus.REJECTED:
+                count += 1
+            elif tracked.status is not OrderStatus.SUBMITTED:
+                break
+        return count
+
     def version(self) -> int:
         """Rośnie przy każdej zmianie zapisu w tym połączeniu."""
         return self._db.total_changes

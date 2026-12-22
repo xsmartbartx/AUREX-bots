@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from aurex_bots.core import ConfigurationError, FixedClock, OrderStatus
+from aurex_bots.core import ConfigurationError, FixedClock, Order, OrderStatus
 from aurex_bots.execution import (
     Executor,
     OrderKind,
@@ -366,3 +366,38 @@ def test_paper_venue_is_a_venue() -> None:
         )
         assert executor.sync()
         assert executor.equity() == CASH
+
+
+def test_cancel_entries_leaves_exits_and_stops_alone() -> None:
+    rig = Rig()
+    rig.executor.submit(entry(quantity="0.02"))
+    rig.tick("100000", size="0.01")
+    assert rig.position == Decimal("0.01")
+    rig.executor.cancel_entries()
+    rig.tick("100000")
+    assert rig.position == rig.protected() == Decimal("0.01")
+    before = rig.paper.state()
+    rig.executor.submit(closing(quantity="0.01"))
+    rig.executor.cancel_entries()
+    rig.tick("100000")
+    assert before.position > rig.position == 0
+
+
+def test_no_new_stop_while_the_watchdog_is_closing() -> None:
+    rig = Rig()
+    rig.executor.submit(entry())
+    rig.tick("100000")
+    (stop,) = rig.stops()
+    rig.paper.cancel(stop.client_order_id)
+    emergency = Order.emergency_id_for("1")
+    rig.paper.submit(closing(client_order_id=emergency, quantity="0.015"))
+    for _ in range(3):
+        rig.quote("98000")  # poniżej limitu: zamknięcie czeka
+        rig.executor.sync()
+    assert rig.stops() == []
+    assert rig.executor.mismatches == ()
+    rig.tick("100000")
+    rig.tick("100000")
+    rig.tick("100000")
+    # Strażnik skończył, a reszta pozycji znów ma ochronę.
+    assert rig.position == rig.protected() == Decimal("0.005")

@@ -59,7 +59,7 @@ jobs:
       - name: Pokrycie modułów krytycznych (90%)
         run: >
           uv run coverage report
-          --include="src/aurex_bots/core/*,src/aurex_bots/risk/*,src/aurex_bots/execution/*,src/aurex_bots/ledger/*"
+          --include="src/aurex_bots/core/*,src/aurex_bots/risk/*,src/aurex_bots/execution/*,src/aurex_bots/ledger/*,src/aurex_bots/watchdog/*"
           --fail-under=90
 
   security:

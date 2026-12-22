@@ -60,7 +60,7 @@ uzgadnianie porównuje dwa zapisy, tak jak będzie z prawdziwą giełdą.
   zlecenia wyjścia trzeba go zdjąć, najwyżej na 60 s.
 - **Resztki.** Pozycji mniejszej niż minimum giełdy nie da się objąć stop-lossem ani sprzedać.
 - **Odrzucony stop-loss.** Po trzech odrzuceniach moduł przestaje próbować i zgłasza
-  rozbieżność. Zamknięcie takiej pozycji to zadanie `watchdog` (krok 12).
+  rozbieżność. Taką pozycję po 2 minutach zamyka [`watchdog`](watchdog.md).
 - **Tempo anulowania zleceń.** Kontrola zapowiedziana w [`compliance.md`](compliance.md)
   jeszcze nie istnieje; dojdzie najpóźniej z adapterem live.
 - **Tylko spot i pozycje długie.** Perpetual wymaga innego rozliczania i osobnego adaptera.

@@ -208,6 +208,9 @@ class NautilusBot(NautilusStrategy):
         )
         self._wake_after_latency()
 
+    def cancel_entries(self) -> None:
+        self._cancel({i: o for i, o in self._orders.items() if not o.reduce_only})
+
     def cancel_unfilled(self) -> None:
         self._cancel(self._orders)
 

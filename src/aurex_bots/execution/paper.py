@@ -11,14 +11,17 @@ Zasady wykonania są ostrożne:
   wykona się po pierwszej dostępnej cenie, nawet dużo gorszej.
 
 Stan (gotówka, monety, zlecenia, wykonania) jest w pliku SQLite i przeżywa restart, tak jak
-przeżywa go prawdziwa giełda. To osobny plik niż dziennik modułu wykonania, bo rekonsyliacja
-ma sens tylko między dwoma niezależnymi zapisami.
+przeżywa go prawdziwa giełda. Z jednego pliku może korzystać kilka procesów, np. bot i
+``watchdog``: każda zmiana zaczyna się od blokady i odczytu bieżącego stanu. To
+osobny plik niż zapis modułu wykonania, bo rekonsyliacja ma sens tylko między dwoma
+niezależnymi zapisami.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -86,16 +89,18 @@ class PaperVenue:
         self._adv = adv_notional
         self._db = sqlite3.connect(str(path), isolation_level=None)
         self._db.execute("CREATE TABLE IF NOT EXISTS book (id INTEGER PRIMARY KEY, body TEXT)")
-        row = self._db.execute("SELECT body FROM book WHERE id = 1").fetchone()
-        if row is None:
-            self._book = _Book(instrument_id=instrument.instrument_id, cash=starting_cash)
-            self._save(self._book)
-        else:
-            self._book = _Book.model_validate_json(row[0])
-            if self._book.instrument_id != instrument.instrument_id:
-                self.close()
-                msg = f"Plik {path} należy do {self._book.instrument_id}"
-                raise ConfigurationError(msg)
+        opening = _Book(instrument_id=instrument.instrument_id, cash=starting_cash)
+        self._db.execute(
+            "INSERT INTO book VALUES (1, ?) ON CONFLICT (id) DO NOTHING",
+            [opening.model_dump_json()],
+        )
+        self._version = -1
+        self._book = opening
+        self._reload()
+        if self._book.instrument_id != instrument.instrument_id:
+            self.close()
+            msg = f"Plik {path} należy do {self._book.instrument_id}"
+            raise ConfigurationError(msg)
 
     def close(self) -> None:
         self._db.close()
@@ -112,8 +117,11 @@ class PaperVenue:
         if order.instrument_id != self._instrument.instrument_id:
             msg = f"Subkonto paper nie handluje {order.instrument_id}"
             raise ConfigurationError(msg)
-        if self.order(order.client_order_id) is not None:
-            return
+        with self._exclusive():
+            if self.order(order.client_order_id) is None:
+                self._accept(order)
+
+    def _accept(self, order: Order) -> None:
         reason = self._rejection(order)
         accepted = VenueOrder(
             client_order_id=order.client_order_id,
@@ -132,21 +140,21 @@ class PaperVenue:
         self._update(orders=(*self._book.orders, resting))
 
     def cancel(self, client_order_id: str) -> None:
-        self._replace_orders(
-            {
-                r.order.client_order_id: r.order.model_copy(update={"status": OrderStatus.CANCELED})
-                for r in self._book.orders
-                if r.order.client_order_id == client_order_id and r.order.is_open
-            }
-        )
+        with self._exclusive():
+            order = self.order(client_order_id)
+            if order is not None and order.is_open:
+                canceled = order.model_copy(update={"status": OrderStatus.CANCELED})
+                self._update(orders=self._with_orders({client_order_id: canceled}))
 
     def order(self, client_order_id: str) -> VenueOrder | None:
+        self._reload()
         return next(
             (r.order for r in self._book.orders if r.order.client_order_id == client_order_id),
             None,
         )
 
     def state(self) -> VenueState:
+        self._reload()
         return VenueState(
             as_of=self._clock.now(),
             cash=self._book.cash,
@@ -155,6 +163,7 @@ class PaperVenue:
         )
 
     def fills(self, *, after: int) -> Sequence[Fill]:
+        self._reload()
         return self._book.fills[after:]
 
     # --- rynek ---------------------------------------------------------------------------
@@ -163,6 +172,12 @@ class PaperVenue:
         """Dopasowuje aktywne zlecenia do nowego kwotowania."""
         if quote.instrument_id != self._instrument.instrument_id:
             return
+        self._reload()
+        if any(r.order.is_open for r in self._book.orders):
+            with self._exclusive():
+                self._match(quote)
+
+    def _match(self, quote: Quote) -> None:
         available = {OrderSide.BUY: quote.ask_size, OrderSide.SELL: quote.bid_size}
         for resting in self._book.orders:
             order = resting.order
@@ -257,21 +272,35 @@ class PaperVenue:
             for r in self._book.orders
         )
 
-    def _replace_orders(self, changed: dict[str, VenueOrder]) -> None:
-        if changed:
-            self._update(orders=self._with_orders(changed))
-
     def _update(self, **changes: object) -> None:
         # Walidacja przed zapisem: ujemna gotówka lub monety to błąd symulacji, nie stan.
-        updated = _Book.model_validate({**dict(self._book), **changes})
-        self._save(updated)
-        self._book = updated
+        self._book = _Book.model_validate({**dict(self._book), **changes})
 
-    def _save(self, book: _Book) -> None:
-        self._db.execute(
-            "INSERT INTO book VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body",
-            [book.model_dump_json()],
-        )
+    def _reload(self) -> None:
+        """Czyta stan, jeśli od ostatniego odczytu zmienił go inny proces."""
+        version = self._db.execute("PRAGMA data_version").fetchone()[0]
+        if version != self._version:
+            body = self._db.execute("SELECT body FROM book WHERE id = 1").fetchone()[0]
+            self._book = _Book.model_validate_json(body)
+            self._version = version
+
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """Zmiana stanu widoczna dla innych w całości albo wcale."""
+        self._db.execute("BEGIN IMMEDIATE")
+        self._reload()
+        before = self._book
+        try:
+            yield
+            if self._book is not before:
+                self._db.execute(
+                    "UPDATE book SET body = ? WHERE id = 1", [self._book.model_dump_json()]
+                )
+            self._db.execute("COMMIT")
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            self._book = before
+            raise
 
 
 def _is_buy(order: VenueOrder) -> bool:

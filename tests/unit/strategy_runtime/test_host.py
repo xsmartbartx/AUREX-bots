@@ -53,6 +53,9 @@ class FakePort:
         self.calls.append("submit")
         self.orders.append(order)
 
+    def cancel_entries(self) -> None:
+        self.calls.append("cancel_entries")
+
     def cancel_unfilled(self) -> None:
         self.calls.append("cancel")
 
@@ -298,3 +301,19 @@ def test_rate_limit_remembers_orders_from_before_the_restart() -> None:
         rig = Rig(memory=HostMemory(order_times=(moment,) * 10))
         rig.day(OPEN)
         assert len(rig.port.orders) == orders
+
+
+def test_pause_cancels_entries_that_have_not_filled_yet() -> None:
+    rig = Rig()
+    rig.day(OPEN)
+    rig.host.on_price()
+    assert "cancel_entries" not in rig.port.calls
+    rig.host.kill_switch.engage_account(
+        KillSwitchLevel.PAUSE_ACCOUNT, trigger="test", initiator=Initiator.USER_CONSOLE
+    )
+    rig.host.on_price()
+    assert rig.port.calls[-1] == "cancel_entries"
+    rig = Rig()
+    rig.host.kill_switch.pause_bot("trend-btc-01", trigger="test", initiator=Initiator.USER_CONSOLE)
+    rig.host.on_price()
+    assert rig.port.calls == ["cancel_entries"]

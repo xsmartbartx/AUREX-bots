@@ -30,5 +30,7 @@ mogą zawierać prompt injection. Żaden z tych komponentów nie może samodziel
 ## Konsekwencje
 
 - Każda odmowa ma listę sprawdzonych limitów i powód, który trafia do `ledger`.
+- Wyjątek: `watchdog` może sprzedać całą pozycję bez decyzji `risk`, gdy bot nie działa. Składa
+  tylko zlecenia `reduce_only`, a otworzyć pozycji nie umie.
 - Moduły krytyczne (`core`, `risk`, `execution`) wymagają 90% pokrycia testami; `risk` i
   `execution` mają testy własności.

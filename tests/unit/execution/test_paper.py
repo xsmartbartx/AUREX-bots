@@ -260,3 +260,50 @@ class TestLifecycle:
         perpetual = f.instrument(type="perpetual")
         with pytest.raises(ConfigurationError, match="spot"):
             PaperVenue(":memory:", instrument=perpetual, costs=costs(), **options)
+
+
+def test_two_processes_share_one_exchange(clock: FixedClock, tmp_path: Path) -> None:
+    path = str(tmp_path / "venue.sqlite")
+    bot, guard = paper(clock, path), paper(clock, path)
+    bot.submit(entry())
+    assert guard.state().open_orders == bot.state().open_orders
+    guard.on_quote(quote(clock, "100000", bid_size="0.01", ask_size="0.01"))
+    bot.on_quote(quote(clock, "100000"))
+    assert len(guard.fills(after=0)) == 2
+    assert bot.state().position == guard.state().position == Decimal("0.02")
+    # Ten sam stan po obu stronach: druga sprzedaż tych samych monet jest odrzucana.
+    bot.submit(closing("a"))
+    guard.submit(closing("b"))
+    statuses = [guard.order(closing(i).client_order_id) for i in ("a", "b")]
+    assert [o and o.status for o in statuses] == [OrderStatus.ACCEPTED, OrderStatus.REJECTED]
+
+
+def test_failed_change_leaves_the_exchange_untouched(
+    clock: FixedClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(tmp_path / "venue.sqlite")
+    venue, other = paper(clock, path), paper(clock, path)
+
+    def broken(*_: object) -> str:
+        msg = "awaria"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(venue, "_rejection", broken)
+    with pytest.raises(RuntimeError, match="awaria"):
+        venue.submit(entry())
+    assert venue.state().open_orders == other.state().open_orders == ()
+    other.submit(entry())
+    assert len(venue.state().open_orders) == 1
+
+
+def test_half_done_change_is_rolled_back(clock: FixedClock, tmp_path: Path) -> None:
+    venue = paper(clock, str(tmp_path / "venue.sqlite"))
+
+    def broken() -> None:
+        with venue._exclusive():
+            venue._update(cash=Decimal(1))
+            raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        broken()
+    assert venue.state().cash == CASH

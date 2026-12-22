@@ -33,7 +33,7 @@ class Baseline:
 @dataclass(frozen=True, slots=True)
 class LedgerFill:
     fill: Fill
-    #: ``entry``, ``exit`` albo ``stop``.
+    #: ``entry``, ``exit``, ``stop`` albo ``emergency`` (zamknięcie przez ``watchdog``).
     purpose: str
 
 
@@ -125,6 +125,10 @@ class BotLedger:
         now = self._clock.now()
         self._append(EventKind.MISMATCH, new_id("rec"), now, {"problems": list(problems)})
 
+    def record_command(self, command_id: str, at: datetime, body: Mapping[str, object]) -> None:
+        """Polecenie z zewnątrz, zapisane po wykonaniu."""
+        self._append(EventKind.COMMAND, command_id, at, body)
+
     # --- pamięć po restarcie --------------------------------------------------------------
 
     def baseline(self) -> Baseline | None:
@@ -141,12 +145,24 @@ class BotLedger:
         events = self._ledger.events(EventKind.KILL_SWITCH, bot_id=self._bot_id)
         return tuple(KillSwitchEvent.model_validate(e.body) for e in events)
 
+    def has_command(self, command_id: str) -> bool:
+        return self._ledger.has(EventKind.COMMAND, key=command_id, bot_id=self._bot_id)
+
     def order_times(self, since: datetime) -> tuple[datetime, ...]:
         """Chwile decyzji, z których od ``since`` powstały zlecenia."""
         decisions = self._ledger.events(EventKind.DECISION, bot_id=self._bot_id, since=since)
         return tuple(
             e.occurred_at for e in decisions if e.body["decision"]["outcome"] != "rejected"
         )
+
+    def watched_since(self) -> datetime | None:
+        """Świece zamknięte po tej chwili nie mają jeszcze decyzji strategii."""
+        kinds = (EventKind.BOT_STARTED, EventKind.EQUITY)
+        events = list(self._ledger.events(*kinds, bot_id=self._bot_id))
+        decided = [e.occurred_at for e in events if e.kind is EventKind.EQUITY]
+        if decided:
+            return max(decided)
+        return min((e.occurred_at for e in events), default=None)
 
     def fills(self) -> tuple[LedgerFill, ...]:
         return load_fills(self._ledger, self._bot_id)

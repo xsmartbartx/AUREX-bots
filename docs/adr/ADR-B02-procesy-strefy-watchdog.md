@@ -20,6 +20,13 @@ nie mogą być osiągalne z części systemu wystawionej do internetu.
 Na start: Docker Compose na dedykowanym serwerze w UE, `watchdog` na drugim serwerze. Czas
 synchronizowany przez chrony.
 
+## Uzupełnienie z 22.12.2026: strażnik przed zakupem drugiego serwera
+
+Strażnik powstał jako osobny program z własnym dziennikiem, strumieniem cen i odczytem konta.
+Na etapie paper działa na tym samym komputerze i łączy się z botem przez plik. Kod strażnika
+zna tylko interfejs kanału (`Channel`) i konta (`AccountGuard`), więc przejście na drugi serwer
+oznacza nowe implementacje tych dwóch elementów, a nie zmianę reguł.
+
 ## Konsekwencje
 
 - Dwa serwery od fazy F2 (koszt do ujęcia w budżecie miesięcznym).

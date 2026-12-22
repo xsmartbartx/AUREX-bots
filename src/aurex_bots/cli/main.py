@@ -1,6 +1,6 @@
-"""Komendy ``aurex-bots``: dane Krakena, historia świec, koszty, backtest i dziennik bota.
+"""Komendy ``aurex-bots``: dane Krakena, historia, koszty, backtest, bot na niby i dziennik.
 
-Tylko dane publiczne i obliczenia lokalne. Żadna komenda nie składa zleceń.
+Tylko dane publiczne i obliczenia lokalne. Zlecenia trafiają wyłącznie na giełdę na niby.
 """
 
 from __future__ import annotations
@@ -8,28 +8,24 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
+from aurex_bots.cli.context import Context
+from aurex_bots.cli.live import LEVELS, cmd_halt, cmd_paper_run, cmd_watchdog_run
 from aurex_bots.core import (
     AurexBotsError,
-    Clock,
     Liquidity,
     OrderSide,
     Quote,
-    SystemClock,
     ensure_utc,
     load_fee_schedule,
 )
 from aurex_bots.integration.kraken import (
     KrakenApiError,
-    KrakenRestClient,
-    KrakenWsClient,
     Subscription,
     instrument_id_for,
 )
@@ -65,19 +61,6 @@ DEFAULT_FEES = Path("config/fees/kraken-spot.yaml")
 DEFAULT_ASSUMPTIONS = Path("config/costs/kraken-spot.example.yaml")
 #: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
 DEFAULT_OHLCVT_PAIRS = {"XBTUSD": "BTC/USD.KRAKEN", "ETHUSD": "ETH/USD.KRAKEN"}
-
-
-@dataclass
-class Context:
-    """Zależności komend; testy podmieniają zegar, klienta REST i wyjście."""
-
-    clock: Clock = field(default_factory=SystemClock)
-    rest_factory: Callable[[], KrakenRestClient] = KrakenRestClient
-    ws_factory: Callable[[Sequence[Subscription]], KrakenWsClient] = KrakenWsClient
-    out: TextIO = field(default_factory=lambda: sys.stdout)
-
-    def echo(self, text: str = "") -> None:
-        print(text, file=self.out, flush=True)
 
 
 # --- pomocnicze -------------------------------------------------------------------------
@@ -555,6 +538,35 @@ def _add_ledger(groups: Any) -> None:
         command.add_argument("--ledger", type=Path, required=True, help="…/ledger.sqlite")
 
 
+def _add_paper(groups: Any) -> None:
+    paper = groups.add_parser("paper", help="bot na prawdziwych cenach, zlecenia na niby")
+    paper_commands = paper.add_subparsers(dest="command", required=True)
+    run = paper_commands.add_parser("run", help="uruchom bota (Ctrl+C zatrzymuje)")
+    run.set_defaults(func=cmd_paper_run)
+    halt = paper_commands.add_parser("halt", help="kill switch: pauza albo zamknięcie pozycji")
+    levels = "1 pauza bota, 2 pauza konta, 3 zamknięcie pozycji"
+    halt.add_argument("--level", choices=sorted(LEVELS), required=True, help=levels)
+    halt.add_argument("--reason", required=True)
+    halt.set_defaults(func=cmd_halt)
+
+    watchdog = groups.add_parser("watchdog", help="niezależny strażnik bota")
+    watchdog_commands = watchdog.add_subparsers(dest="command", required=True)
+    guard = watchdog_commands.add_parser("run", help="uruchom strażnika w osobnym procesie")
+    guard.add_argument("--limits", type=Path, default=Path("config/watchdog.yaml"))
+    guard.set_defaults(func=cmd_watchdog_run)
+
+    for command in (run, halt, guard):
+        command.add_argument("--bot", type=Path, required=True, help="konfiguracja, etap paper")
+        command.add_argument("--dir", type=Path, default=Path("data/paper"))
+    for command in (run, guard):
+        command.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))
+        command.add_argument("--assumptions", type=Path, default=DEFAULT_ASSUMPTIONS)
+        command.add_argument("--fees", type=Path, default=DEFAULT_FEES)
+        command.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS)
+        command.add_argument("--cash", type=Decimal, default=Decimal(10_000), help="na start")
+        command.add_argument("--seconds", type=float, help="domyślnie bez końca")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aurex-bots", description=__doc__)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="plik DuckDB z historią")
@@ -564,6 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_costs(groups)
     _add_backtest(groups)
     _add_ledger(groups)
+    _add_paper(groups)
     return parser
 
 

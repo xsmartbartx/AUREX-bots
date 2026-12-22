@@ -1,0 +1,58 @@
+# Badanie trendu i powrotu do średniej na kontraktach perpetual, w obie strony.
+#
+# Odpowiada karcie docs/strategies/perpetual-study-2026-12.md, zapisanej przed pobraniem cen
+# kontraktów i przed pierwszym backtestem. Zmiana dat, wariantów, kosztów, składu wykluczeń lub
+# progów po obejrzeniu wyniku to nowe badanie: nowe wersje strategii i kolejne próby.
+card: docs/strategies/perpetual-study-2026-12.md
+market: perpetual
+capital: 10000                 # USD na cały koszyk; założenie
+risk_per_trade_pct: 0.10
+research: { start: 2022-07-01, end: 2025-12-21 }   # dzień `end` już nie należy do okresu
+frozen: { start: 2025-12-21, end: 2026-12-21 }     # backtest odmówi, gdy dostanie te dane
+second_half_from: 2024-04-01
+universe:
+  max_instruments: 20
+  min_daily_turnover: 1000000  # USD, średnia z lookback_days
+  lookback_days: 90
+  min_active_days: 80
+  excluded:
+    # waluty
+    - [AUD, CHF, EUR, GBP, JPY]
+    # stablecoiny
+    - [TUSD, USDC, USDT]
+    # złoto
+    - [PAXG, XAUT]
+    # akcje
+    - [GLDX, QQQX, SPYX]
+    # indeksy i kurs monety do monety
+    - [DEFI, ETHBTC, LCAP]
+execution:
+  entry_limit_pct: 0.5         # o tyle cena wejścia może być gorsza od ceny decyzji
+  stop_extra_bps: 50           # dodatkowy poślizg stop-lossa
+  delisted_after_days: 3
+  delisted_haircut_pct: 10
+  trim_above: 1.2              # wielokrotność limitu ekspozycji, od której przycinamy pozycje
+costs:                         # kontrakty poza config/costs/kraken-futures.yaml
+  half_spread_bps: 10
+  slippage: { base_bps: 10, impact_bps: 60 }
+  latency_ms: 500
+  source: "Połowa spreadu 22.12.2026 dla 20 kontraktów o największym obrocie: mediana 1,6, najwyżej 10,6 bps, w górę do 10, bo dawniej spready były szersze; poślizg jak w badaniu na spocie"
+strategies:
+  - name: donchian_long_short
+    version: "0.1.0"
+    card: docs/strategies/perpetual-study-2026-12.md
+    base: { entry_days: 50, atr_days: 20, stop_atr: 3 }
+    grid: { entry_days: [20, 50, 100], stop_atr: [2, 3, 4] }
+  - name: reversion_long_short
+    version: "0.1.0"
+    card: docs/strategies/perpetual-study-2026-12.md
+    base: { mean_days: 20, regime_days: 60, max_efficiency: 0.10, entry_sigma: 2, max_holding_days: 10, atr_days: 20, stop_atr: 3 }
+    grid: { entry_sigma: [1.5, 2, 2.5], stop_atr: [2, 3, 4] }
+earlier_trials: 46             # 36 prób ze spotu i 10 z finansowania, doliczane do DSR
+cscv_blocks: 16
+bootstrap_samples: 10000
+bootstrap_seed: 20261222
+criteria:
+  min_dsr: 0.95
+  max_pbo: 0.25
+  min_trades: 200

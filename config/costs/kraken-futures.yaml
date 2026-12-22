@@ -1,0 +1,24 @@
+# Założenia kosztowe dla kontraktów perpetual na Krakenie, tylko do backtestu.
+#
+# Opłaty są w config/fees/kraken-futures.yaml. Finansowanie bierze się godzina po godzinie z
+# historii stawek, więc funding_rate_per_8h zostaje zerem. Pozostałe kontrakty mają wspólne
+# założenia w pliku badania.
+
+instruments:
+  - instrument_id: BTC/USD-PERP.KRAKEN
+    instrument_type: perpetual
+    volume_30d: 0            # nowy rachunek: najniższy próg opłat
+    half_spread_bps: 2
+    slippage: { base_bps: 3, impact_bps: 60 }
+    latency_ms: 500
+    funding_rate_per_8h: 0
+    source: "Połowa spreadu 22.12.2026: 0,11 bps, w górę do 2, bo dawniej spready były szersze; poślizg to założenie startowe"
+
+  - instrument_id: ETH/USD-PERP.KRAKEN
+    instrument_type: perpetual
+    volume_30d: 0
+    half_spread_bps: 2
+    slippage: { base_bps: 3, impact_bps: 60 }
+    latency_ms: 500
+    funding_rate_per_8h: 0
+    source: "Połowa spreadu 22.12.2026: 0,34 bps, w górę do 2, bo dawniej spready były szersze; poślizg to założenie startowe"

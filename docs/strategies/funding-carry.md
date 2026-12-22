@@ -123,6 +123,24 @@ Dopisane 22.12.2026 przy budowie symulatora, **przed pobraniem historii finansow
 4. Komenda pobierająca dane odrzuca wszystko od 21.12.2025, zanim cokolwiek zapisze, i pokazuje
    tylko liczbę wierszy. Okresu zamrożonego nie ma więc nawet w lokalnej bazie.
 
+Dopisane 22.12.2026 po pobraniu danych i kontroli ich jakości, **przed policzeniem wyniku**:
+
+5. API oddaje stawki tylko z ostatniego roku. Pełna historia pochodzi z
+   [archiwum Krakena](https://support.kraken.com/articles/export-historical-funding-rates). W 87
+   wspólnych godzinach oba źródła podają to samo.
+6. Do 29.09.2022 stawka obowiązywała przez cztery godziny, a archiwum ma dla nich jeden wiersz.
+   Jest to stawka za godzinę, więc symulacja nalicza ją w każdej z czterech godzin. Tak
+   [opisuje ją Kraken](https://support.mtf.kraken.com/hc/en-us/articles/7009378818333) przy
+   starszym typie kontraktów. Potwierdzają to ceny minutowe BTC z pięciu dni czerwca 2022: stawka
+   to 1/8 średniej premii kontraktu, jak w tamtym opisie.
+7. **W badanym okresie, po 29.09.2022, ta sama premia dawała stawkę trzy razy niższą niż dziś.** Z cen
+   minutowych BTC wychodzi 1/24 premii na godzinę we wszystkich sześciu sprawdzonych pięciodniowych
+   próbkach, od listopada 2022 do grudnia 2025. Dziś (21–22.12.2026) jest to 1/8, zgodnie z obecną specyfikacją.
+   Kiedy zasada się zmieniła, nie sprawdzałem, bo to okres zamrożony. Historia opisuje więc rynek o
+   innych zasadach niż dzisiejszy i to ogranicza wnioski w obie strony: stawki mogą być wyższe,
+   ale premia szybciej znika.
+8. Braki: 7 godzin bez stawki na każdej monecie i 21–22 godziny bez transakcji na spocie z 32 592.
+
 ## Co wiem przed uruchomieniem
 
 - Z literatury: premia była wysoka w hossach 2021 i 2024, a niska w bessie 2022.

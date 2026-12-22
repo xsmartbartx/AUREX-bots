@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -14,6 +16,7 @@ from aurex_bots.integration.kraken import (
     KrakenParseError,
     KrakenTransportError,
 )
+from aurex_bots.integration.kraken.futures import parse_funding_csv, read_funding_archive
 
 PERP = "BTC/USD-PERP.KRAKEN"
 START = datetime(2024, 1, 1, tzinfo=UTC)
@@ -123,3 +126,38 @@ def test_server_errors_are_retried_then_reported() -> None:
     with client(handle) as kraken, pytest.raises(KrakenTransportError, match="2 próbach"):
         kraken.funding("PF_XBTUSD", PERP)
     assert len(calls) == 2
+
+
+ARCHIVE = """timestamp,tradeable,absolute_rate,relative_rate
+2022-09-29 08:00:00,PF_XBTUSD,0.40,0.00002
+2022-09-29 12:00:00,PF_XBTUSD,-0.10,-1.17048958333E-7
+2022-09-29 13:00:00,PF_XBTUSD,0.20,0.00001
+2022-09-29 15:00:00,PF_XBTUSD,0.30,0.000015
+"""
+
+
+def test_archive_spreads_old_four_hour_periods_over_hours(tmp_path: Path) -> None:
+    path = tmp_path / "funding.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("exports/PF_XBTUSD.csv", ARCHIVE)
+    rates = read_funding_archive(path, "PF_XBTUSD", PERP)
+    # Cztery godziny po 0,40, potem co godzinę; brakująca 14:00 zostaje luką.
+    assert [(r.start.hour, r.rate) for r in rates] == [
+        *((hour, Decimal("0.40")) for hour in (8, 9, 10, 11)),
+        (12, Decimal("-0.10")),
+        (13, Decimal("0.20")),
+        (15, Decimal("0.30")),
+    ]
+    assert rates[4].relative_rate == Decimal("-1.17048958333E-7")
+
+
+def test_damaged_archive_is_reported(tmp_path: Path) -> None:
+    path = tmp_path / "funding.zip"
+    with pytest.raises(KrakenParseError, match=r"PF_XBTUSD\.csv"):
+        read_funding_archive(path, "PF_XBTUSD", PERP)
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("exports/OTHER.csv", ARCHIVE)
+    with pytest.raises(KrakenParseError, match=r"PF_XBTUSD\.csv"):
+        read_funding_archive(path, "PF_XBTUSD", PERP)
+    with pytest.raises(KrakenParseError, match="archiwum"):
+        parse_funding_csv("timestamp,other\n2024-01-01 00:00:00,1\n", PERP)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -131,13 +132,25 @@ def test_carry_pipeline_from_exchange_to_report(ctx: Context, tmp_path: Path) ->
     assert rates[1].rate == Decimal(1)
     assert rates[1].relative_rate == Decimal("0.00002")
 
+    # Te same stawki z archiwum niczego nie zmieniają.
+    archive = tmp_path / "funding.zip"
+    lines = [f"{r.start:%Y-%m-%d %H:%M:%S},PF_XBTUSD,{r.rate},{r.relative_rate}" for r in rates]
+    late = f"{END:%Y-%m-%d %H:%M:%S},PF_XBTUSD,9,9"
+    with zipfile.ZipFile(archive, "w") as file:
+        header = "timestamp,tradeable,absolute_rate,relative_rate"
+        file.writestr("exports/PF_XBTUSD.csv", "\n".join([header, *lines, late]))
+    load = [*base, "fetch", "--study", str(study), "--funding-archive", str(archive)]
+    assert main(load, ctx) == 0
+    with MarketStore(db) as store:
+        assert store.funding_rates(PERP, end=far) == rates
+
     assert main(run, ctx) == 0
     report = out.read_text(encoding="utf-8")
     assert "okno 14 dni, wejście od 10%" in report
     assert "godzin bez stawki finansowania: 0" in report
-    lines = fills.read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 5  # nagłówek i cztery zlecenia jednej pozycji
-    assert lines[1].startswith("2024-01-10T01:00:00+00:00,BTC/USD.KRAKEN,buy,")
+    orders = fills.read_text(encoding="utf-8").splitlines()
+    assert len(orders) == 5  # nagłówek i cztery zlecenia jednej pozycji
+    assert orders[1].startswith("2024-01-10T01:00:00+00:00,BTC/USD.KRAKEN,buy,")
 
 
 def test_study_must_use_the_drawdown_limit_from_policy(ctx: Context, tmp_path: Path) -> None:

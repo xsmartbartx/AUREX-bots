@@ -6,9 +6,13 @@ Tylko odczyt i bez kluczy. Kształt odpowiedzi według https://docs.kraken.com/a
 
 from __future__ import annotations
 
+import csv
+import io
 import time
+import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Self
 
 import httpx
@@ -19,6 +23,10 @@ from aurex_bots.integration.kraken.http import KrakenHttp
 
 FUTURES_URL = "https://futures.kraken.com"
 _HOUR = timedelta(hours=1)
+#: Od tej chwili stawka zmienia się co godzinę; wcześniej co cztery godziny.
+#: https://support.mtf.kraken.com/hc/en-us/articles/7009378818333
+_HOURLY_FUNDING_SINCE = datetime(2022, 9, 29, 12, tzinfo=UTC)
+_OLD_FUNDING_HOURS = 4
 #: Tyle godzin prosimy naraz. Kraken nie podaje limitu; `more_candles` mówi, że go przekroczyliśmy.
 _PAGE_HOURS = 1000
 
@@ -56,6 +64,45 @@ def parse_funding(payload: Any, instrument_id: str) -> list[FundingRate]:
         msg = f"Nie da się odczytać stawek finansowania {instrument_id}: {exc}"
         raise KrakenParseError(msg) from exc
     return sorted(rates, key=lambda r: r.start)
+
+
+def parse_funding_csv(text: str, instrument_id: str) -> list[FundingRate]:
+    """Plik z archiwum Krakena: ``timestamp,tradeable,absolute_rate,relative_rate``, czas UTC.
+
+    Stawka jest zawsze godzinowa, ale do 29.09.2022 obowiązywała przez cztery godziny, a archiwum
+    ma dla nich jeden wiersz. Zwracamy po jednej stawce na godzinę. Brakujących później godzin nie
+    uzupełniamy.
+    """
+    reader = csv.DictReader(io.StringIO(text))
+    rates = []
+    try:
+        for row in reader:
+            start = datetime.fromisoformat(row["timestamp"]).replace(tzinfo=UTC)
+            hours = 1 if start >= _HOURLY_FUNDING_SINCE else _OLD_FUNDING_HOURS
+            rates += [
+                FundingRate(
+                    instrument_id=instrument_id,
+                    start=start + n * _HOUR,
+                    rate=to_decimal(row["absolute_rate"]),
+                    relative_rate=to_decimal(row["relative_rate"]),
+                )
+                for n in range(hours)
+            ]
+    except (KeyError, TypeError, ValueError) as exc:
+        msg = f"Nie da się odczytać archiwum finansowania {instrument_id}: {exc}"
+        raise KrakenParseError(msg) from exc
+    return sorted(rates, key=lambda r: r.start)
+
+
+def read_funding_archive(path: Path, symbol: str, instrument_id: str) -> list[FundingRate]:
+    """Stawki jednego kontraktu z ZIP-a ze strony Krakena, bez rozpakowywania na dysk."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            text = archive.read(f"exports/{symbol}.csv").decode("utf-8")
+    except (OSError, KeyError, UnicodeDecodeError, zipfile.BadZipFile) as exc:
+        msg = f"{path}: brak czytelnego pliku exports/{symbol}.csv ({exc})"
+        raise KrakenParseError(msg) from exc
+    return parse_funding_csv(text, instrument_id)
 
 
 def parse_futures_candles(payload: Any, instrument_id: str, interval_s: int) -> list[Candle]:
@@ -109,7 +156,7 @@ class KrakenFuturesClient:
         self.close()
 
     def funding(self, symbol: str, instrument_id: str) -> list[FundingRate]:
-        """Cała dostępna historia stawek jednego kontraktu."""
+        """Stawki z API: tylko ostatni rok. Starsze są w archiwum (`read_funding_archive`)."""
         return self._http.get(
             "/derivatives/api/v3/historical-funding-rates",
             {"symbol": symbol},
@@ -147,4 +194,11 @@ class KrakenFuturesClient:
         )
 
 
-__all__ = ["FUTURES_URL", "KrakenFuturesClient", "parse_funding", "parse_futures_candles"]
+__all__ = [
+    "FUTURES_URL",
+    "KrakenFuturesClient",
+    "parse_funding",
+    "parse_funding_csv",
+    "parse_futures_candles",
+    "read_funding_archive",
+]

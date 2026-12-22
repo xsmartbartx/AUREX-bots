@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from aurex_bots.cli.context import Context
 from aurex_bots.core import ConfigurationError, load_fee_schedule
+from aurex_bots.integration.kraken.futures import read_funding_archive
 from aurex_bots.market_data import MarketStore
 from aurex_bots.processing import build_cost_model, load_cost_assumptions
 from aurex_bots.quant_lab.carry import CarryHistory, CarryInstrument
@@ -32,12 +33,16 @@ def _warmup_start(config: CarryStudyConfig) -> datetime:
 
 
 def cmd_carry_fetch(args: argparse.Namespace, ctx: Context) -> int:
-    """Pobiera dane tylko do końca okresu badawczego; zamrożonych nie zapisuje ani nie pokazuje."""
+    """Dane tylko do końca okresu badawczego; zamrożonych nie zapisuje ani nie pokazuje."""
     config = load_carry_study(args.study)
     until = config.research.end_ts
     with ctx.futures_factory() as kraken, MarketStore(args.db) as store:
         for leg in config.legs:
-            rates = [r for r in kraken.funding(leg.venue_symbol, leg.perpetual) if r.start < until]
+            if args.funding_archive is None:
+                every = kraken.funding(leg.venue_symbol, leg.perpetual)
+            else:
+                every = read_funding_archive(args.funding_archive, leg.venue_symbol, leg.perpetual)
+            rates = [r for r in every if r.start < until]
             store.upsert_funding(rates)
             first = f"{rates[0].start:%d.%m.%Y %H:%M}" if rates else "brak"
             ctx.echo(f"{leg.perpetual}: stawek finansowania {len(rates)}, od {first}")

@@ -604,6 +604,11 @@ def _add_carry(groups: Any) -> None:
         dest="command", required=True
     )
     fetch = carry.add_parser("fetch", help="historia finansowania i cen perpetuali (publiczna)")
+    fetch.add_argument(
+        "--funding-archive",
+        type=Path,
+        help="ZIP z pełną historią stawek ze strony Krakena; API oddaje tylko ostatni rok",
+    )
     fetch.set_defaults(func=_cmd_carry_fetch)
     run = carry.add_parser("backtest", help="badanie wszystkich wariantów z karty")
     run.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))

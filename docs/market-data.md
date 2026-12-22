@@ -130,6 +130,23 @@ Na najniższym progu opłat (maker 0,40%, taker 0,80%) wejście i wyjście zlece
 1000 USD kosztuje ok. 1,65% nominału. Strategia musi więc zarabiać na transakcji wyraźnie
 więcej, żeby cokolwiek zostało; częsty handel na tym progu jest nieopłacalny.
 
+## Dane perpetuali
+
+Potrzebne do [badania finansowania](strategies/funding-carry.md). Tylko dane publiczne, bez kluczy.
+
+- **Ceny rozliczeniowe** (`mark`), świece 1 h: `futures.kraken.com`, pełna historia od startu kontraktu.
+- **Stawki finansowania**: API oddaje tylko ostatni rok. Starsze są w ZIP-ie na stronie
+  [Export historical funding rates](https://support.kraken.com/articles/export-historical-funding-rates)
+  (serwer `assets-cms.kraken.com`, ok. 110 MB, wszystkie kontrakty). Archiwum nie jest rozpakowywane na
+  dysk.
+- Stawka w archiwum jest zawsze godzinowa. Do 29.09.2022 obowiązywała przez cztery godziny i ma
+  jeden wiersz na taki okres, więc import rozpisuje ją na godziny.
+- Komenda bierze daty z pliku badania i nie zapisuje niczego z okresu zamrożonego.
+
+```bash
+uv run aurex-bots --db data/basket.duckdb carry fetch --funding-archive funding.zip
+```
+
 ## Ograniczenia i co dalej
 
 - **Zmiany po stronie Krakena.** Parsery sprawdza test kontraktowy na prawdziwych
@@ -139,7 +156,7 @@ więcej, żeby cokolwiek zostało; częsty handel na tym progu jest nieopłacaln
   (`ws_v2_messages.jsonl`) trzeba na razie zapisać ręcznie.
 - **TimescaleDB.** Na etapie badań wystarcza plik DuckDB. Stały zapis danych na żywo do
   TimescaleDB wejdzie razem z paper tradingiem (krok 15).
-- **Perpetual.** Klient obsługuje na razie rynek spot. Kraken Futures ma osobne API
-  (`futures.kraken.com`) i dojdzie po decyzji o perpetual.
+- **Perpetual.** Są tylko dane historyczne do badań ([niżej](#dane-perpetuali)). Kwotowania na żywo i
+  zlecenia dojdą po decyzji o perpetual.
 - **Zysk nie jest gwarantowany.** Te narzędzia dają rzetelne dane i uczciwe koszty, żeby
   backtest nie obiecywał więcej, niż rynek da.

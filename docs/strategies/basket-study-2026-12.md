@@ -18,7 +18,8 @@ kapitałem i wspólnymi limitami ryzyka.
 
 Carry na finansowaniu, czwarta rodzina z [dokumentu strategii](../strategies-and-models.md),
 wymaga kontraktów perpetual, a te wchodzą dopiero po pilocie na spot
-([ADR-B05](../adr/ADR-B05-pierwszy-rynek-i-gielda.md)).
+([ADR-B05](../adr/ADR-B05-pierwszy-rynek-i-gielda.md)). Na historii zbadana osobno:
+[`funding-carry.md`](funding-carry.md).
 
 ## Koszyk
 

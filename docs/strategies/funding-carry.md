@@ -157,3 +157,40 @@ Dopisane 22.12.2026 po pobraniu danych i kontroli ich jakości, **przed policzen
 - Awaria albo przerwa techniczna, po której działa tylko jedna noga.
 - Zmiana zasad: Kraken zastrzega, że może zmienić wymagany depozyt w każdej chwili i bez
   uprzedzenia.
+
+## Wynik badania (22.12.2026)
+
+**Strategia nie spełnia 4 z 7 kryteriów, więc nie idzie dalej, a okres zamrożony zostaje
+nieotwarty.** Pełny raport: [`results/funding-carry.md`](results/funding-carry.md).
+
+| Kryterium (wariant bazowy) | Wynik | Próg |
+| --- | ---: | ---: |
+| Deflated Sharpe Ratio nadwyżki | 0,08 | ≥ 0,95 |
+| PBO | 0,57 | < 0,25 |
+| Średnia miesięczna nadwyżka, dolna granica 95% | −0,04% | > 0 |
+| Nadwyżka od 1.03.2024 | 282 USD | > 0 |
+| Nadwyżka od 21.12.2024 | −91 USD | > 0 |
+| Likwidacje i limit obsunięcia | 0 | 0 |
+| Dni z otwartą pozycją | 1079 | ≥ 365 |
+
+1. **Mechanizm działa, ale płaci tyle co bony.** Z 10 000 USD zrobiło się 11 521 USD, czyli ok.
+   4% rocznie po kosztach, przy obsunięciu 1,2%. Ten sam kapitał w bonach skarbowych USA dałby
+   ok. 11 660 USD bez ryzyka giełdy.
+2. **Cała przewaga pochodzi z hossy 2024 r.** (+487 USD ponad bony). Rok 2023 dał +18 USD, rok 2025
+   już −93 USD.
+3. **Cena nie szkodziła.** Rozjazd spot i perpetuala zmienił wynik łącznie o kilka dolarów i ani razu
+   nie doszło do likwidacji. Po wzrostach ceny pozycję trzeba było zmniejszyć dziewięć razy.
+4. **Koszty zabrały jedną czwartą finansowania**: 486 z 2005 USD. Nawet przy opłacie maker 0,40% na
+   spocie nadwyżka to 1,6% rocznie, a bez żadnych kosztów 2,3%.
+5. W dzisiejszym limicie 25% kapitału na grupę monet nadwyżka to ok. 0,4% konta rocznie.
+
+Osiem z dziewięciu wariantów ma dodatnią nadwyżkę, od 0,1 do 1,2% rocznie. PBO 0,57 mówi, że wyboru
+między nimi nie da się obronić danymi, ale nie to przesądziło o wyniku.
+
+**Sprawdzenie niezależne.** Osobny skrypt, bez kodu projektu, policzył z tych samych danych wszystkie
+10 wariantów. Zgadza się każde z 50 zleceń wariantu bazowego, nadwyżka i Sharpe każdego wariantu
+oraz DSR. PBO i przedziału ufności ten skrypt nie liczył.
+
+**Kiedy do tego wrócić.** Od czasu badanego okresu Kraken potroił stawkę przy tej samej premii
+(punkt 7 doprecyzowań), więc przyszłość może wyglądać inaczej niż ta historia. Nowe badanie ma
+sens, gdy uzbiera się co najmniej rok danych na nowych zasadach. Doliczy wtedy te 10 prób.

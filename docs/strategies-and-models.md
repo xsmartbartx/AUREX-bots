@@ -11,7 +11,7 @@
 | Podążanie za trendem | Pozycja w kierunku trendu z kilku horyzontów, wielkość skalowana zmiennością | Długie, wyraźne ruchy | Seria małych strat w konsolidacji |
 | Powrót do średniej | Gra przeciw krótkim wychyleniom, tylko w reżimie bocznym | Rynek w zakresie | Duża strata, gdy zakres pęka |
 | Wybicie z konsolidacji | Wejście przy wzroście zmienności po okresie spokoju | Początki trendów | Fałszywe wybicia |
-| Carry na finansowaniu (krypto) | Pozycja neutralna: spot długo, perpetual krótko, zysk z opłat finansowania | Dodatnie finansowanie | Ryzyko giełdy jako kontrahenta, zmiana znaku opłat |
+| Carry na finansowaniu (krypto) | Pozycja neutralna: spot długo, perpetual krótko, zysk z opłat finansowania | Dodatnie finansowanie | Ryzyko giełdy jako kontrahenta, zmiana znaku opłat; [wynik badania](strategies/funding-carry.md#wynik-badania-22122026) |
 | Zatwierdzone sygnały | Wejścia ze źródeł o statusie „zatwierdzone”, filtrowane meta-modelem | Gdy źródło ma przewagę | Zanik przewagi źródła |
 
 **Modele w wersji 1.**

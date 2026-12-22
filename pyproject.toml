@@ -125,6 +125,7 @@ forbidden_modules = [
     "aurex_bots.strategies",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]
 
@@ -140,6 +141,7 @@ forbidden_modules = [
     "aurex_bots.strategies",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]
 
@@ -155,6 +157,7 @@ forbidden_modules = [
     "aurex_bots.strategies",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]
 
@@ -169,6 +172,7 @@ forbidden_modules = [
     "aurex_bots.strategies",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]
 
@@ -183,6 +187,7 @@ forbidden_modules = [
     "aurex_bots.strategies",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]
 
@@ -197,6 +202,7 @@ forbidden_modules = [
     "aurex_bots.strategies",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]
 
@@ -211,6 +217,7 @@ forbidden_modules = [
     "aurex_bots.market_data",
     "aurex_bots.strategy_runtime",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]
 
@@ -222,6 +229,22 @@ forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.quant_lab",
+    "aurex_bots.execution",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "execution przyjmuje gotowe zlecenia: bez strategii, silnika ryzyka i adapterów"
+type = "forbidden"
+source_modules = ["aurex_bots.execution"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.platform",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
     "aurex_bots.cli",
 ]
 
@@ -232,5 +255,6 @@ source_modules = ["aurex_bots.quant_lab"]
 forbidden_modules = [
     "aurex_bots.integration",
     "aurex_bots.market_data",
+    "aurex_bots.execution",
     "aurex_bots.cli",
 ]

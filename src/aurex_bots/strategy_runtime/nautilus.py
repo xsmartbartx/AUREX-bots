@@ -211,6 +211,9 @@ class NautilusBot(NautilusStrategy):
     def cancel_unfilled(self) -> None:
         self._cancel(self._orders)
 
+    def mismatch_since(self) -> None:
+        """W symulacji jest jeden zapis, więc nie ma się co rozjechać."""
+
     # --- wnętrze -------------------------------------------------------------------------
 
     def _place_stop(self, entry: Order, quantity: Quantity) -> None:

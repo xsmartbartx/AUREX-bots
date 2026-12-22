@@ -62,6 +62,8 @@ uv run aurex-bots history import-ohlcvt Kraken_OHLCVT_Full.zip \
 # 3. Okres po ostatniej paczce: transakcje, z których od razu powstają świece 1 h
 uv run aurex-bots history backfill-trades --instrument BTC/USD --since 2026-10-01 --build 60
 
+#    (przerwane pobieranie wznawia ta sama komenda; wcześniejszy --since wymaga --restart)
+
 # 4. Ostatnie 720 świec prosto z REST (tak samo --interval 240 i 1440)
 uv run aurex-bots history fetch-ohlc --instrument BTC/USD --interval 60
 

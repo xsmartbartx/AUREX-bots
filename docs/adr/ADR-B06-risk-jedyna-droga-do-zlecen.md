@@ -22,11 +22,13 @@ mogą zawierać prompt injection. Żaden z tych komponentów nie może samodziel
 4. Granice są sprawdzane automatycznie przez `import-linter` w CI:
    - `core` nie importuje żadnego innego modułu,
    - `risk` importuje tylko `core`.
-   Przy dodaniu `execution`, `strategy-runtime` i `analysis` dochodzą kontrakty:
-   strategia i `analysis` nie mogą importować `execution`, a `execution` przyjmuje wyłącznie
-   `RiskDecision`.
+   - `strategies`, `strategy_runtime` i `quant_lab` nie importują `execution`,
+   - `execution` importuje tylko `core` i `processing`, a przyjmuje wyłącznie `Order`, który
+     powstaje w `Order.from_decision` i ma status „do wysłania”.
+   Przy dodaniu `analysis` dojdzie taki sam zakaz dla niego.
 
 ## Konsekwencje
 
 - Każda odmowa ma listę sprawdzonych limitów i powód, który trafia do `ledger`.
-- Moduły krytyczne (`core`, `risk`) wymagają 90% pokrycia testami; `risk` ma testy własności.
+- Moduły krytyczne (`core`, `risk`, `execution`) wymagają 90% pokrycia testami; `risk` i
+  `execution` mają testy własności.

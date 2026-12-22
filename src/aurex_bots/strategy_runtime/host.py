@@ -59,6 +59,10 @@ class ExecutionPort(Protocol):
         """Anuluje niewykonane zlecenia wejścia i wyjścia. Nie rusza stop-lossa."""
         ...
 
+    def mismatch_since(self) -> datetime | None:
+        """Od kiedy nasz zapis nie zgadza się z giełdą; ``None``, gdy się zgadza."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class EquityPoint:
@@ -120,7 +124,7 @@ class BotHost:
         self._stopped_out = True
 
     def on_price(self) -> None:
-        """Nowa cena rynkowa: pilnuje limitów strat także między decyzjami strategii."""
+        """Nowa cena rynkowa: pilnuje limitów także między decyzjami strategii."""
         now = self._clock.now()
         if now < self._trade_from:
             return
@@ -201,6 +205,7 @@ class BotHost:
             peak_equity=self._peak,
             kill_level=self.kill_switch.account_level,
             positions=positions,
+            reconciliation_mismatch_since=self._port.mismatch_since(),
         )
         bot_state = BotRiskState(
             bot_id=self._bot.bot_id,

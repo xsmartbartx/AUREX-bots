@@ -11,7 +11,7 @@
 | `strategies` | Moduły | Reguły strategii jako czysta logika: zamknięta świeca na wejściu, propozycja na wyjściu | Znać giełdy, konta ani wielkości pozycji |
 | `strategy-runtime` | Moduły | Uruchamianie botów na silniku; wynikiem jest intencja pozycji, nie zlecenie | Wysyłać zleceń bezpośrednio |
 | `risk` | Moduły, krytyczny | Wielkość pozycji, limity, wyłączniki, kontrola przed każdym zleceniem | Zostać pominięty; zmieniać logiki strategii |
-| `execution` | Moduły, krytyczny | Zlecenia, idempotencja, rekonsyliacja z giełdą, adaptery paper i live | Przyjąć zlecenia bez decyzji `risk` |
+| `execution` | Moduły, krytyczny | Zlecenia, idempotencja, rekonsyliacja z giełdą, adaptery paper i live ([opis](execution.md)) | Przyjąć zlecenia bez decyzji `risk` |
 | `ledger` | Moduły | Niezmienny dziennik zdarzeń, wynik, raporty, eksport do rozliczeń | Nadpisać zdarzenia |
 | `watchdog` | Moduły, osobny host | Nadzór pracy, kill switch, awaryjne zamykanie pozycji | Otworzyć pozycji |
 | `integration` | Platforma | Jedyne wyjście do sieci: adaptery giełd, API AUREX, źródła sygnałów, powiadomienia | Przekazywać surowych odpowiedzi dalej |

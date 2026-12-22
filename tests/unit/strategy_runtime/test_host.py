@@ -36,6 +36,7 @@ class FakePort:
         self.price = Decimal(100_000)
         self.orders: list[Order] = []
         self.calls: list[str] = []
+        self.mismatch: datetime | None = None
 
     def equity(self) -> Decimal:
         return self.cash
@@ -54,6 +55,9 @@ class FakePort:
 
     def cancel_unfilled(self) -> None:
         self.calls.append("cancel")
+
+    def mismatch_since(self) -> datetime | None:
+        return self.mismatch
 
 
 class NextProposal:
@@ -89,7 +93,7 @@ class Rig:
 
     def day(self, proposal: Proposal | None = None, *, instrument_id: str = f.BTC) -> None:
         """Zamyka dobę: przesuwa zegar na północ i podaje świecę."""
-        start = self.clock.now().replace(hour=0)
+        start = self.clock.now().replace(hour=0, minute=0)
         self.clock.advance(start + DAY - self.clock.now())
         self.strategy.next = proposal
         price = self.port.price
@@ -127,6 +131,20 @@ def test_rejected_intent_leaves_a_trace_but_no_order() -> None:
     rig.day(Proposal(action=IntentAction.OPEN, rationale="test", stop_loss=Decimal(110_000)))
     assert rig.port.orders == []
     assert [d.approved for d in rig.host.journal.decisions] == [False]
+
+
+def test_lasting_mismatch_with_the_exchange_pauses_the_account() -> None:
+    rig = Rig()
+    rig.port.mismatch = rig.clock.now()
+    rig.host.on_price()
+    assert rig.host.kill_switch.account_level is KillSwitchLevel.NONE  # chwilowa różnica
+    rig.clock.advance(timedelta(minutes=5))
+    rig.host.on_price()
+    assert rig.host.kill_switch.account_level is KillSwitchLevel.PAUSE_ACCOUNT
+    # Po wyrównaniu pauza zostaje, dopóki właściciel jej nie zdejmie.
+    rig.port.mismatch = None
+    rig.day(OPEN)
+    assert rig.port.orders == []
 
 
 def test_close_sells_whole_position() -> None:

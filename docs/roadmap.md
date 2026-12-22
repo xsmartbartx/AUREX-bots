@@ -33,8 +33,8 @@ flowchart TB
 7. **F1.** Model kosztów: prowizje, spread, poślizg i finansowanie, skalibrowane do cennika giełdy. — _◐ model gotowy, opłaty z cennika Krakena z 21.12.2026 (`config/fees/kraken-spot.yaml`); poślizg to założenie startowe do kalibracji w paper_
 8. **F2.** Integracja NautilusTrader i pierwszy backtest strategii bazowej na naszych danych. — _✓ zrobione: silnik, badanie według karty i raport. Strategia bazowa `time_series_momentum` 0.1.0 nie przeszła bramki B2, wynik: [`strategies/time-series-momentum.md`](strategies/time-series-momentum.md#wynik-badania-21122026)_
 9. **F2.** `risk`: kontrole przed zleceniem, wielkość pozycji, limity, wyłączniki i testy własności. — _✓ zrobione wcześniej (nie zależy od giełdy): silnik ryzyka, kill switch, testy własności_
-10. **F2.** `execution`: adapter paper, idempotencja, rekonsyliacja. — _○ do zrobienia; dopisać: gdy zlecenie wyjścia się nie wykona, przywrócić stop-loss, bo na rynku spot trzeba go anulować przed sprzedażą_
-11. **F2.** `ledger`: dziennik zdarzeń, wynik, raport dzienny. — _○ do zrobienia_
+10. **F2.** `execution`: adapter paper, idempotencja, rekonsyliacja. — _✓ zrobione: giełda na niby na prawdziwych kwotowaniach, zapis przed wysłaniem, stop-loss zawsze na całą pozycję (wraca też po niewykonanym wyjściu), testy z losowymi awariami; opis: [`execution.md`](execution.md)_
+11. **F2.** `ledger`: dziennik zdarzeń, wynik, raport dzienny. — _○ do zrobienia; dopisać: trwały zapis kill switcha, początku dnia i szczytu kapitału, bo dziś giną przy restarcie bota_
 12. **F2.** `watchdog` i kill switch na osobnym serwerze oraz pierwsze ćwiczenie trzech poziomów. — _○ do zrobienia_
 13. **F2.** Monitoring i alerty: Grafana, Telegram, telefon. — _○ do zrobienia_
 14. **F2.** `api` i `console-web` w wersji MVP: boty, pozycje, wynik, limity, kill switch, kolejka zatwierdzeń L1. — _○ do zrobienia_

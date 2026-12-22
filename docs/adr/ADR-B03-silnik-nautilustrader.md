@@ -19,7 +19,16 @@ backtestu był wiarygodny. Własny silnik zdarzeniowy to miesiące pracy.
    release candidate. Domyślnie wybieramy stabilną linię 1.x i przechodzimy na 2.0 po wydaniu
    stabilnym i przejściu testów kontraktowych.
 
+5. **Zmiana z 22.12.2026 (krok 10).** Tryb paper nie używa sandboxa Nautilusa, tylko własnej
+   giełdy na niby (`execution.PaperVenue`). Powody: jej stan musi przeżyć restart bota i być
+   niezależny od jego dziennika, żeby rekonsyliacja miała co porównywać, a wykonanie ma
+   używać tego samego modelu kosztów co backtest. Strategia, `BotHost` i `risk` są te same;
+   zmienia się tylko `ExecutionPort`. Backtest nadal działa na Nautilusie.
+
 ## Konsekwencje
+
+- Backtest i paper liczą wykonanie dwoma kawałkami kodu. Różnice pokaże przegląd tygodniowy
+  (krok 17), a do tego czasu oba biorą opłaty, poślizg i opóźnienie z jednego pliku.
 
 - Zależność od cyklu wydań NautilusTrader; aktualizacje tylko świadomie, przez PR z testami.
 - LGPL-3.0: używamy biblioteki bez modyfikacji; przy dystrybucji oprogramowania innym osobom

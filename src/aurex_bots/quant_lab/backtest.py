@@ -44,6 +44,7 @@ from aurex_bots.core import (
     RiskDecision,
 )
 from aurex_bots.processing import CostBreakdown, CostModel
+from aurex_bots.quant_lab.numbering import SequentialIds
 from aurex_bots.quant_lab.trades import Trade, build_trades
 from aurex_bots.quant_lab.turnover import ADV_DAYS, DailyTurnover
 from aurex_bots.risk import RiskPolicy
@@ -128,16 +129,6 @@ class CostModelFees(FeeModel):
         )
         self.breakdowns.append(cost)
         return Money(cost.total, instrument.quote_currency)
-
-
-class _IdFactory:
-    """Kolejne identyfikatory zamiast losowych: ten sam backtest daje ten sam zapis."""
-
-    def __init__(self) -> None:
-        self._counter = itertools.count(1)
-
-    def __call__(self, prefix: str) -> str:
-        return f"{prefix}-{next(self._counter):08d}"
 
 
 def _check_series(candles: Sequence[Candle], interval: int, what: str) -> None:
@@ -274,7 +265,7 @@ def run_backtest(
             port=runner,
             clock=NautilusClockAdapter(runner.clock),
             trade_from=setup.trade_from,
-            id_factory=_IdFactory(),
+            id_factory=SequentialIds(),
             journal=journal,
         )
         runner.attach(host)

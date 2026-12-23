@@ -54,6 +54,7 @@ from aurex_bots.core import (
 from aurex_bots.core.money import HUNDRED, ZERO
 from aurex_bots.processing import CostBreakdown, CostModel
 from aurex_bots.quant_lab.metrics import FloatArray
+from aurex_bots.quant_lab.numbering import SequentialIds
 from aurex_bots.quant_lab.trades import Trade, build_trades
 from aurex_bots.quant_lab.turnover import DailyTurnover
 from aurex_bots.quant_lab.universe import Baskets
@@ -483,16 +484,6 @@ class SimulatedVenue:
             del self._positions[instrument_id]
 
 
-class _IdFactory:
-    """Kolejne identyfikatory zamiast losowych: ten sam backtest daje ten sam zapis."""
-
-    def __init__(self) -> None:
-        self._counter = itertools.count(1)
-
-    def __call__(self, prefix: str) -> str:
-        return f"{prefix}-{next(self._counter):08d}"
-
-
 def _candles_by_end(daily: Mapping[str, Sequence[Candle]]) -> dict[datetime, dict[str, Candle]]:
     grouped: defaultdict[datetime, dict[str, Candle]] = defaultdict(dict)
     for instrument_id in sorted(daily):
@@ -534,7 +525,7 @@ def run_basket_backtest(
         port=venue,
         clock=clock,
         trade_from=start,
-        id_factory=_IdFactory(),
+        id_factory=SequentialIds(),
         journal=journal,
     )
     venue.on_stop_filled = host.on_stop_filled

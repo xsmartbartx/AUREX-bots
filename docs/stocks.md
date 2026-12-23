@@ -24,6 +24,48 @@ Wyłącznik zamyka całe konto, także pozycje otwarte ręcznie. Przy zamknięte
 czekają na otwarcie; wtedy trzeba uruchomić go jeszcze raz po otwarciu, żeby potwierdzić wynik.
 **Sprawdzony tylko na atrapie Alpaki**, próba na koncie paper jest w planie poniżej.
 
+## Bot
+
+```bash
+cp config/bots/stocks-paper-01.example.yaml config/bots/stocks-paper-01.yaml
+uv run aurex-bots stocks run       # działa, aż go zatrzymasz (Ctrl+C)
+```
+
+W przykładzie bot jest na etapie `draft` i komenda go nie uruchomi. Na `paper` zmień go dopiero po
+wyniku badania. **Bot działał dotąd tylko na atrapie Alpaki, nigdy na koncie paper.**
+
+Przebieg sesji, w czasie nowojorskim:
+
+| Kiedy | Co robi bot |
+| --- | --- |
+| od 8:45 | pobiera ceny z około półtora roku i liczy sygnały na danych do wczoraj |
+| 9:35–10:05 | sprzedaje i kupuje; w każdą spółkę próbuje wejść raz na sesję |
+| do 15:50 | powtarza niewykonaną sprzedaż |
+| przez cały czas | co 30 sekund porównuje konto ze swoim dziennikiem i pilnuje stop-lossów |
+
+Zasady, które wynikają z działania Alpaki:
+
+- Wejście to zlecenie OTO ze stop-lossem, ważne do odwołania, bo stop ze zlecenia dziennego wygasa
+  po sesji. Niewykonane wejście bot sam anuluje po 10 minutach.
+- Stop z OTO włącza się dopiero po pełnym wykonaniu wejścia. Częściowe wejście bot anuluje po
+  minucie i stawia osobny stop na to, co kupił. Przez tę minutę pozycja jest bez stop-lossa.
+- Alpaca nie zmienia ceny takiego stopu przy splicie. Bot zdejmuje go 10 minut przed końcem
+  ostatniej sesji przed splitem i stawia nowy po otwarciu. Przez ten czas pozycja jest bez stopu.
+- Gdy stopu brakuje, bot go odtwarza. Gdy cena już go przebiła, sprzedaje po cenie rynkowej.
+- Gdy na koncie jest coś, czego bot nie zna, po minucie wstrzymuje zakupy i pokazuje rozbieżność.
+
+Dziennik i zlecenia leżą w `data/stocks/<bot>`. Po awarii wystarczy uruchomić komendę jeszcze raz.
+Ceny do decyzji obejmują okres zamrożony badania, dlatego bot trzyma je tylko w pamięci i ich nie
+wypisuje, a plik z historią do badania ich nie dostaje.
+
+Czego jeszcze nie ma:
+
+- Po `stocks kill` komenda `stocks unlock` zdejmuje blokadę konta, ale nie blokadę w dzienniku bota.
+  Bot nie wznowi zakupów, dopóki nie powstanie osobna komenda.
+- Fuzja albo zmiana symbolu spółki zostawia rozbieżność, którą trzeba wyjaśnić ręcznie.
+- Alerty na telefon i strażnik obsługują na razie tylko bota na krypto.
+- Podczas pobierania danych bot nie pilnuje konta. Stop-lossy działają wtedy w Alpace.
+
 ## Historia do badania
 
 ```bash
@@ -77,6 +119,6 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):
    bez dźwigni, najwyżej 10% kapitału w jednej spółce. Zapisana; limity strat (5% dziennie, 20%
    obsunięcia) czekają na zatwierdzenie przez właściciela.
-4. Bot na koncie paper: raz dziennie po otwarciu, wejście jako zlecenie OTO ze stop-lossem,
-   uzupełnianie brakujących stopów, zdejmowanie stopu przed splitem.
+4. Bot na koncie paper: kod i komenda `stocks run` gotowe, sprawdzone na atrapie Alpaki. Pierwsze
+   uruchomienie na koncie po wyniku badania i po decyzji właściciela.
 5. Próba wyłącznika na koncie paper, potem praca bez przerwy na serwerze.

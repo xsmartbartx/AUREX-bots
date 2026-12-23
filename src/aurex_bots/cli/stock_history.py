@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -44,7 +44,7 @@ def _range(config: StockStudyConfig) -> tuple[date, date]:
     return config.history_start, config.research.end - timedelta(days=1)
 
 
-def _companies(config: StockStudyConfig, assets: Sequence[StockAsset]) -> list[str]:
+def companies(config: StockStudyConfig, assets: Sequence[StockAsset]) -> list[str]:
     return [
         a.symbol
         for a in assets
@@ -54,11 +54,11 @@ def _companies(config: StockStudyConfig, assets: Sequence[StockAsset]) -> list[s
     ]
 
 
-def _candidates(config: StockStudyConfig, store: StockStore) -> tuple[list[str], dict[str, str]]:
+def candidates(config: StockStudyConfig, store: StockStore) -> tuple[list[str], dict[str, str]]:
     """Spółki, które mogą wejść do koszyka, i pominięte symbole z powtórzoną historią."""
     rules = config.universe
     found = store.liquid(
-        _companies(config, store.assets()),
+        companies(config, store.assets()),
         LiquidityRule(
             size=round(rules.size * _MARGIN),
             min_price=rules.min_price,
@@ -72,10 +72,10 @@ def _candidates(config: StockStudyConfig, store: StockStore) -> tuple[list[str],
 
 
 @dataclass(frozen=True, slots=True)
-class _Download:
+class StockDownload:
     """Pobieranie jednego zakresu dat partiami spółek."""
 
-    ctx: Context
+    echo: Callable[[str], None]
     client: AlpacaDataClient
     store: StockStore
     first: date
@@ -83,15 +83,15 @@ class _Download:
 
     def fetch(self, symbols: Sequence[str], version: BarVersion) -> None:
         todo = self.store.missing(symbols, version, first=self.first, last=self.last)
-        self.ctx.echo(f"Świece {version}: spółek {len(symbols)}, do pobrania {len(todo)}")
+        self.echo(f"Świece {version}: spółek {len(symbols)}, do pobrania {len(todo)}")
         unknown: list[str] = []
         for start in range(0, len(todo), _BATCH):
             batch = todo[start : start + _BATCH]
             rows, bad = self._save(batch, version)
             unknown += bad
-            self.ctx.echo(f"  {start + len(batch)}/{len(todo)}, świec {rows}")
+            self.echo(f"  {start + len(batch)}/{len(todo)}, świec {rows}")
         if unknown:
-            self.ctx.echo(f"  Alpaca nie przyjęła symboli: {', '.join(unknown)}")
+            self.echo(f"  Alpaca nie przyjęła symboli: {', '.join(unknown)}")
 
     def _save(self, symbols: Sequence[str], version: BarVersion) -> tuple[int, list[str]]:
         """Gdy Alpaca nie zna symbolu, odrzuca całe zapytanie, więc dzielimy je na pół."""
@@ -128,16 +128,16 @@ def cmd_stocks_history(args: argparse.Namespace, ctx: Context) -> int:
             for a in assets
         ]
         ctx.echo(f"Akcji na liście, razem z wycofanymi: {store.replace_assets(listed)}")
-        download = _Download(ctx, client, store, first, last)
+        download = StockDownload(ctx.echo, client, store, first, last)
         index = [config.market_symbol]
         download.fetch(index, "raw")
         download.fetch(index, "all")
-        download.fetch(_companies(config, store.assets()), "raw")
-        candidates, repeated = _candidates(config, store)
-        ctx.echo(f"Spółek, które mogły wejść do koszyka: {len(candidates)}")
+        download.fetch(companies(config, store.assets()), "raw")
+        chosen, repeated = candidates(config, store)
+        ctx.echo(f"Spółek, które mogły wejść do koszyka: {len(chosen)}")
         ctx.echo(f"Pominięte symbole z powtórzoną historią: {len(repeated)}")
-        download.fetch(candidates, "split")
-        download.fetch(candidates, "all")
+        download.fetch(chosen, "split")
+        download.fetch(chosen, "all")
     ctx.echo("Gotowe. Nazwy do przejrzenia: aurex-bots stocks candidates")
     return 0
 
@@ -147,13 +147,13 @@ def cmd_stocks_candidates(args: argparse.Namespace, ctx: Context) -> int:
     config = load_stock_study(args.study)
     with StockStore(args.history) as store:
         assets = {a.symbol: a for a in store.assets()}
-        candidates, repeated = _candidates(config, store)
-    for symbol in candidates:
+        chosen, repeated = candidates(config, store)
+    for symbol in chosen:
         asset = assets[symbol]
         gone = "" if asset.active else " (dziś nienotowana)"
         ctx.echo(f"{symbol:<7} {asset.name}{gone}")
-    withdrawn = sum(not assets[s].active for s in candidates)
-    ctx.echo(f"\nRazem {len(candidates)}, w tym dziś nienotowanych: {withdrawn}")
+    withdrawn = sum(not assets[s].active for s in chosen)
+    ctx.echo(f"\nRazem {len(chosen)}, w tym dziś nienotowanych: {withdrawn}")
     for shorter, longer in sorted(repeated.items()):
         ctx.echo(f"Pominięte {shorter}: ta sama historia co {longer}")
     return 0
@@ -169,24 +169,39 @@ def load_panel(config: StockStudyConfig, store: StockStore) -> tuple[StockPanel,
     if days[-1] > last:
         msg = f"Historia sięga {days[-1]}, a okres badawczy kończy się {last}"
         raise ConfigurationError(msg)
-    candidates, _ = _candidates(config, store)
+    chosen, _ = candidates(config, store)
     versions: tuple[BarVersion, ...] = ("split", "all")
-    lacking = {s for v in versions for s in store.missing(candidates, v, first=first, last=last)}
+    lacking = {s for v in versions for s in store.missing(chosen, v, first=first, last=last)}
     if lacking:
         msg = f"Brak cen skorygowanych {len(lacking)} spółek. Uruchom jeszcze raz: stocks history"
         raise ConfigurationError(msg)
+    return assemble(config, store, days, chosen)
+
+
+def assemble(
+    config: StockStudyConfig, store: StockStore, days: Sequence[date], symbols: Sequence[str]
+) -> tuple[StockPanel, HistoryNotes]:
+    """Składa tablicę z zapisanych świec; indeks musi mieć cenę w każdej sesji."""
     market = store.matrices([config.market_symbol], days, "all")["close"][:, 0]
     if np.isnan(market).any():
         msg = f"Indeks {config.market_symbol} nie ma ceny w każdej sesji"
         raise ConfigurationError(msg)
     return build_panel(
         days,
-        candidates,
-        raw=store.matrices(candidates, days, "raw"),
-        split=store.matrices(candidates, days, "split"),
-        total_close=store.matrices(candidates, days, "all")["close"],
+        symbols,
+        raw=store.matrices(symbols, days, "raw"),
+        split=store.matrices(symbols, days, "split"),
+        total_close=store.matrices(symbols, days, "all")["close"],
         market=market,
     )
 
 
-__all__ = ["cmd_stocks_candidates", "cmd_stocks_history", "load_panel"]
+__all__ = [
+    "StockDownload",
+    "assemble",
+    "candidates",
+    "cmd_stocks_candidates",
+    "cmd_stocks_history",
+    "companies",
+    "load_panel",
+]

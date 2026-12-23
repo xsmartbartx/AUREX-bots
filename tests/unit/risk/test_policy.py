@@ -216,11 +216,13 @@ class TestLoading:
         assert policy.limits.correlation_threshold == Decimal("0.7")
 
     def test_example_bots_are_valid_and_within_policy(self) -> None:
-        policy = load_policy(self.root / "config" / "risk-policy.yaml")
-        bots = sorted((self.root / "config" / "bots").glob("*.yaml"))
+        # Akcje mają osobną politykę; bot krypto nie może się na nią powołać i odwrotnie.
+        policies = {"KRAKEN": "risk-policy.yaml", "ALPACA": "risk-policy-stocks.yaml"}
+        bots = sorted((self.root / "config" / "bots").glob("*.example.yaml"))
         assert bots
         for path in bots:
             bot = load_bot_config(path)
+            policy = load_policy(self.root / "config" / policies[bot.venue])
             assert check_bot_against_policy(bot, policy.limits) == [], path.name
 
     def test_decimals_are_read_exactly_as_written(self, tmp_path: Path) -> None:

@@ -1,0 +1,208 @@
+"""Komenda ``stocks run`` od konfiguracji do zlecenia, na atrapie Alpaki."""
+
+from __future__ import annotations
+
+import io
+import os
+import signal
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+import yaml
+
+from aurex_bots.cli.context import Context
+from aurex_bots.cli.main import main
+from tests.unit.stock_panels import sessions
+from tests.unit.stocks.fake_alpaca import FakeAlpaca, FakeTime
+
+ROOT = Path(__file__).resolve().parents[3]
+NEW_YORK = ZoneInfo("America/New_York")
+#: Sesje znane przed dniem handlu i sam dzień handlu.
+*PAST, TODAY = sessions(61)
+NAMES = {
+    "SPY": "SPDR S&P 500 ETF Trust",
+    "QQQ": "Invesco QQQ Trust, Series 1",
+    "AAA": "Alfa Inc.",
+    "BBB": "Beta Corp.",
+    "HALT": "Wstrzymana Inc.",
+}
+
+
+@dataclass
+class LiveAlpaca(FakeAlpaca):
+    """Konto razem z listą spółek i świecami: AAA wczoraj wybiła się na nowy szczyt."""
+
+    bars: list[dict[str, str]] = field(default_factory=list)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        if request.url.path == "/v2/assets":
+            return httpx.Response(200, json=[_asset(s, n) for s, n in NAMES.items()])
+        if request.url.path == "/v2/stocks/bars":
+            self.bars.append(params)
+            days = [d for d in PAST if params["start"] <= d.isoformat() <= params["end"]]
+            asked = params["symbols"].split(",")
+            found = {s: [_bar(s, d) for d in days] for s in asked if s in NAMES}
+            return httpx.Response(200, json={"bars": found, "next_page_token": None})
+        return super().handle(request)
+
+
+def _asset(symbol: str, name: str) -> dict[str, Any]:
+    flags = {"tradable": symbol != "HALT", "fractionable": True, "shortable": True}
+    return {"symbol": symbol, "name": name, "exchange": "NASDAQ", "status": "active", **flags}
+
+
+def _bar(symbol: str, day: date) -> dict[str, Any]:
+    row = PAST.index(day)
+    price = 100 + (row % 3) / 10
+    if symbol == "SPY":
+        price = 400.0 + row
+    elif symbol in {"AAA", "HALT"} and day == PAST[-1]:
+        price = 103.0
+    # Różne obroty, bo dwie identyczne historie bot uznaje za jedną spółkę po zmianie symbolu.
+    volume = 5e6 + list(NAMES).index(symbol)
+    values = {"o": price, "h": price + 1, "l": price - 1, "c": price, "v": volume}
+    return {"t": f"{day}T05:00:00Z", **values}
+
+
+class Rig:
+    def __init__(self, directory: Path, start: str) -> None:
+        self.directory = directory
+        self.alpaca = LiveAlpaca()
+        self.time = FakeTime(on_sleep=self._follow)
+        self.out = io.StringIO()
+        self.start = datetime.fromisoformat(f"{TODAY}T{start}").replace(tzinfo=NEW_YORK)
+        self.after: list[tuple[float, Callable[[], object]]] = []
+        for symbol, price in (("AAA", "103"), ("BBB", "100"), ("HALT", "103")):
+            self.alpaca.quote(symbol, price)
+        self._follow()
+
+    def now(self) -> datetime:
+        return (self.start + timedelta(seconds=self.time.now - 1000)).astimezone(UTC)
+
+    def _follow(self) -> None:
+        self.alpaca.now = self.now()
+        self.alpaca.is_open = "09:30" <= f"{self.now().astimezone(NEW_YORK):%H:%M}" < "16:00"
+        self.alpaca.match()
+        while self.after and self.time.now - 1000 >= self.after[0][0]:
+            self.after.pop(0)[1]()
+
+    def run(self, *extra: str, lifecycle: str = "paper") -> tuple[int, str]:
+        argv = ["stocks", "run", "--dir", str(self.directory / "stocks")]
+        argv += ["--bot", str(self._bot(lifecycle)), "--study", str(self._study())]
+        argv += ["--policy", str(ROOT / "config/risk-policy-stocks.yaml")]
+        argv += ["--fees", str(ROOT / "config/fees/alpaca-stocks.yaml")]
+        argv += ["--secrets", "brak-kluczy", *extra]
+        ctx = Context(
+            clock=self,
+            trading_factory=lambda _keys: self.alpaca.trading(self.time),
+            data_factory=lambda _keys: self.alpaca.data(self.time),
+            out=self.out,
+            sleep=self.time.sleep,
+            monotonic=self.time.monotonic,
+        )
+        return main(argv, ctx), self.out.getvalue()
+
+    def _bot(self, lifecycle: str) -> Path:
+        example = ROOT / "config/bots/stocks-paper-01.example.yaml"
+        data = yaml.safe_load(example.read_text(encoding="utf-8"))
+        data |= {"strategy": "stock_breakout", "lifecycle": lifecycle}
+        return self._write("bot.yaml", data)
+
+    def _study(self) -> Path:
+        study = ROOT / "config/research/stocks-2026-12.yaml"
+        data = yaml.safe_load(study.read_text(encoding="utf-8"))
+        data["universe"] |= {"size": 5, "turnover_days": 5, "min_history_days": 10}
+        short = {"trend_days": 20, "atr_days": 5, "entry_days": 20, "exit_days": 5}
+        plan = next(p for p in data["strategies"] if p["name"] == "stock_breakout")
+        plan["base"] |= short
+        plan["grid"] = {"stop_atr": [plan["base"]["stop_atr"], 6]}
+        return self._write("study.yaml", data)
+
+    def _write(self, name: str, data: dict[str, Any]) -> Path:
+        path = self.directory / name
+        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        return path
+
+
+def test_bot_loads_data_before_the_open_and_buys_after_it(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "08:40")
+
+    code, text = rig.run("--seconds", "4500")
+
+    assert code == 0, text
+    # HALT też się wybiła, ale nie wolno nią handlować.
+    assert list(rig.alpaca.positions) == ["AAA"]
+    (stop,) = rig.alpaca.live()
+    assert (stop["type"], stop["time_in_force"]) == ("stop", "gtc")
+    assert Decimal(stop["qty"]) == rig.alpaca.positions["AAA"]
+    assert "pozycje: AAA" in text
+    assert "Błąd" not in text
+    assert "koniec zaplanowanego czasu. Stop-lossy zostają" in text
+
+
+def test_prices_end_yesterday_and_stay_out_of_the_study_file(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "09:00")
+
+    code, text = rig.run("--seconds", "60")
+
+    assert code == 0, text
+    assert {b["end"] for b in rig.alpaca.bars} == {(TODAY - timedelta(days=1)).isoformat()}
+    assert list(tmp_path.rglob("*.duckdb")) == []
+    assert "103" not in text
+
+
+def test_draft_bot_never_reaches_the_account(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "09:00")
+
+    code, text = rig.run(lifecycle="draft")
+
+    assert code == 1
+    assert "a nie paper" in text
+    assert rig.alpaca.requests == []
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
+def test_stop_signal_ends_after_the_current_step(tmp_path: Path, number: int) -> None:
+    rig = Rig(tmp_path, "18:00")
+    before = signal.getsignal(number)
+    rig.after = [(45, lambda: os.kill(os.getpid(), number))]
+
+    code, text = rig.run()
+
+    assert code == 0, text
+    assert "Bot zatrzymany: zatrzymany ręcznie" in text
+    assert signal.getsignal(number) is before
+
+
+def test_broken_connection_is_reported_and_the_bot_goes_on(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "18:00")
+
+    def outage() -> None:
+        for _ in range(2):
+            rig.alpaca.fail_next("GET", "/clock")
+
+    rig.after = [(40, outage)]
+    code, text = rig.run("--seconds", "150")
+
+    assert code == 0, text
+    assert text.count("Próbuję dalej") == 1
+    assert text.rstrip().splitlines()[-2].endswith("czekających zleceń: 0")
+
+
+def test_refused_keys_stop_the_bot_with_a_hint(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "18:00")
+    refuse = ("GET", "/clock", lambda: httpx.Response(401, json={}))
+    rig.after = [(40, lambda: rig.alpaca.fail_next(*refuse))]
+
+    code, text = rig.run("--seconds", "150")
+
+    assert code == 1
+    assert "aurex-bots stocks keys" in text

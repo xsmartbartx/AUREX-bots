@@ -760,6 +760,12 @@ def _cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
     return cmd_stocks_backtest(args, ctx)
 
 
+def _cmd_stocks_run(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.stock_bot import cmd_stocks_run  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_stocks_run(args, ctx)
+
+
 def _add_stocks(groups: Any) -> None:
     stocks = groups.add_parser("stocks", help="bot na akcje na koncie paper w Alpace")
     commands = stocks.add_subparsers(dest="command", required=True)
@@ -772,6 +778,14 @@ def _add_stocks(groups: Any) -> None:
     kill.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
     kill.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
     kill.set_defaults(func=cmd_stocks_kill)
+    bot = commands.add_parser("run", help="uruchom bota na koncie paper, aż go zatrzymasz")
+    bot.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
+    bot.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
+    bot.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY, help="reguły strategii")
+    bot.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
+    bot.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
+    bot.add_argument("--seconds", type=float, help="domyślnie bez końca")
+    bot.set_defaults(func=_cmd_stocks_run)
     unlock = commands.add_parser("unlock", help="zdejmij blokadę handlu po wyłączniku")
     unlock.set_defaults(func=cmd_stocks_unlock)
     history = commands.add_parser("history", help="pobierz historię do badania (wznawialne)")
@@ -786,7 +800,7 @@ def _add_stocks(groups: Any) -> None:
     for command in (history, candidates, run):
         command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY)
         command.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))
-    for command in (keys, status, kill, unlock, history):
+    for command in (keys, status, kill, bot, unlock, history):
         command.add_argument(
             "--secrets", type=Path, default=DEFAULT_KEYS, help="katalog z kluczami konta paper"
         )

@@ -1,7 +1,7 @@
 # Polityka ryzyka dla akcji z USA na koncie paper (docs/stocks.md, ADR-B12).
 #
-# Decyzje właściciela z 23.12.2026: 0,5% kapitału na transakcję, bez dźwigni, najwyżej 10%
-# kapitału w jednej spółce. Pozostałe wartości to propozycja do zatwierdzenia.
+# Wszystkie wartości to propozycja z 23.12.2026. Zgodę właściciela trzeba tu dopisać z datą,
+# zanim powstanie pierwszy wynik badania.
 # To nie jest rekomendacja inwestycyjna. Twarde pułapy kodu: aurex_bots.risk.policy.HARD_CEILINGS.
 version: "stocks-1.0.0"
 effective_from: "2026-12-23T00:00:00Z"

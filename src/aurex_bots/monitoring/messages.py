@@ -52,8 +52,11 @@ def money(value: Decimal, currency: str, *, sign: bool = False) -> str:
     return f"{plus}{rounded:,.2f} {currency}".replace(",", " ")
 
 
-def bot_messages(ledger: Ledger, *, base: str, currency: str) -> Describe:
-    """Wiadomości z dziennika bota. ``base``: waluta pozycji, ``currency``: waluta konta."""
+def bot_messages(ledger: Ledger, *, base: str | None, currency: str) -> Describe:
+    """Wiadomości z dziennika bota. ``currency``: waluta konta.
+
+    ``base``: waluta pozycji, a ``None`` dla portfela akcji, gdzie każda wiadomość podaje symbol.
+    """
 
     def fills_of(bot_id: str, client_order_id: str) -> list[Fill]:
         fills = (item.fill for item in load_fills(ledger, bot_id))
@@ -64,6 +67,8 @@ def bot_messages(ledger: Ledger, *, base: str, currency: str) -> Describe:
         status, purpose = OrderStatus(body["status"]), body["purpose"]
         what = _PURPOSE.get(purpose, purpose)
         if status is OrderStatus.REJECTED:
+            if base is None:
+                what += f", {_symbol(body['order']['instrument_id'])}"
             return Note(event.occurred_at, f"Odrzucone zlecenie ({what}): {body['reason']}")
         ended = {OrderStatus.FILLED, OrderStatus.CANCELED, OrderStatus.EXPIRED}
         if status not in ended or Decimal(body["filled"]) == ZERO:
@@ -78,8 +83,9 @@ def bot_messages(ledger: Ledger, *, base: str, currency: str) -> Describe:
         value = sum((f.quantity * f.price for f in fills), start=ZERO)
         fees = sum((f.fee for f in fills), start=ZERO)
         side = "Kupno" if fills[0].side is OrderSide.BUY else "Sprzedaż"
+        unit = base or f"szt. {_symbol(fills[0].instrument_id)}"
         return (
-            f"{side} ({what}): {quantity.normalize():f} {base} "
+            f"{side} ({what}): {quantity.normalize():f} {unit} "
             f"po {money(value / quantity, currency)}, opłata {money(fees, currency)}"
         )
 
@@ -93,6 +99,24 @@ def bot_messages(ledger: Ledger, *, base: str, currency: str) -> Describe:
         if fills[-1].fill_id != last.fill_id:
             return None
         return Note(event.occurred_at, trade(fills, "strażnik"))
+
+    def portfolio_day(event: LedgerEvent) -> Note | None:
+        """Wynik portfela to zmiana kapitału; sumy sztuk różnych spółek nic nie znaczą."""
+        before = event.occurred_at - timedelta(days=1)
+        kind = EventKind.DAY_STARTED
+        opening = next(
+            iter(ledger.events(kind, bot_id=event.bot_id, since=before, until=event.occurred_at)),
+            None,
+        )
+        if opening is None:
+            return None
+        closing = Decimal(event.body["equity"])
+        change = closing - Decimal(opening.body["equity"])
+        text = (
+            f"Wynik {before:%d.%m}: {money(change, currency, sign=True)}. "
+            f"Kapitał {money(closing, currency)}"
+        )
+        return Note(event.recorded_at, text, Urgency.QUIET)
 
     def day(event: LedgerEvent) -> Note | None:
         yesterday = event.occurred_at.date() - timedelta(days=1)
@@ -124,23 +148,18 @@ def bot_messages(ledger: Ledger, *, base: str, currency: str) -> Describe:
             EventKind.BOT_STOPPED: lambda e: Note(
                 e.occurred_at, f"Bot zatrzymany: {e.body['reason']}"
             ),
-            EventKind.DAY_STARTED: day,
+            EventKind.DAY_STARTED: portfolio_day if base is None else day,
             EventKind.ORDER: order,
             EventKind.FILL: emergency,
             EventKind.KILL_SWITCH: lambda e: _kill_switch(e, critical_from=Initiator.RISK_ENGINE),
             EventKind.MISMATCH: mismatch,
+            EventKind.ALERT: _alert,
         }
     )
 
 
 def watchdog_messages(currency: str) -> Describe:
     """Wiadomości z własnego dziennika strażnika. Cudze blokady zgłasza bot."""
-
-    def alert(event: LedgerEvent) -> Note:
-        quiet = event.body["severity"] == Severity.INFO.value
-        message = event.body["message"]
-        text = message[:1].upper() + message[1:]
-        return Note(event.occurred_at, text, Urgency.QUIET if quiet else Urgency.NORMAL)
 
     def kill_switch(event: LedgerEvent) -> Note | None:
         if event.body["initiator"] != Initiator.WATCHDOG.value:
@@ -153,7 +172,7 @@ def watchdog_messages(currency: str) -> Describe:
 
     return _by_kind(
         {
-            EventKind.ALERT: alert,
+            EventKind.ALERT: _alert,
             EventKind.KILL_SWITCH: kill_switch,
             EventKind.DAY_STARTED: day,
         }
@@ -166,6 +185,18 @@ def _by_kind(handlers: Mapping[EventKind, Describe]) -> Describe:
         return None if handler is None else handler(event)
 
     return describe
+
+
+def _symbol(instrument_id: str) -> str:
+    """``BRK/B.ALPACA`` → ``BRK/B``."""
+    return instrument_id.rsplit(".", 1)[0]
+
+
+def _alert(event: LedgerEvent) -> Note:
+    quiet = event.body["severity"] == Severity.INFO.value
+    message = event.body["message"]
+    text = message[:1].upper() + message[1:]
+    return Note(event.occurred_at, text, Urgency.QUIET if quiet else Urgency.NORMAL)
 
 
 def _kill_switch(event: LedgerEvent, *, critical_from: Initiator) -> Note:

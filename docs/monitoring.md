@@ -55,6 +55,14 @@ uv run aurex-bots watchdog run --bot config/bots/trend-btc-01.yaml \
   --secrets /etc/aurex-bots/watchdog-secrets --metrics 127.0.0.1:9102
 ```
 
+Bot na akcje i jego strażnik mają te same opcje, tylko katalog z sekretami kanałów podajesz im jako
+`--alerts`, bo `--secrets` wskazuje tam klucze Alpaki:
+
+```bash
+uv run aurex-bots stocks run      --alerts /etc/aurex-bots/secrets          --metrics 127.0.0.1:9101
+uv run aurex-bots stocks watchdog --alerts /etc/aurex-bots/watchdog-secrets --metrics 127.0.0.1:9102
+```
+
 Wystarczy jeden kanał. Strażnikowi daj osobnego bota w Telegramie i osobny token Pushovera,
 żeby awaria albo blokada jednego nie uciszyła obu.
 
@@ -76,6 +84,9 @@ wchodzisz przez tunel SSH; komenda jest w [`compose.yaml`](../ops/monitoring/com
 Panel pokazuje, czy bot i strażnik działają, blokadę, kapitał, wynik dnia, wykorzystanie
 limitów, pozycję, opłaty, poślizg, wiek cen i błędy API. Poślizg to różnica między ceną
 wykonania a środkiem rynku z chwili złożenia zlecenia, a dla stop-lossa jego progiem.
+
+Dla bota na akcje panel pokazuje też liczbę pozycji i pozycje bez stop-lossa. Wykres wieku cen jest
+wtedy pusty, a kafelek „Bot” pokazuje przerwę przez kilka minut przed sesją, gdy bot pobiera dane.
 
 ## Próba, 22.12.2026
 

@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import argparse
 import math
-import signal
-from collections.abc import Collection, Iterator
-from contextlib import contextmanager
+from collections.abc import Collection
 from datetime import date, timedelta
 from pathlib import Path
 
 from aurex_bots.cli.context import Context
+from aurex_bots.cli.loop import run_loop
+from aurex_bots.cli.observe import Observer, loss_pct
 from aurex_bots.cli.stock_history import StockDownload, assemble, candidates, companies
 from aurex_bots.core import (
     BotConfig,
@@ -25,22 +25,20 @@ from aurex_bots.core import (
     load_fee_schedule,
 )
 from aurex_bots.integration.alpaca import (
-    AlpacaApiError,
     AlpacaDataClient,
-    AlpacaError,
     AlpacaTradingClient,
     read_keys,
 )
 from aurex_bots.market_data.stock_store import StockAsset, StockStore
+from aurex_bots.monitoring import LedgerTotals, Reading
+from aurex_bots.monitoring.messages import bot_messages
 from aurex_bots.processing.stock_instrument import VENUE
 from aurex_bots.quant_lab.stock_study import StockStudyConfig, load_stock_study
-from aurex_bots.risk import RiskPolicy, load_bot_config, load_policy
+from aurex_bots.risk import RiskPolicy, effective_limits, load_bot_config, load_policy
 from aurex_bots.stocks import StockBot, StockBotPlan, StockData
 from aurex_bots.strategies.stocks import StockStrategy, liquid_universe
 
 _TICK_S = 30.0
-_NAP_S = 1.0
-_UNAUTHORIZED = 401
 #: Dni kalendarzowych na jedną sesję, z zapasem na święta.
 _DAYS_PER_SESSION = 1.5
 _SPARE_DAYS = 10
@@ -125,6 +123,7 @@ def cmd_stocks_run(args: argparse.Namespace, ctx: Context) -> int:
     plan = bot_plan(
         load_bot_config(args.bot), config, load_policy(args.policy), load_fee_schedule(args.fees)
     )
+    started = ctx.clock.now()
     keys = read_keys(args.secrets)
     trading, data = ctx.trading_factory(keys), ctx.data_factory(keys)
     with StockBot(
@@ -136,50 +135,32 @@ def cmd_stocks_run(args: argparse.Namespace, ctx: Context) -> int:
         directory=Path(args.dir) / plan.bot.bot_id,
         sleep=ctx.sleep,
     ) as bot:
-        ctx.echo(f"Bot {plan.bot.bot_id} działa na koncie paper. Zatrzymanie: Ctrl+C")
-        reason = _run(bot, ctx, seconds=args.seconds)
-        bot.stop(reason)
+        totals = LedgerTotals(bot.ledger, plan.bot.bot_id)
+        with Observer(
+            ctx,
+            secrets=args.alerts,
+            metrics=args.metrics,
+            role="bot",
+            bot_id=plan.bot.bot_id,
+            title=f"Bot {plan.bot.bot_id} (konto paper)",
+            ledger=bot.ledger,
+            describe=bot_messages(bot.ledger, base=None, currency="USD"),
+            readings=lambda: [*_readings(bot, plan), *totals.readings()],
+            since=started,
+        ) as observer:
+            ctx.echo(f"Bot {plan.bot.bot_id} działa na koncie paper. Zatrzymanie: Ctrl+C")
+
+            def step() -> str:
+                bot.tick()
+                return _status(bot)
+
+            reason = run_loop(
+                ctx, step, every_s=_TICK_S, seconds=args.seconds, between=observer.tick
+            )
+            bot.stop(reason)
+            observer.tick()
     ctx.echo(f"Bot zatrzymany: {reason}. Stop-lossy zostają w Alpace.")
     return 0
-
-
-def _run(bot: StockBot, ctx: Context, *, seconds: float | None) -> str:
-    """Woła :meth:`StockBot.tick`. Zatrzymanie czeka na koniec kroku, żeby nie urwać zlecenia."""
-    deadline = None if seconds is None else ctx.monotonic() + seconds
-    reported = ""
-    with _stop_signals() as stopped:
-        while not stopped:
-            try:
-                bot.tick()
-                status = _status(bot)
-            except AlpacaApiError as exc:
-                if exc.status == _UNAUTHORIZED:
-                    raise  # bez nowych kluczy żadna kolejna próba się nie uda
-                status = f"Błąd: {exc}. Próbuję dalej."
-            except (AlpacaError, ConfigurationError) as exc:
-                status = f"Błąd: {exc}. Próbuję dalej."
-            if status != reported:
-                reported = status
-                ctx.echo(f"{ctx.clock.now():%d.%m %H:%M:%S} UTC {status}")
-            following = ctx.monotonic() + _TICK_S
-            while not stopped and ctx.monotonic() < following:
-                if deadline is not None and ctx.monotonic() >= deadline:
-                    return "koniec zaplanowanego czasu"
-                ctx.sleep(_NAP_S)
-    return "zatrzymany ręcznie"
-
-
-@contextmanager
-def _stop_signals() -> Iterator[list[int]]:
-    """Lista niepusta po Ctrl+C albo po poleceniu zatrzymania od systemu."""
-    received: list[int] = []
-    signals = (signal.SIGINT, signal.SIGTERM)
-    before = [signal.signal(s, lambda number, _frame: received.append(number)) for s in signals]
-    try:
-        yield received
-    finally:
-        for number, handler in zip(signals, before, strict=True):
-            signal.signal(number, handler)
 
 
 def _status(bot: StockBot) -> str:
@@ -194,6 +175,31 @@ def _status(bot: StockBot) -> str:
     if bot.account.mismatches:
         text += f", rozbieżność: {'; '.join(bot.account.mismatches)}"
     return text
+
+
+def _readings(bot: StockBot, plan: StockBotPlan) -> list[Reading]:
+    kill_switch, equity = bot.host.kill_switch, bot.account.equity()
+    level = kill_switch.account_level
+    if level is KillSwitchLevel.NONE and kill_switch.is_bot_paused(plan.bot.bot_id):
+        level = KillSwitchLevel.PAUSE_BOT
+    readings = [
+        Reading("aurex_equity", equity),
+        Reading("aurex_open_positions", len(bot.account.symbols)),
+        Reading("aurex_open_orders", len(bot.account.working())),
+        Reading("aurex_kill_switch_level", level),
+        Reading("aurex_mismatch", int(bool(bot.account.mismatches))),
+        Reading("aurex_order_rejections_in_row", bot.book.rejections_in_row()),
+    ]
+    baseline = bot.journal.baseline()
+    if baseline is None:
+        return readings
+    limits = effective_limits(plan.bot.risk, plan.policy.limits)
+    used = {
+        "dzienna strata": loss_pct(baseline.day_start_equity, equity) / limits.bot_daily_loss_pct,
+        "obsunięcie": loss_pct(baseline.peak, equity) / limits.bot_max_drawdown_pct,
+    }
+    readings.append(Reading("aurex_day_start_equity", baseline.day_start_equity))
+    return readings + [Reading("aurex_limit_used_ratio", v, {"limit": k}) for k, v in used.items()]
 
 
 __all__ = ["DailyStocks", "bot_plan", "cmd_stocks_run"]

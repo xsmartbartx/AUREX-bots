@@ -229,8 +229,9 @@ def cmd_paper_run(args: argparse.Namespace, ctx: Context) -> int:
         with (
             session,
             Observer(
-                args,
                 ctx,
+                secrets=args.secrets,
+                metrics=args.metrics,
                 role="bot",
                 bot_id=bot.bot_id,
                 title=f"Bot {bot.bot_id} (pieniądze na niby)",
@@ -330,8 +331,9 @@ def cmd_watchdog_run(args: argparse.Namespace, ctx: Context) -> int:
     with (
         guard,
         Observer(
-            args,
             ctx,
+            secrets=args.secrets,
+            metrics=args.metrics,
             role="watchdog",
             bot_id=bot.bot_id,
             title=f"Strażnik bota {bot.bot_id} (pieniądze na niby)",

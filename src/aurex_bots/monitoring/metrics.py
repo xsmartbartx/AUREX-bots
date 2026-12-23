@@ -29,6 +29,8 @@ METRICS: Mapping[str, str] = {
     "aurex_equity": "Kapitał w walucie konta",
     "aurex_day_start_equity": "Kapitał o północy UTC",
     "aurex_position": "Pozycja w walucie bazowej",
+    "aurex_open_positions": "Liczba otwartych pozycji",
+    "aurex_unprotected_positions": "Pozycje bez pełnego stop-lossa w czasie sesji",
     "aurex_exposure": "Wartość pozycji w walucie konta",
     "aurex_limit_used_ratio": "Wykorzystanie limitu, 1 oznacza osiągnięty próg",
     "aurex_kill_switch_level": "Blokada: 0 brak, 1 bot, 2 konto, 3 zamknięcie pozycji",

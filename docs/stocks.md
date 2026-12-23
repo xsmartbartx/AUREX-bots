@@ -62,8 +62,41 @@ wypisuje, a plik z historią do badania ich nie dostaje.
 Czego jeszcze nie ma:
 
 - Fuzja albo zmiana symbolu spółki zostawia rozbieżność, którą trzeba wyjaśnić ręcznie.
-- Alerty na telefon i strażnik obsługują na razie tylko bota na krypto.
-- Podczas pobierania danych bot nie pilnuje konta. Stop-lossy działają wtedy w Alpace.
+- Podczas pobierania danych bot przez kilka minut nie pilnuje konta. Stop-lossy działają wtedy w
+  Alpace, a strażnik ma własny odczyt konta.
+
+### Strażnik i alerty
+
+```bash
+# w dwóch osobnych terminalach
+uv run aurex-bots stocks run
+uv run aurex-bots stocks watchdog
+```
+
+`stocks watchdog` to osobny program, zbudowany na tych samych częściach co
+[strażnik bota na krypto](watchdog.md). Co 30 sekund sam czyta konto w Alpace. Umie anulować i
+zamykać, kupić nie potrafi. Progi są w [`config/watchdog-stocks.yaml`](../config/watchdog-stocks.yaml)
+i **czekają na Twoje zatwierdzenie**.
+
+| Co się dzieje | Próg | Reakcja strażnika |
+| --- | --- | --- |
+| Bot milczy | 15 min | wstrzymuje konto i anuluje czekające zakupy |
+| Bot milczy, a pozycje są otwarte | 24 h | zamyka wszystko |
+| Pozycja bez pełnego stop-lossa w czasie sesji | 15 min | bot działa: wstrzymuje konto; bot nie działa: zamyka wszystko |
+| Dzienna strata konta | 7% (polityka: 6%) | wstrzymuje konto |
+| Spadek od szczytu | 27% (polityka: 25%) | zamyka wszystko |
+| Wartość pozycji do kapitału | 110% | wstrzymuje konto |
+| Zlecenia odrzucane jedno po drugim | 10 | wstrzymuje konto |
+| Alpaca nie odpowiada | od razu | tylko alarm; ta przerwa nie liczy się jako cisza bota |
+
+Progi czasu są dłuższe niż u bota na krypto, bo stop-lossy leżą w Alpace i działają bez bota. Bot
+zatrzymany przez Ctrl+C nie jest traktowany jako awaria. Zamknięcie zlecone poza sesją czeka w
+Alpace na otwarcie. Blokadę strażnika zdejmuje `resume`.
+
+Sam bot zgłasza niezgodność konta z dziennikiem, wstrzymanie po limicie strat, brak danych i każde
+zlecenie. Wiadomości na Telegram i telefon włącza opcja `--alerts` z katalogiem sekretów kanałów, a
+wskaźniki dla Grafany `--metrics`; opis: [`monitoring.md`](monitoring.md). Bez `--alerts` alarmy
+widać tylko w terminalu.
 
 ### Powrót po blokadzie
 

@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Self
 
 from aurex_bots.cli.context import Context
@@ -48,9 +49,10 @@ class Observer:
 
     def __init__(
         self,
-        args: argparse.Namespace,
         ctx: Context,
         *,
+        secrets: Path | None,
+        metrics: tuple[str, int] | None,
         role: str,
         bot_id: str,
         title: str,
@@ -59,16 +61,19 @@ class Observer:
         readings: Callable[[], Iterable[Reading]],
         since: datetime,
     ) -> None:
-        """``since``: start programu; przy pierwszym użyciu kanału starsze zdarzenia pomija."""
+        """``secrets``: katalog z sekretami kanałów, ``None`` wyłącza alerty.
+
+        ``since``: start programu; przy pierwszym użyciu kanału starsze zdarzenia pomija.
+        """
         self._ctx = ctx
         self._readings = readings
         self._broken: set[str] = set()
         self._notifier: Notifier | None = None
         self._server: MetricsServer | None = None
-        if args.secrets is None:
-            ctx.echo("Alerty wyłączone: nie podano --secrets")
+        if secrets is None:
+            ctx.echo("Alerty wyłączone: nie podano katalogu z sekretami kanałów")
         else:
-            channels = load_channels(args.secrets, transport=ctx.alert_transport)
+            channels = load_channels(secrets, transport=ctx.alert_transport)
             outboxes = [
                 Outbox(
                     ledger,
@@ -85,8 +90,8 @@ class Observer:
                 list(zip(outboxes, channels, strict=True)), clock=ctx.clock, report=ctx.echo
             )
             ctx.echo(f"Alerty: {', '.join(self._notifier.names)}")
-        if args.metrics is not None:
-            host, port = args.metrics
+        if metrics is not None:
+            host, port = metrics
             common = {"role": role, "bot": bot_id}
             self._server = MetricsServer(host=host, port=port, common=common)
             ctx.echo(f"Wskaźniki: http://{host}:{self._server.port}/metrics")
@@ -135,7 +140,7 @@ class Observer:
 # --- wskaźniki -----------------------------------------------------------------------------
 
 
-def _loss_pct(start: Decimal, equity: Decimal) -> Decimal:
+def loss_pct(start: Decimal, equity: Decimal) -> Decimal:
     return max(ZERO, (start - equity) / start * _HUNDRED) if start > ZERO else ZERO
 
 
@@ -168,8 +173,8 @@ def bot_readings(session: PaperSession, config: PaperConfig) -> list[Reading]:
     limits = effective_limits(config.bot.risk, config.policy.limits)
     max_exposure = config.policy.limits.max_instrument_exposure_pct
     used = {
-        "dzienna strata": _loss_pct(day_start, equity) / limits.bot_daily_loss_pct,
-        "obsunięcie": _loss_pct(peak, equity) / limits.bot_max_drawdown_pct,
+        "dzienna strata": loss_pct(day_start, equity) / limits.bot_daily_loss_pct,
+        "obsunięcie": loss_pct(peak, equity) / limits.bot_max_drawdown_pct,
         "wartość pozycji": exposure / equity * _HUNDRED / max_exposure,
     }
     readings.append(Reading("aurex_day_start_equity", day_start))
@@ -231,6 +236,7 @@ __all__ = [
     "bot_readings",
     "cmd_alerts_chats",
     "cmd_alerts_test",
+    "loss_pct",
     "metrics_address",
     "watchdog_readings",
 ]

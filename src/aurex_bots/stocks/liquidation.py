@@ -85,7 +85,7 @@ def liquidate(
             error = ""
             if not positions and not orders:
                 return Liquidation(LiquidationStatus.FLAT, closed=tuple(sorted(seen)))
-            if _covered(positions, orders):
+            if is_closing(positions, orders):
                 clock = client.clock()
                 if not clock.is_open:
                     return _result(
@@ -101,7 +101,7 @@ def liquidate(
     return _result(LiquidationStatus.INCOMPLETE, seen, positions, refusals, error=error)
 
 
-def _covered(positions: Sequence[AlpacaPosition], orders: Sequence[AlpacaOrder]) -> bool:
+def is_closing(positions: Sequence[AlpacaPosition], orders: Sequence[AlpacaOrder]) -> bool:
     """Czy jedyne zlecenia na koncie to zamknięcia obejmujące każdą pozycję w całości."""
     closing: dict[str, Decimal] = {}
     for order in orders:
@@ -134,4 +134,4 @@ def _result(
     )
 
 
-__all__ = ["Liquidation", "LiquidationStatus", "OpenPosition", "liquidate"]
+__all__ = ["Liquidation", "LiquidationStatus", "OpenPosition", "is_closing", "liquidate"]

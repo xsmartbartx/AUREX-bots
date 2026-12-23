@@ -289,7 +289,8 @@ class StockAccount:
             self.cancel(tracked)
 
     def _send(self, order: Order, kind: OrderKind, ticket: OrderTicket) -> None:
-        tracked = self._book.add(order, kind)
+        quote = self._quotes.get(ticket.symbol)
+        tracked = self._book.add(order, kind, mid=None if quote is None else quote.mid)
         try:
             self._learn(self._trading.submit(ticket))
         except AlpacaApiError as exc:

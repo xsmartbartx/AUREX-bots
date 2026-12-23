@@ -110,11 +110,12 @@ class StockBook:
             and (symbol is None or broker_symbol(t.order.instrument_id) == symbol)
         ]
 
-    def add(self, order: Order, kind: OrderKind) -> TrackedOrder:
+    def add(self, order: Order, kind: OrderKind, *, mid: Decimal | None = None) -> TrackedOrder:
+        """``mid``: środek rynku przy składaniu; od niego liczy się poślizg."""
         tracked = TrackedOrder(order=order, kind=kind, status=OrderStatus.SUBMITTED)
         self._store.add(tracked)
         self._orders[tracked.client_order_id] = tracked
-        self._mirror(tracked)
+        self._mirror(tracked, mid)
         return tracked
 
     def reject(self, tracked: TrackedOrder, reason: str) -> None:
@@ -259,13 +260,14 @@ class StockBook:
         self._orders[tracked.client_order_id] = updated
         self._mirror(updated)
 
-    def _mirror(self, tracked: TrackedOrder) -> None:
+    def _mirror(self, tracked: TrackedOrder, mid: Decimal | None = None) -> None:
         self._journal.record_order(
             tracked.order,
             purpose=tracked.kind.value,
             status=tracked.status,
             filled=tracked.filled,
             reason=tracked.reason,
+            mid=mid,
         )
 
     def _mirror_fill(self, fill: Fill) -> None:

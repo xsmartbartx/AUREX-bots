@@ -4,6 +4,9 @@
 czyta sam z giełdy, cenę bierze z własnego strumienia, a ciszę mierzy własnym zegarem. Umie
 tylko patrzeć, anulować i zamykać. Otworzyć pozycji nie potrafi.
 
+Ten opis dotyczy bota na krypto. Strażnik bota na akcje ma te same reguły, ale inne progi i własną
+komendę: [`stocks.md`](stocks.md#strażnik-i-alerty).
+
 ## Kiedy reaguje
 
 Progi są w [`config/watchdog.yaml`](../config/watchdog.yaml). To wartości startowe do Twojego
@@ -76,8 +79,9 @@ próg ciszy skrócono do 10 s, a próg przejęcia do 20 s. Wejścia wymuszał sk
 
 - **Jeden komputer.** Bot i strażnik łączą się przez wspólny plik. Osobny serwer wymaga łącza
   sieciowego i drugiej maszyny, czyli Twojej decyzji o budżecie.
-- **Zdjęcie blokady.** Nie ma jeszcze komendy; dojdzie z konsolą i ponownym uwierzytelnieniem
-  (krok 14). Do tego czasu zablokowany bot paper zaczyna od nowa w pustym katalogu.
+- **Zdjęcie blokady.** Bot na krypto nie ma jeszcze komendy (bot na akcje ma `stocks resume`).
+  Dojdzie z konsolą i ponownym uwierzytelnieniem (krok 14). Do tego czasu zablokowany bot paper
+  zaczyna od nowa w pustym katalogu.
 - **Klucz do giełdy.** Kraken musi dać strażnikowi osobny klucz bez wypłat. Ograniczenia „tylko
   zamykanie” giełda może nie oferować, więc pilnuje go kod. Do sprawdzenia w kroku 16.
 - **Tryb L1.** Bot na niby nie czeka na zatwierdzenie zleceń; kolejka zatwierdzeń powstanie w

@@ -818,6 +818,68 @@
           "showLegend": true
         }
       }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Akcje: pozycje i brak stop-lossa",
+      "description": "Liczba otwartych pozycji i tych, które w czasie sesji nie mają pełnego stop-lossa",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_open_positions{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "pozycje",
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_unprotected_positions{bot=\"$bot\",role=\"watchdog\"}",
+          "legendFormat": "bez stop-lossa",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
     }
   ]
 }

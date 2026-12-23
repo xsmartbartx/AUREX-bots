@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import os
 import signal
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -16,9 +16,12 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 import yaml
+from prometheus_client import generate_latest
 
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.main import main
+from aurex_bots.monitoring import MetricsServer, Reading
+from tests.unit.cli.alerts import AlertServer, write_alert_secrets
 from tests.unit.stock_panels import sessions
 from tests.unit.stocks.fake_alpaca import FakeAlpaca, FakeTime
 
@@ -80,6 +83,7 @@ class Rig:
         self.out = io.StringIO()
         self.start = datetime.fromisoformat(f"{TODAY}T{start}").replace(tzinfo=NEW_YORK)
         self.after: list[tuple[float, Callable[[], object]]] = []
+        self.alerts = AlertServer()
         for symbol, price in (("AAA", "103"), ("BBB", "100"), ("HALT", "103")):
             self.alpaca.quote(symbol, price)
         self._follow()
@@ -99,7 +103,15 @@ class Rig:
         argv += ["--bot", str(self._bot(lifecycle)), "--study", str(self._study())]
         argv += ["--policy", str(ROOT / "config/risk-policy-stocks.yaml")]
         argv += ["--fees", str(ROOT / "config/fees/alpaca-stocks.yaml")]
-        argv += ["--secrets", "brak-kluczy", *extra]
+        return self._main([*argv, "--secrets", "brak-kluczy", *extra])
+
+    def watch(self, *extra: str) -> tuple[int, str]:
+        argv = ["stocks", "watchdog", "--dir", str(self.directory / "stocks")]
+        argv += ["--bot", str(self._bot("paper"))]
+        argv += ["--limits", str(ROOT / "config/watchdog-stocks.yaml")]
+        return self._main([*argv, "--secrets", "brak-kluczy", *extra])
+
+    def _main(self, argv: list[str]) -> tuple[int, str]:
         ctx = Context(
             clock=self,
             trading_factory=lambda _keys: self.alpaca.trading(self.time),
@@ -107,6 +119,7 @@ class Rig:
             out=self.out,
             sleep=self.time.sleep,
             monotonic=self.time.monotonic,
+            alert_transport=httpx.MockTransport(self.alerts),
         )
         return main(argv, ctx), self.out.getvalue()
 
@@ -203,6 +216,71 @@ def test_refused_keys_stop_the_bot_with_a_hint(tmp_path: Path) -> None:
     rig.after = [(40, lambda: rig.alpaca.fail_next(*refuse))]
 
     code, text = rig.run("--seconds", "150")
+
+    assert code == 1
+    assert "aurex-bots stocks keys" in text
+
+
+# --- alerty, wskaźniki i strażnik ----------------------------------------------------------
+
+
+@pytest.fixture
+def published(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    pages: list[str] = []
+    update = MetricsServer.update
+
+    def spy(self: MetricsServer, readings: Iterable[Reading]) -> None:
+        update(self, readings)
+        pages.append(generate_latest(self).decode())
+
+    monkeypatch.setattr(MetricsServer, "update", spy)
+    return pages
+
+
+def test_bot_sends_alerts_and_metrics(tmp_path: Path, published: list[str]) -> None:
+    rig = Rig(tmp_path, "09:20")
+    alerts = write_alert_secrets(tmp_path / "alerts")
+
+    code, text = rig.run("--seconds", "1800", "--alerts", str(alerts), "--metrics", "127.0.0.1:0")
+
+    assert code == 0, text
+    assert "nie działają" not in text
+    sent = "\n".join(rig.alerts.telegram)
+    assert "Bot uruchomiony (stock_breakout" in sent
+    assert " szt. AAA po " in sent
+    assert "Bot zatrzymany: koniec zaplanowanego czasu" in sent
+    assert rig.alerts.phone == []
+    labels = '{bot="stocks-paper-01",role="bot"}'
+    assert f"aurex_open_positions{labels} 0.0" in published[0]
+    assert f"aurex_open_positions{labels} 1.0" in published[-1]
+    assert f"aurex_kill_switch_level{labels} 0.0" in published[-1]
+    assert 'aurex_limit_used_ratio{bot="stocks-paper-01",limit="obsunięcie"' in published[-1]
+
+
+def test_watchdog_raises_the_alarm_for_a_silent_bot(tmp_path: Path, published: list[str]) -> None:
+    rig = Rig(tmp_path, "10:00")
+    rig.alpaca.hold("AAA", "10")
+    alerts = write_alert_secrets(tmp_path / "alerts")
+
+    code, text = rig.watch("--seconds", "1000", "--alerts", str(alerts), "--metrics", "127.0.0.1:0")
+
+    assert code == 0, text
+    assert "nie działają" not in text
+    assert "bot milczy albo jest zatrzymany, blokada konta" in text
+    assert "Brak pulsu bota" in "\n".join(rig.alerts.telegram)
+    assert any("BLOKADA" in message for message in rig.alerts.phone)
+    assert "Strażnik zatrzymany: koniec zaplanowanego czasu" in "\n".join(rig.alerts.telegram)
+    labels = '{bot="stocks-paper-01",role="watchdog"}'
+    assert any(f"aurex_unprotected_positions{labels} 1.0" in page for page in published)
+    # Pozycja bez stop-lossa i bez bota: strażnik ją zamknął.
+    assert rig.alpaca.positions == {}
+
+
+def test_watchdog_refuses_wrong_keys_at_start(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "10:00")
+    rig.alpaca.fail_next("GET", "/account", lambda: httpx.Response(401, json={}))
+
+    code, text = rig.watch("--seconds", "60")
 
     assert code == 1
     assert "aurex-bots stocks keys" in text

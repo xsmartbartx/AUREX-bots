@@ -9,11 +9,14 @@ authors = [{ name = "xsmartbartx" }]
 dependencies = [
     "duckdb>=2.0.1",
     "httpx>=0.29.0",
+    "jinja2>=3.1.6,<4",
     "nautilus-trader==1.231.0",
     "numpy>=2.0",
     "prometheus-client>=0.27",
     "pydantic>=2.14,<3",
     "pyyaml>=6.0.5,<7",
+    "starlette>=1.11,<2",
+    "uvicorn>=0.58,<1",
     "websockets>=17.4",
 ]
 

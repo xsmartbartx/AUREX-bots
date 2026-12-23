@@ -319,7 +319,9 @@ def test_latest_quotes_keep_empty_sides_as_zero() -> None:
 
 def test_corporate_actions_of_every_kind() -> None:
     actions = {
-        "forward_splits": [{"symbol": "NVDA", "ex_date": "2026-12-28", "new_rate": 10}],
+        "forward_splits": [
+            {"symbol": "NVDA", "ex_date": "2026-12-28", "new_rate": 10, "old_rate": 1}
+        ],
         "cash_mergers": [{"acquiree_symbol": "X", "effective_date": "2026-12-29", "rate": 55}],
     }
     handle, _ = replies(httpx.Response(200, json={"corporate_actions": actions}))
@@ -327,7 +329,29 @@ def test_corporate_actions_of_every_kind() -> None:
     found = client.corporate_actions(
         ["NVDA", "X"], date(2026, 12, 23), date(2026, 12, 31), types=["forward_split"]
     )
-    assert [(a.kind, a.symbol, a.day) for a in found] == [
-        ("forward_splits", "NVDA", date(2026, 12, 28)),
-        ("cash_mergers", "X", date(2026, 12, 29)),
+    assert [(a.kind, a.symbol, a.day, a.ratio) for a in found] == [
+        ("forward_splits", "NVDA", date(2026, 12, 28), Decimal(10)),
+        ("cash_mergers", "X", date(2026, 12, 29), None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "rates", "ratio"),
+    [
+        ("reverse_splits", {"new_rate": 1, "old_rate": 50}, "0.02"),
+        ("forward_splits", {"new_rate": 3, "old_rate": 2}, "1.5"),
+        ("stock_dividends", {"rate": 1.05}, "1.05"),
+        ("forward_splits", {"new_rate": 3}, None),
+    ],
+)
+def test_share_ratio_of_a_split(kind: str, rates: dict[str, float], ratio: str | None) -> None:
+    row = {"symbol": "X", "ex_date": "2026-12-28", **rates}
+    handle, _ = replies(httpx.Response(200, json={"corporate_actions": {kind: [row]}}))
+    client = AlpacaDataClient(http(handle, url=DATA_URL))
+    days = (date(2026, 12, 23), date(2026, 12, 31))
+    if ratio is None:
+        with pytest.raises(AlpacaParseError, match="stosunku"):
+            client.corporate_actions(["X"], *days, types=["forward_split"])
+    else:
+        (action,) = client.corporate_actions(["X"], *days, types=["forward_split"])
+        assert action.ratio == Decimal(ratio)

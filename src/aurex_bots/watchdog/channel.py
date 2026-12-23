@@ -15,6 +15,8 @@ from pydantic import Field, model_validator
 from aurex_bots.core import Initiator, KillSwitchLevel
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.types import Identifier, UtcDatetime
+from aurex_bots.ledger import BotLedger
+from aurex_bots.risk import KillSwitch
 
 
 class Pulse(DomainModel):
@@ -107,4 +109,20 @@ class SqliteChannel:
         return tuple(Command.model_validate_json(r[0]) for r in rows)
 
 
-__all__ = ["Channel", "Command", "Pulse", "SqliteChannel"]
+def obey(channel: Channel, bot_id: str, kill_switch: KillSwitch, journal: BotLedger) -> None:
+    """Wykonuje nowe polecenia blokady, każde raz, także po restarcie bota."""
+    for command in channel.commands(bot_id):
+        if journal.has_command(command.command_id):
+            continue
+        if command.level is KillSwitchLevel.PAUSE_BOT:
+            kill_switch.pause_bot(bot_id, trigger=command.trigger, initiator=command.initiator)
+        elif command.level > kill_switch.account_level:
+            kill_switch.engage_account(
+                command.level, trigger=command.trigger, initiator=command.initiator
+            )
+        journal.record_command(
+            command.command_id, command.issued_at, command.model_dump(mode="json")
+        )
+
+
+__all__ = ["Channel", "Command", "Pulse", "SqliteChannel", "obey"]

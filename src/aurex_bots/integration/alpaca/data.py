@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Any, Literal
 
 from aurex_bots.integration.alpaca.errors import AlpacaParseError
@@ -40,6 +41,8 @@ class CorporateAction:
     kind: str
     symbol: str
     day: date
+    #: Ile nowych akcji zastępuje jedną starą; ``None``, gdy zdarzenie nie jest podziałem.
+    ratio: Decimal | None = None
 
 
 class AlpacaDataClient:
@@ -114,7 +117,8 @@ class AlpacaDataClient:
                     if symbol is None or day is None:
                         msg = f"{name}: wpis {kind} bez symbolu albo daty"
                         raise AlpacaParseError(msg)
-                    found.append(CorporateAction(kind, symbol, date.fromisoformat(day)))
+                    ratio = _share_ratio(kind, row, name)
+                    found.append(CorporateAction(kind, symbol, date.fromisoformat(day), ratio))
         return tuple(found)
 
     def _pages(
@@ -136,6 +140,23 @@ class AlpacaDataClient:
 #: Pole z symbolem spółki, której dotyczy zdarzenie; przy przejęciu to spółka przejmowana.
 _ACTION_SYMBOL = ("symbol", "source_symbol", "acquiree_symbol", "old_symbol")
 _ACTION_DAY = ("ex_date", "effective_date", "process_date")
+
+
+def _share_ratio(kind: str, row: Mapping[str, Any], name: str) -> Decimal | None:
+    if kind not in {"forward_splits", "reverse_splits", "stock_dividends"}:
+        return None
+    try:
+        # W dywidendzie w akcjach ``rate`` 1,05 oznacza 5% nowych akcji.
+        old = 1 if kind == "stock_dividends" else row["old_rate"]
+        new = row["rate"] if kind == "stock_dividends" else row["new_rate"]
+        ratio = Decimal(str(new)) / Decimal(str(old))
+    except (KeyError, ArithmeticError) as exc:
+        msg = f"{name}: podział {row.get('symbol')} bez poprawnego stosunku akcji"
+        raise AlpacaParseError(msg) from exc
+    if ratio <= 0:
+        msg = f"{name}: podział {row.get('symbol')} w stosunku {ratio}"
+        raise AlpacaParseError(msg)
+    return ratio
 
 
 def _bar(symbol: str, row: Mapping[str, Any]) -> StockBar:

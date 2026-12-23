@@ -68,6 +68,8 @@ class EventKind(StrEnum):
     EQUITY = "equity"
     MISMATCH = "mismatch"
     COMMAND = "command"
+    #: Decyzje sesji giełdowej są wykonane; bot na akcje nie podejmuje ich drugi raz.
+    SESSION = "session"
     ALERT = "alert"
 
 

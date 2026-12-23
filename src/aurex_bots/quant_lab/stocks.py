@@ -26,7 +26,6 @@ from aurex_bots.core import (
     Direction,
     FixedClock,
     Instrument,
-    InstrumentType,
     IntentAction,
     KillSwitchEvent,
     Lifecycle,
@@ -40,6 +39,12 @@ from aurex_bots.core.models import DomainModel, Fill
 from aurex_bots.core.money import HUNDRED, ZERO
 from aurex_bots.core.types import NonNegativeAmount, Percent
 from aurex_bots.processing import CostBreakdown, CostModel
+from aurex_bots.processing.stock_instrument import (
+    VENUE,
+    domain_symbol,
+    stock_id,
+    stock_instrument,
+)
 from aurex_bots.processing.stock_panel import BoolArray, StockPanel, column_index, rolling_mean
 from aurex_bots.quant_lab.numbering import SequentialIds
 from aurex_bots.quant_lab.trades import Trade, build_trades
@@ -50,11 +55,9 @@ from aurex_bots.strategy_runtime import EquityPoint, HostJournal
 from aurex_bots.strategy_runtime.basket import BasketSettings, PortfolioHost
 from aurex_bots.strategy_runtime.fills import RecordedFill
 
-VENUE = "ALPACA"
 _NEW_YORK = ZoneInfo("America/New_York")
 _MINUTE = timedelta(minutes=1)
 _BPS = Decimal(10_000)
-_CENT = Decimal("0.01")
 _ADV_SESSIONS = 30
 
 
@@ -101,28 +104,6 @@ class StockMarket:
         return {s: stock_instrument(s, rate) for s in self.panel.symbols}
 
 
-def stock_instrument(symbol: str, fee_rate: Decimal) -> Instrument:
-    """Akcja kupowana w całych sztukach: Alpaca nie przyjmuje stałych stopów na ułamki."""
-    name = domain_symbol(symbol)
-    return Instrument(
-        instrument_id=f"{name}.{VENUE}",
-        venue=VENUE,
-        symbol=name,
-        type=InstrumentType.SPOT,
-        base_currency=symbol,
-        quote_currency="USD",
-        price_increment=_CENT,
-        size_increment=Decimal(1),
-        min_quantity=Decimal(1),
-        taker_fee_rate=fee_rate,
-    )
-
-
-def domain_symbol(symbol: str) -> str:
-    """``BRK.B`` → ``BRK/B``, bo kropka oddziela w identyfikatorze symbol od giełdy."""
-    return symbol.replace(".", "/")
-
-
 @dataclass(frozen=True, slots=True)
 class StockTrade:
     symbol: str
@@ -162,9 +143,7 @@ class SimulatedStocks:
         self._panel = market.panel
         self._rules = rules
         self._clock = clock
-        self._columns = {
-            f"{domain_symbol(s)}.{VENUE}": i for s, i in column_index(self._panel.symbols).items()
-        }
+        self._columns = {stock_id(s): i for s, i in column_index(self._panel.symbols).items()}
         self._adv = rolling_mean(self._panel.turnover(), _ADV_SESSIONS)
         self._closes = self._panel.adjusted().close
         self._row = 0
@@ -423,7 +402,7 @@ def run_stock_backtest(
         id_factory=SequentialIds(),
         journal=journal,
     )
-    names = [f"{domain_symbol(s)}.{VENUE}" for s in panel.symbols]
+    names = [stock_id(s) for s in panel.symbols]
     before = panel.days[rows[0] - 1]
     equity = [EquityPoint(session_time(before, time(16)), capital, ZERO)]
     for row in rows:

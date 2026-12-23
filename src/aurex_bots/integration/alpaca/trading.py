@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Self
 from urllib.parse import quote
@@ -120,6 +120,19 @@ class AlpacaTradingClient:
             msg = f"otwarte zlecenia: co najmniej {_MAX_ORDERS}, lista może być niepełna"
             raise AlpacaParseError(msg)
         return orders
+
+    def closed_orders(self, symbol: str, since: datetime) -> tuple[AlpacaOrder, ...]:
+        """Zakończone zlecenia jednej spółki, także złożone ręcznie, od najstarszego."""
+        params: Params = {
+            "status": "closed",
+            "symbols": symbol,
+            "after": since.astimezone(UTC).isoformat(),
+            "direction": "asc",
+            "nested": "true",
+            "limit": _MAX_ORDERS,
+        }
+        raw = self._call("GET", "/orders", "zakończone zlecenia", params=params)
+        return AlpacaOrder.parse_list(raw, "zakończone zlecenia")
 
     def order_by_client_id(self, client_order_id: str) -> AlpacaOrder | None:
         params = {"client_order_id": client_order_id, "nested": "true"}

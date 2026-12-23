@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from aurex_bots.core import (
     BotConfig,
     Clock,
     Fill,
+    IntentAction,
     KillSwitchEvent,
     Order,
     OrderStatus,
@@ -138,6 +139,10 @@ class BotLedger:
         """Polecenie z zewnątrz, zapisane po wykonaniu."""
         self._append(EventKind.COMMAND, command_id, at, body)
 
+    def record_session(self, day: date, body: Mapping[str, object]) -> None:
+        """Koniec decyzji w sesji giełdowej ``day``."""
+        self._append(EventKind.SESSION, day.isoformat(), self._clock.now(), body)
+
     def record_alert(self, name: str, severity: Severity, message: str) -> None:
         """Alarm, którego nie widać w innych zdarzeniach, np. brak pulsu bota."""
         body = {"name": name, "severity": severity.value, "message": message}
@@ -161,6 +166,18 @@ class BotLedger:
 
     def has_command(self, command_id: str) -> bool:
         return self._ledger.has(EventKind.COMMAND, key=command_id, bot_id=self._bot_id)
+
+    def has_session(self, day: date) -> bool:
+        return self._ledger.has(EventKind.SESSION, key=day.isoformat(), bot_id=self._bot_id)
+
+    def entries_tried(self, since: datetime) -> frozenset[str]:
+        """Instrumenty, o których wejściu ``risk`` decydował od ``since``, z każdym wynikiem."""
+        decisions = self._ledger.events(EventKind.DECISION, bot_id=self._bot_id, since=since)
+        return frozenset(
+            e.body["intent"]["instrument_id"]
+            for e in decisions
+            if e.body["intent"]["action"] == IntentAction.OPEN.value
+        )
 
     def order_times(self, since: datetime) -> tuple[datetime, ...]:
         """Chwile decyzji, z których od ``since`` powstały zlecenia."""

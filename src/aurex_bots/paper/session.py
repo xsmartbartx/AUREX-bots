@@ -21,7 +21,6 @@ from aurex_bots.core import (
     Clock,
     ConfigurationError,
     Instrument,
-    KillSwitchLevel,
     MarketSnapshot,
     Order,
     OrderSide,
@@ -34,7 +33,7 @@ from aurex_bots.processing import CostModel
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.strategies import Strategy
 from aurex_bots.strategy_runtime import BotHost, HostMemory, PastFill
-from aurex_bots.watchdog import Pulse, SqliteChannel
+from aurex_bots.watchdog import Pulse, SqliteChannel, obey
 
 CHANNEL_FILE = "channel.sqlite"
 _PULSE_EVERY = timedelta(seconds=5)
@@ -164,20 +163,7 @@ class PaperSession:
 
     def heartbeat(self) -> None:
         """Co sekundę, także gdy nie ma cen: polecenia strażnika i puls."""
-        for command in self._channel.commands(self._bot_id):
-            if self.journal.has_command(command.command_id):
-                continue
-            if command.level is KillSwitchLevel.PAUSE_BOT:
-                self.host.kill_switch.pause_bot(
-                    self._bot_id, trigger=command.trigger, initiator=command.initiator
-                )
-            elif command.level > self.host.kill_switch.account_level:
-                self.host.kill_switch.engage_account(
-                    command.level, trigger=command.trigger, initiator=command.initiator
-                )
-            self.journal.record_command(
-                command.command_id, command.issued_at, command.model_dump(mode="json")
-            )
+        obey(self._channel, self._bot_id, self.host.kill_switch, self.journal)
         now = self._clock.now()
         if self._pulse_at is None or now - self._pulse_at >= _PULSE_EVERY:
             self._pulse_at = now

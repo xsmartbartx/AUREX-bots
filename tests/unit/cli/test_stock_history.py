@@ -212,3 +212,31 @@ def test_panel_needs_a_complete_download(study: Path) -> None:
     config = load_stock_study(study)
     with StockStore() as store, pytest.raises(ConfigurationError, match="stocks history"):
         load_panel(config, store)
+
+
+@pytest.mark.parametrize("jobs", ["1", "2"])
+def test_study_runs_from_download_to_report(study: Path, jobs: str) -> None:
+    data = yaml.safe_load(study.read_text(encoding="utf-8"))
+    for plan in data["strategies"]:
+        # Rozbieg musi się zmieścić w dwudziestu sesjach atrapy.
+        short = {"trend_days": 10, "atr_days": 5, "lookback_days": 12, "skip_days": 2}
+        short |= {"entry_days": 8, "exit_days": 4}
+        plan["base"] |= {k: v for k, v in short.items() if k in plan["base"]}
+        plan["grid"] = {"stop_atr": [plan["base"]["stop_atr"], 6]}
+    data |= {"cscv_blocks": 4, "bootstrap_samples": 1000}
+    study.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    run(History(), study)
+    out, report = io.StringIO(), study.parent / "reports" / "stocks.md"
+    argv = ["stocks", "backtest", "--study", str(study), "--jobs", jobs, "--out", str(report)]
+    argv += ["--history", str(study.parent / "h.duckdb"), "--trades", str(study.parent / "t.csv")]
+    argv += ["--policy", str(ROOT / "config/risk-policy-stocks.yaml")]
+    argv += ["--fees", str(ROOT / "config/fees/alpaca-stocks.yaml")]
+
+    code = main(argv, Context(out=out))
+
+    assert code == 0, out.getvalue()
+    assert "Spółek: 4, sesji: 60" in out.getvalue()
+    text = report.read_text(encoding="utf-8")
+    assert "liczy 70 prób: 6 z tego badania i 64 z wcześniejszych" in text
+    assert "Spółek, które choć raz były w koszyku: 4, w tym dziś nienotowanych: 1" in text
+    assert (study.parent / "t.csv").is_file()

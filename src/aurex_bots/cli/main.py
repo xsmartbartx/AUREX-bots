@@ -672,7 +672,7 @@ def _add_perps(groups: Any) -> None:
 
 
 def _add_study_run(run: argparse.ArgumentParser) -> None:
-    """Opcje wspólne badań na koszyku, na spocie i na perpetualach."""
+    """Opcje wspólne badań na koszyku: na spocie, na perpetualach i na akcjach."""
     run.add_argument("--policy", type=Path, default=Path("config/risk-policy.yaml"))
     run.add_argument("--jobs", type=int, default=1, help="ile wariantów liczyć naraz")
     run.add_argument("--trades", type=Path, help="zapisz transakcje wariantów bazowych (CSV)")
@@ -753,6 +753,12 @@ def _cmd_stocks_candidates(args: argparse.Namespace, ctx: Context) -> int:
     return cmd_stocks_candidates(args, ctx)
 
 
+def _cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.stock_study import cmd_stocks_backtest  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_stocks_backtest(args, ctx)
+
+
 def _add_stocks(groups: Any) -> None:
     stocks = groups.add_parser("stocks", help="bot na akcje na koncie paper w Alpace")
     commands = stocks.add_subparsers(dest="command", required=True)
@@ -771,7 +777,12 @@ def _add_stocks(groups: Any) -> None:
     history.set_defaults(func=_cmd_stocks_history)
     candidates = commands.add_parser("candidates", help="nazwy spółek z badania, bez cen")
     candidates.set_defaults(func=_cmd_stocks_candidates)
-    for command in (history, candidates):
+    run = commands.add_parser("backtest", help="badanie wszystkich strategii i wariantów z karty")
+    run.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
+    run.add_argument("--out", type=Path, default=Path("reports/stocks.md"))
+    _add_study_run(run)
+    run.set_defaults(func=_cmd_stocks_backtest, policy=Path("config/risk-policy-stocks.yaml"))
+    for command in (history, candidates, run):
         command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY)
         command.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))
     for command in (keys, status, kill, unlock, history):

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,9 @@ import pytest
 from pydantic import ValidationError
 
 from aurex_bots.core import ConfigurationError, FeeSchedule, load_fee_schedule
+from aurex_bots.processing.stock_history import HistoryNotes
 from aurex_bots.processing.stock_panel import StockPanel
+from aurex_bots.quant_lab.stock_report import render_stock_report, write_stock_trades
 from aurex_bots.quant_lab.stock_study import (
     StockStudy,
     StockStudyConfig,
@@ -273,3 +277,52 @@ class TestStudy:
 
         assert fingerprint(market) == fingerprint(stock_market(config(), prices(), fees()))
         assert fingerprint(market) != fingerprint(stock_market(config(), changed, fees()))
+
+
+class TestReport:
+    @staticmethod
+    def render(study: StockStudy, market: StockMarket, *, diagnostic: bool = False) -> str:
+        return render_stock_report(
+            study,
+            market,
+            policy(),
+            HistoryNotes(splits=3, dividends=21, repaired=2, dropped=5),
+            unlisted={"S0", "S1", "NIGDY"},
+            generated_at=datetime(2026, 12, 23, 12, 0, tzinfo=UTC),
+            diagnostic=diagnostic,
+        )
+
+    def test_report_states_the_verdict_and_every_variant(
+        self, study: StockStudy, market: StockMarket
+    ) -> None:
+        text = self.render(study, market)
+
+        assert "Żadna strategia nie spełnia wszystkich kryteriów" in text
+        assert "nie gwarantuje zysku" in text
+        assert "liczy 70 prób: 6 z tego badania i 64 z wcześniejszych" in text
+        assert "| Sharpe wyższy niż trzymanie SPY | >" in text
+        assert "Trzymanie SPY" in text
+        assert text.count("(bazowy)") == 2
+        for item in study.strategies:
+            section = text.split(f"### `{item.plan.name}`")[1].split("\n## ")[0].split("\n### ")[0]
+            assert section.count("\n| ") == 2 + len(item.variants)
+        assert "w tym dziś nienotowanych: 2" in text
+        assert "Splitów: 3, dywidend i wydzieleń: 21" in text
+        assert study.data_fingerprint in text
+        assert text == self.render(study, market)
+
+    def test_diagnostic_is_not_a_verdict(self, study: StockStudy, market: StockMarket) -> None:
+        text = self.render(study, market, diagnostic=True)
+
+        assert "To diagnostyka, a nie ocena strategii" in text
+        assert "nie idzie na konto" not in text
+
+    def test_trades_are_exported_for_every_strategy(self, study: StockStudy) -> None:
+        out = io.StringIO()
+        count = write_stock_trades(study, out)
+        rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+
+        assert count == len(rows) == sum(len(s.base.result.trades) for s in study.strategies)
+        total = sum(float(r["netto_usd"]) for r in rows)
+        expected = sum(t.trade.net_pnl for s in study.strategies for t in s.base.result.trades)
+        assert total == pytest.approx(float(expected), abs=0.01 * count)

@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 import os
 import signal
+import subprocess
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -284,3 +286,13 @@ def test_watchdog_refuses_wrong_keys_at_start(tmp_path: Path) -> None:
 
     assert code == 1
     assert "aurex-bots stocks keys" in text
+
+
+def test_running_bot_does_not_load_the_backtesting_engine() -> None:
+    """Obraz na serwer nie ma silnika backtestów, a sam import zajmowałby około 190 MB."""
+    code = (
+        "import sys, aurex_bots.cli.stock_bot, aurex_bots.cli.stock_watch;"
+        "print(sorted({'nautilus_trader', 'pandas', 'pyarrow'} & sys.modules.keys()))"
+    )
+    loaded = subprocess.check_output([sys.executable, "-c", code], text=True)  # noqa: S603
+    assert loaded.strip() == "[]"

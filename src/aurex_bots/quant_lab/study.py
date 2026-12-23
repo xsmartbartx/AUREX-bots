@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from pathlib import Path
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from pydantic import Field, model_validator
 
@@ -32,11 +32,6 @@ from aurex_bots.core.config import load_yaml
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.types import PositiveAmount
 from aurex_bots.processing import CostModel
-from aurex_bots.quant_lab.backtest import (
-    BacktestResult,
-    BacktestSetup,
-    run_backtest,
-)
 from aurex_bots.quant_lab.metrics import (
     DAYS_PER_YEAR,
     FloatArray,
@@ -50,6 +45,9 @@ from aurex_bots.quant_lab.metrics import (
 from aurex_bots.quant_lab.turnover import DailyTurnover
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.strategies import MomentumParams, TimeSeriesMomentum
+
+if TYPE_CHECKING:
+    from aurex_bots.quant_lab.backtest import BacktestResult
 
 
 class Period(DomainModel):
@@ -290,6 +288,9 @@ def run_study(
     *,
     progress: Callable[[MomentumParams], None] = lambda _params: None,
 ) -> InstrumentStudy:
+    # Silnik z pandas zajmuje około 190 MB, a z tego modułu korzysta też działający bot na akcje.
+    from aurex_bots.quant_lab.backtest import BacktestSetup, run_backtest  # noqa: PLC0415
+
     strategy = TimeSeriesMomentum
     if (config.strategy, config.strategy_version) != (strategy.name, strategy.version):
         msg = (

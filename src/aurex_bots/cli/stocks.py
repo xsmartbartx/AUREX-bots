@@ -28,7 +28,8 @@ _DASHBOARD = "https://app.alpaca.markets/paper/dashboard/overview"
 _CONFIRMATION = "ODBLOKUJ"
 #: Klucze konta na prawdziwe pieniądze zaczynają się inaczej.
 _PAPER_KEY_PREFIX = "PK"
-_REFUSED = frozenset({401, 403})
+_UNAUTHORIZED = 401
+_REFUSED = frozenset({_UNAUTHORIZED, 403})
 _EXIT = {
     LiquidationStatus.FLAT: 0,
     LiquidationStatus.QUEUED: 3,
@@ -39,6 +40,19 @@ _EXIT = {
 def open_trading(args: argparse.Namespace, ctx: Context) -> AlpacaTradingClient:
     """Klucze z ``--secrets``; bez nich nagłówki może dodawać serwer pośredniczący."""
     return ctx.trading_factory(read_keys(args.secrets))
+
+
+def key_hint(args: argparse.Namespace, error: Exception) -> str | None:
+    """Co zrobić, gdy Alpaca odmówiła dostępu. ``None``, gdy błąd nie dotyczy kluczy."""
+    if not isinstance(error, AlpacaApiError) or error.status != _UNAUTHORIZED:
+        return None
+    saved = read_keys(args.secrets) is not None
+    problem = (
+        "Alpaca nie przyjmuje zapisanych kluczy, np. po wygenerowaniu nowych na jej stronie."
+        if saved
+        else "Klucze konta paper nie są zapisane na tym komputerze."
+    )
+    return f"{problem} Wpisz je w swoim terminalu: aurex-bots stocks keys"
 
 
 def cmd_stocks_keys(args: argparse.Namespace, ctx: Context) -> int:
@@ -174,5 +188,6 @@ __all__ = [
     "cmd_stocks_kill",
     "cmd_stocks_status",
     "cmd_stocks_unlock",
+    "key_hint",
     "open_trading",
 ]

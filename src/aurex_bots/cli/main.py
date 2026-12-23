@@ -22,6 +22,7 @@ from aurex_bots.cli.stocks import (
     cmd_stocks_kill,
     cmd_stocks_status,
     cmd_stocks_unlock,
+    key_hint,
 )
 from aurex_bots.core import (
     AurexBotsError,
@@ -828,6 +829,9 @@ def main(argv: Sequence[str] | None = None, ctx: Context | None = None) -> int:
         return handler(args, context)
     except AurexBotsError as exc:
         context.echo(f"Błąd: {exc}")
+        hint = key_hint(args, exc)
+        if hint is not None:
+            context.echo(hint)
         return 1
 
 

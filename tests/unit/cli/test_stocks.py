@@ -4,11 +4,13 @@ import io
 from pathlib import Path
 
 import httpx
+import pytest
+from pydantic import SecretStr
 
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.main import main
 from aurex_bots.core import FixedClock, KillSwitchLevel
-from aurex_bots.integration.alpaca import AlpacaKeys, AlpacaTradingClient, read_keys
+from aurex_bots.integration.alpaca import AlpacaKeys, AlpacaTradingClient, read_keys, save_keys
 from aurex_bots.risk import load_bot_config
 from aurex_bots.watchdog import SqliteChannel
 from tests.unit.stocks.fake_alpaca import FakeAlpaca, FakeTime
@@ -28,6 +30,32 @@ def run(alpaca: FakeAlpaca, *argv: str, answer: str = "") -> tuple[int, str]:
     )
     # Katalog bez kluczy, żeby test nie czytał prawdziwych z tego komputera.
     return main(["stocks", *argv, "--secrets", "brak-kluczy"], ctx), out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("saved", "status", "hint"),
+    [
+        (False, 401, "nie są zapisane"),
+        (True, 401, "nie przyjmuje zapisanych kluczy"),
+        (True, 403, None),
+    ],
+)
+def test_refused_access_says_what_to_do_about_the_keys(
+    tmp_path: Path, saved: bool, status: int, hint: str | None
+) -> None:
+    alpaca, out = FakeAlpaca(), io.StringIO()
+    if saved:
+        save_keys(tmp_path, AlpacaKeys(SecretStr("PKEXAMPLE"), SecretStr("example-secret")))
+    alpaca.fail_next("GET", "/account", lambda: httpx.Response(status, json={}))
+    ctx = Context(trading_factory=lambda _keys: alpaca.trading(), out=out)
+    assert main(["stocks", "status", "--secrets", str(tmp_path)], ctx) == 1
+    text = out.getvalue()
+    assert "PKEXAMPLE" not in text
+    if hint is None:
+        assert "stocks keys" not in text
+    else:
+        assert hint in text
+        assert "aurex-bots stocks keys" in text
 
 
 def test_status_lists_positions_and_their_stops() -> None:

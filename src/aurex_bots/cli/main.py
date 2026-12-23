@@ -1,6 +1,6 @@
-"""Komendy ``aurex-bots``: dane Krakena, historia, koszty, backtest, bot na niby i dziennik.
+"""Komendy ``aurex-bots``: dane, historia, koszty, backtest, boty na niby i dziennik.
 
-Tylko dane publiczne i obliczenia lokalne. Zlecenia trafiają wyłącznie na giełdę na niby.
+Zlecenia trafiają wyłącznie na giełdę na niby albo na konto paper w Alpace.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.live import LEVELS, cmd_backup, cmd_halt, cmd_paper_run, cmd_watchdog_run
 from aurex_bots.cli.observe import cmd_alerts_chats, cmd_alerts_test, metrics_address
+from aurex_bots.cli.stocks import cmd_stocks_kill, cmd_stocks_status, cmd_stocks_unlock
 from aurex_bots.core import (
     AurexBotsError,
     ConfigurationError,
@@ -64,6 +65,7 @@ DEFAULT_PAIRS = Path("data/kraken/asset_pairs.json")
 DEFAULT_CONTRACTS = Path("data/kraken/futures_instruments.json")
 DEFAULT_FEES = Path("config/fees/kraken-spot.yaml")
 DEFAULT_ASSUMPTIONS = Path("config/costs/kraken-spot.example.yaml")
+DEFAULT_STOCKS_BOT = Path("config/bots/stocks-paper-01.yaml")
 #: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
 DEFAULT_OHLCVT_PAIRS = {"XBTUSD": "BTC/USD.KRAKEN", "ETHUSD": "ETH/USD.KRAKEN"}
 
@@ -729,6 +731,22 @@ def _add_paper(groups: Any) -> None:
         command.add_argument("--metrics", type=metrics_address, help="HOST:PORT dla Prometheusa")
 
 
+def _add_stocks(groups: Any) -> None:
+    stocks = groups.add_parser("stocks", help="bot na akcje na koncie paper w Alpace")
+    commands = stocks.add_subparsers(dest="command", required=True)
+    status = commands.add_parser("status", help="stan konta, pozycje i zlecenia")
+    status.set_defaults(func=cmd_stocks_status)
+    kill = commands.add_parser("kill", help="wyłącznik: zamyka wszystkie pozycje i blokuje handel")
+    kill.add_argument("--reason", default="decyzja właściciela")
+    kill.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
+    kill.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
+    kill.set_defaults(func=cmd_stocks_kill)
+    unlock = commands.add_parser("unlock", help="zdejmij blokadę handlu po wyłączniku")
+    unlock.set_defaults(func=cmd_stocks_unlock)
+    for command in (status, kill, unlock):
+        command.add_argument("--secrets", type=Path, help="katalog z kluczami konta paper")
+
+
 def _add_alerts(groups: Any) -> None:
     alerts = groups.add_parser("alerts", help="alerty na Telegram i telefon")
     commands = alerts.add_subparsers(dest="command", required=True)
@@ -753,6 +771,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_perps(groups)
     _add_ledger(groups)
     _add_paper(groups)
+    _add_stocks(groups)
     _add_alerts(groups)
     return parser
 

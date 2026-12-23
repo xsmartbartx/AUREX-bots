@@ -17,3 +17,4 @@ decyzja czeka na akceptację właściciela; kod może już ją realizować, jeś
 | ADR-B09 | Rola AI: cechy i wyjaśnienia, nigdy zlecenia | F4 | Planowana |
 | ADR-B10 | Weryfikacja źródeł sygnałów i progi statusów | F4 | Planowana |
 | ADR-B11 | Usługa dla użytkowników onenexora: odłożona do opinii prawnej | F6 | Planowana |
+| [ADR-B12](ADR-B12-alpaca-paper.md) | Alpaca paper dla akcji z USA; adres konta na prawdziwe pieniądze poza kodem | F2 | Zaakceptowany |

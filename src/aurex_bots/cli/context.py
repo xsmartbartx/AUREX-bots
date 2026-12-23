@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -19,6 +20,7 @@ from aurex_bots.core import (
     SystemClock,
     load_fee_schedule,
 )
+from aurex_bots.integration.alpaca import PAPER_URL, AlpacaHttp, AlpacaKeys, AlpacaTradingClient
 from aurex_bots.integration.kraken import (
     KrakenFuturesClient,
     KrakenRestClient,
@@ -29,6 +31,10 @@ from aurex_bots.integration.kraken.parsers import parse_asset_pairs
 from aurex_bots.processing import CostModel, build_cost_model, load_cost_assumptions
 
 
+def _paper_account(keys: AlpacaKeys | None) -> AlpacaTradingClient:
+    return AlpacaTradingClient(AlpacaHttp(base_url=PAPER_URL, keys=keys))
+
+
 @dataclass
 class Context:
     """Zależności komend; testy podmieniają zegar, klienta REST i wyjście."""
@@ -37,9 +43,13 @@ class Context:
     rest_factory: Callable[[], KrakenRestClient] = KrakenRestClient
     futures_factory: Callable[[], KrakenFuturesClient] = KrakenFuturesClient
     ws_factory: Callable[[Sequence[Subscription]], KrakenWsClient] = KrakenWsClient
+    trading_factory: Callable[[AlpacaKeys | None], AlpacaTradingClient] = _paper_account
     #: Podstawiany w testach kanałów alertów; ``None`` oznacza prawdziwą sieć.
     alert_transport: httpx.BaseTransport | None = None
     out: TextIO = field(default_factory=lambda: sys.stdout)
+    ask: Callable[[str], str] = input
+    sleep: Callable[[float], None] = time.sleep
+    monotonic: Callable[[], float] = time.monotonic
 
     def echo(self, text: str = "") -> None:
         print(text, file=self.out, flush=True)

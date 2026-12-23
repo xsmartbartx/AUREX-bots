@@ -1,4 +1,8 @@
-"""Prowadzi jednego bota na koszyku instrumentów ze wspólnym kapitałem i limitami.
+"""Prowadzi jednego bota na wielu instrumentach ze wspólnym kapitałem i limitami.
+
+:class:`PortfolioHost` dostaje gotowe propozycje, np. od strategii, która porównuje akcje
+między sobą. :class:`BasketHost` dodaje do niego osobną strategię na każdy instrument i
+przycinanie koszyka, który polityka liczy jak jedną pozycję.
 
 Droga jest ta sama co w :class:`BotHost`: świeca → strategia → intencja → ``risk`` →
 zlecenie. Dochodzą trzy rzeczy, których jeden instrument nie potrzebuje:
@@ -45,7 +49,7 @@ from aurex_bots.risk import (
 )
 from aurex_bots.strategies import Proposal, Strategy, StrategyContext
 from aurex_bots.strategy_runtime.book import AccountBook
-from aurex_bots.strategy_runtime.host import BotJournal, HostJournal
+from aurex_bots.strategy_runtime.host import BotJournal, HostJournal, HostMemory
 
 #: Tyle czasu mają zlecenia zamykające po kill switchu, zanim host złoży następne.
 _FLATTEN_RETRY = timedelta(minutes=1)
@@ -99,13 +103,14 @@ class _Task:
     forced: bool = False
 
 
-class BasketHost:
+class PortfolioHost:
+    """Propozycje → intencje → ``risk`` → zlecenia: najpierw wyjścia, potem wejścia."""
+
     def __init__(
         self,
         *,
         bot: BotConfig,
         instruments: Mapping[str, Instrument],
-        strategies: Mapping[str, Strategy],
         policy: RiskPolicy,
         settings: BasketSettings,
         port: BasketPort,
@@ -113,28 +118,16 @@ class BasketHost:
         trade_from: datetime,
         id_factory: Callable[[str], str] = new_id,
         journal: BotJournal | None = None,
+        memory: HostMemory | None = None,
     ) -> None:
-        for strategy in strategies.values():
-            if (bot.strategy, bot.strategy_version) != (strategy.name, strategy.version):
-                msg = (
-                    f"Bot {bot.bot_id} wymaga {bot.strategy} {bot.strategy_version}, "
-                    f"a uruchomiono {strategy.name} {strategy.version}"
-                )
-                raise ConfigurationError(msg)
-        members = set(bot.instrument_ids)
-        if members != set(instruments) or members != set(strategies):
-            msg = "Każdy instrument bota musi mieć reguły handlu i własną strategię"
-            raise ConfigurationError(msg)
-        if any(set(policy.group_of(i)) != members for i in members):
-            # Inaczej przycinanie do limitu grupy nie miałoby jednego punktu odniesienia.
-            msg = "Koszyk musi być w polityce jedną grupą skorelowaną"
+        if set(bot.instrument_ids) != set(instruments):
+            msg = "Każdy instrument bota musi mieć reguły handlu"
             raise ConfigurationError(msg)
         if any(i.multiplier != 1 for i in instruments.values()):
-            msg = "Koszyk obsługuje tylko instrumenty z mnożnikiem 1"
+            msg = "Bot na wielu instrumentach obsługuje tylko te z mnożnikiem 1"
             raise ConfigurationError(msg)
         self._bot = bot
         self._instruments = dict(instruments)
-        self._strategies = dict(strategies)
         self._policy = policy
         self._settings = settings
         self._port = port
@@ -143,10 +136,19 @@ class BasketHost:
         self._new_id = id_factory
         self._risk = RiskEngine(policy, clock, id_factory)
         self._journal: BotJournal = journal if journal is not None else HostJournal()
-        self.kill_switch = KillSwitch(clock, id_factory, self._journal.record_kill_switch)
-        self._book = AccountBook(bot, self.kill_switch, self._journal.save_baseline)
+        memory = memory or HostMemory()
+        self.kill_switch = KillSwitch.restore(
+            memory.kill_switch_events, clock, id_factory, self._journal.record_kill_switch
+        )
+        self._book = AccountBook(
+            bot,
+            self.kill_switch,
+            self._journal.save_baseline,
+            day=None if memory.day is None else (memory.day, memory.day_start_equity),
+            peak=memory.peak,
+            order_times=memory.order_times,
+        )
         self._max_per_minute = effective_limits(bot.risk, policy.limits).max_orders_per_minute
-        self._stopped_out: dict[str, Direction] = {}
         self._queue: deque[_Task] = deque()
         self._flattened_at: datetime | None = None
 
@@ -154,9 +156,6 @@ class BasketHost:
     def pending(self) -> bool:
         """Czy jakieś zlecenia czekają jeszcze na swoją minutę (patrz :meth:`work`)."""
         return bool(self._queue)
-
-    def on_stop_filled(self, instrument_id: str, direction: Direction) -> None:
-        self._stopped_out[instrument_id] = direction
 
     def on_prices(self) -> None:
         """Nowe ceny: pilnuje limitów strat także między decyzjami strategii."""
@@ -176,10 +175,10 @@ class BasketHost:
         elif self.kill_switch.is_bot_blocked(self._bot.bot_id):
             self._port.cancel_entries()
 
-    def on_day(self, candles: Mapping[str, Candle], eligible: Sequence[str]) -> None:
-        """Zamknięte świece dzienne i pary, na których wolno dziś otwierać pozycje.
+    def on_proposals(self, proposals: Mapping[str, Proposal], order: Sequence[str]) -> None:
+        """Decyzje strategii z tej sesji. ``order``: kolejność wejść, od najważniejszego.
 
-        ``eligible`` idzie od najwyższego priorytetu. Zlecenia składa :meth:`work`.
+        Nowe decyzje zastępują niewykonane. Zlecenia składa :meth:`work`.
         """
         now = self._clock.now()
         self.on_prices()
@@ -187,26 +186,9 @@ class BasketHost:
         if not flattening:
             self._queue.clear()
             self._port.cancel_unfilled()
-        positions = self._port.positions()
-        proposals: dict[str, Proposal] = {}
-        for instrument_id, candle in candles.items():
-            if candle.instrument_id != instrument_id:
-                msg = f"Świeca {candle.instrument_id} podana jako {instrument_id}"
-                raise ValueError(msg)
-            stopped = self._stopped_out.pop(instrument_id, None)
-            held = positions.get(instrument_id)
-            proposal = self._strategies[instrument_id].on_candle(
-                candle,
-                StrategyContext(
-                    position_open=held is not None,
-                    stopped_out=stopped is not None,
-                    direction=_direction(held) if held is not None else stopped or Direction.LONG,
-                ),
-            )
-            if proposal is not None:
-                proposals[instrument_id] = proposal
         if now < self._trade_from:
             return
+        positions = self._port.positions()
         equity = self._port.equity()
         exposure = {i: abs(q) * self._port.market(i).mid for i, q in positions.items()}
         self._journal.record_equity(now, equity, sum(exposure.values(), start=ZERO))
@@ -217,7 +199,7 @@ class BasketHost:
         self._queue.extend(self._trims(positions, exposure, closing, equity))
         self._queue.extend(
             _Task(i, proposals[i])
-            for i in eligible
+            for i in order
             if i in proposals and proposals[i].action is IntentAction.OPEN
         )
 
@@ -233,31 +215,13 @@ class BasketHost:
 
     def _trims(
         self,
-        positions: Mapping[str, Decimal],
-        exposure: Mapping[str, Decimal],
-        closing: set[str],
-        equity: Decimal,
-    ) -> list[_Task]:
-        """Zmniejszenia, które sprowadzają łączną ekspozycję do limitu polityki."""
-        kept = {i: value for i, value in exposure.items() if i not in closing}
-        total = sum(kept.values(), start=ZERO)
-        limit = pct_of(max(equity, ZERO), self._policy.limits.max_instrument_exposure_pct)
-        if total <= self._settings.trim_above * limit:
-            return []
-        share = 1 - limit / total
-        tasks = []
-        for instrument_id in sorted(kept):
-            instrument = self._instruments[instrument_id]
-            quantity = instrument.floor_quantity(abs(positions[instrument_id]) * share)
-            notional = quantity * self._port.market(instrument_id).mid
-            if quantity < instrument.min_quantity or notional < instrument.min_notional:
-                continue  # giełda nie przyjmie tak małego zlecenia
-            proposal = Proposal(
-                action=IntentAction.CLOSE,
-                rationale=f"przycięcie: ekspozycja {total:.2f} przy limicie {limit:.2f}",
-            )
-            tasks.append(_Task(instrument_id, proposal, quantity=quantity))
-        return tasks
+        positions: Mapping[str, Decimal],  # noqa: ARG002 - przycinanie dodaje BasketHost
+        exposure: Mapping[str, Decimal],  # noqa: ARG002
+        closing: set[str],  # noqa: ARG002
+        equity: Decimal,  # noqa: ARG002
+    ) -> Sequence[_Task]:
+        """Zmniejszenia pozycji, których wymaga polityka."""
+        return ()
 
     def _flatten(self, now: datetime) -> None:
         """Kill switch poziomu 3: anuluje zlecenia i zamyka wszystkie pozycje, aż się uda."""
@@ -329,8 +293,111 @@ class BasketHost:
             )
 
 
+class BasketHost(PortfolioHost):
+    """Osobna strategia na każdym instrumencie koszyka, który polityka liczy łącznie."""
+
+    def __init__(
+        self,
+        *,
+        bot: BotConfig,
+        instruments: Mapping[str, Instrument],
+        strategies: Mapping[str, Strategy],
+        policy: RiskPolicy,
+        settings: BasketSettings,
+        port: BasketPort,
+        clock: Clock,
+        trade_from: datetime,
+        id_factory: Callable[[str], str] = new_id,
+        journal: BotJournal | None = None,
+    ) -> None:
+        for strategy in strategies.values():
+            if (bot.strategy, bot.strategy_version) != (strategy.name, strategy.version):
+                msg = (
+                    f"Bot {bot.bot_id} wymaga {bot.strategy} {bot.strategy_version}, "
+                    f"a uruchomiono {strategy.name} {strategy.version}"
+                )
+                raise ConfigurationError(msg)
+        members = set(bot.instrument_ids)
+        if members != set(instruments) or members != set(strategies):
+            msg = "Każdy instrument bota musi mieć reguły handlu i własną strategię"
+            raise ConfigurationError(msg)
+        if any(set(policy.group_of(i)) != members for i in members):
+            # Inaczej przycinanie do limitu grupy nie miałoby jednego punktu odniesienia.
+            msg = "Koszyk musi być w polityce jedną grupą skorelowaną"
+            raise ConfigurationError(msg)
+        super().__init__(
+            bot=bot,
+            instruments=instruments,
+            policy=policy,
+            settings=settings,
+            port=port,
+            clock=clock,
+            trade_from=trade_from,
+            id_factory=id_factory,
+            journal=journal,
+        )
+        self._strategies = dict(strategies)
+        self._stopped_out: dict[str, Direction] = {}
+
+    def on_stop_filled(self, instrument_id: str, direction: Direction) -> None:
+        self._stopped_out[instrument_id] = direction
+
+    def on_day(self, candles: Mapping[str, Candle], eligible: Sequence[str]) -> None:
+        """Zamknięte świece dzienne i pary, na których wolno dziś otwierać pozycje.
+
+        ``eligible`` idzie od najwyższego priorytetu. Zlecenia składa :meth:`work`.
+        """
+        positions = self._port.positions()
+        proposals: dict[str, Proposal] = {}
+        for instrument_id, candle in candles.items():
+            if candle.instrument_id != instrument_id:
+                msg = f"Świeca {candle.instrument_id} podana jako {instrument_id}"
+                raise ValueError(msg)
+            stopped = self._stopped_out.pop(instrument_id, None)
+            held = positions.get(instrument_id)
+            proposal = self._strategies[instrument_id].on_candle(
+                candle,
+                StrategyContext(
+                    position_open=held is not None,
+                    stopped_out=stopped is not None,
+                    direction=_direction(held) if held is not None else stopped or Direction.LONG,
+                ),
+            )
+            if proposal is not None:
+                proposals[instrument_id] = proposal
+        self.on_proposals(proposals, eligible)
+
+    def _trims(
+        self,
+        positions: Mapping[str, Decimal],
+        exposure: Mapping[str, Decimal],
+        closing: set[str],
+        equity: Decimal,
+    ) -> list[_Task]:
+        """Zmniejszenia, które sprowadzają łączną ekspozycję do limitu polityki."""
+        kept = {i: value for i, value in exposure.items() if i not in closing}
+        total = sum(kept.values(), start=ZERO)
+        limit = pct_of(max(equity, ZERO), self._policy.limits.max_instrument_exposure_pct)
+        if total <= self._settings.trim_above * limit:
+            return []
+        share = 1 - limit / total
+        tasks = []
+        for instrument_id in sorted(kept):
+            instrument = self._instruments[instrument_id]
+            quantity = instrument.floor_quantity(abs(positions[instrument_id]) * share)
+            notional = quantity * self._port.market(instrument_id).mid
+            if quantity < instrument.min_quantity or notional < instrument.min_notional:
+                continue  # giełda nie przyjmie tak małego zlecenia
+            proposal = Proposal(
+                action=IntentAction.CLOSE,
+                rationale=f"przycięcie: ekspozycja {total:.2f} przy limicie {limit:.2f}",
+            )
+            tasks.append(_Task(instrument_id, proposal, quantity=quantity))
+        return tasks
+
+
 def _direction(quantity: Decimal) -> Direction:
     return Direction.LONG if quantity >= 0 else Direction.SHORT
 
 
-__all__ = ["BasketHost", "BasketPort", "BasketSettings"]
+__all__ = ["BasketHost", "BasketPort", "BasketSettings", "PortfolioHost"]

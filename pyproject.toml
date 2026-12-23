@@ -129,6 +129,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -149,6 +150,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -169,6 +171,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -188,6 +191,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -207,6 +211,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -226,6 +231,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -245,6 +251,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -261,6 +268,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -280,6 +288,7 @@ forbidden_modules = [
     "aurex_bots.quant_lab",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -295,6 +304,7 @@ forbidden_modules = [
     "aurex_bots.execution",
     "aurex_bots.ledger",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -314,6 +324,7 @@ forbidden_modules = [
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
@@ -324,6 +335,7 @@ name = "paper składa bota z modułów, a ceny dostaje z zewnątrz"
 type = "forbidden"
 source_modules = ["aurex_bots.paper"]
 forbidden_modules = [
+    "aurex_bots.stocks",
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.quant_lab",
@@ -344,6 +356,7 @@ forbidden_modules = [
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]
@@ -361,6 +374,19 @@ forbidden_modules = [
     "aurex_bots.quant_lab",
     "aurex_bots.execution",
     "aurex_bots.paper",
+    "aurex_bots.stocks",
     "aurex_bots.watchdog",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "stocks składa bota na Alpace; nie zna badań ani komend"
+type = "forbidden"
+source_modules = ["aurex_bots.stocks"]
+forbidden_modules = [
+    "aurex_bots.market_data",
+    "aurex_bots.quant_lab",
+    "aurex_bots.paper",
+    "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]

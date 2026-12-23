@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 from pydantic import SecretStr
@@ -20,12 +21,25 @@ from aurex_bots.integration.alpaca import (
     read_keys,
     save_keys,
 )
-from aurex_bots.risk import load_bot_config
-from aurex_bots.stocks import CHANNEL_FILE, Liquidation, LiquidationStatus, liquidate
+from aurex_bots.risk import effective_limits, load_bot_config, load_policy
+from aurex_bots.stocks import (
+    CHANNEL_FILE,
+    Blockade,
+    BotRelease,
+    Liquidation,
+    LiquidationStatus,
+    liquidate,
+)
 from aurex_bots.watchdog import Command, SqliteChannel
 
 _DASHBOARD = "https://app.alpaca.markets/paper/dashboard/overview"
 _CONFIRMATION = "ODBLOKUJ"
+_RESUME = "URUCHOM"
+_LEVEL = {
+    KillSwitchLevel.PAUSE_BOT: "bot nie kupuje",
+    KillSwitchLevel.PAUSE_ACCOUNT: "konto wstrzymane",
+    KillSwitchLevel.FLATTEN: "pozycje zamknięte, konto wstrzymane",
+}
 #: Klucze konta na prawdziwe pieniądze zaczynają się inaczej.
 _PAPER_KEY_PREFIX = "PK"
 _UNAUTHORIZED = 401
@@ -132,8 +146,64 @@ def cmd_stocks_unlock(args: argparse.Namespace, ctx: Context) -> int:
         ctx.echo("Blokada zostaje.")
         return 1
     client.suspend_trading(suspended=False)
-    ctx.echo("Blokada zdjęta.")
+    ctx.echo("Blokada konta zdjęta. Bot ma jeszcze własną: aurex-bots stocks resume")
     return 0
+
+
+def cmd_stocks_resume(args: argparse.Namespace, ctx: Context) -> int:
+    """Zdejmuje blokadę z dziennika zatrzymanego bota, po słowie wpisanym przez człowieka."""
+    if not ctx.interactive():
+        ctx.echo("Tę komendę może potwierdzić tylko człowiek w terminalu. Blokada zostaje.")
+        return 1
+    bot = load_bot_config(args.bot)
+    limits = effective_limits(bot.risk, load_policy(args.policy).limits)
+    with BotRelease(Path(args.dir) / bot.bot_id, bot.bot_id, ctx.clock) as release:
+        client = open_trading(args, ctx)
+        account = client.account()
+        blockade = release.blockade(account.equity, max_drawdown_pct=limits.bot_max_drawdown_pct)
+        if blockade is None:
+            ctx.echo("Bot nie ma blokady do zdjęcia. Pauza po dziennej stracie mija sama.")
+            return 0
+        ctx.echo(f"Blokady bota {bot.bot_id}:")
+        for event in blockade.events:
+            ctx.echo(
+                f"  {event.occurred_at:%d.%m.%Y %H:%M} UTC, {_LEVEL[event.level]}: {event.trigger}"
+            )
+        if account.trade_suspended_by_user:
+            ctx.echo("Konto też jest zablokowane. Najpierw: aurex-bots stocks unlock")
+            return 1
+        if blockade.flattens and (client.positions() or client.open_orders()):
+            ctx.echo("Na koncie zostały pozycje albo zlecenia. Najpierw: aurex-bots stocks kill")
+            return 1
+        if not _confirmed(blockade, limits.bot_max_drawdown_pct, ctx):
+            ctx.echo("Blokada zostaje.")
+            return 1
+        reason = f"potwierdzenie w terminalu, {args.reason}"
+        if blockade.after_drawdown:
+            reason += f", zgoda na spadek {blockade.drawdown_pct:.1f}%"
+        if blockade.needs_new_peak:
+            reason += f", szczyt {blockade.peak:.2f} zmieniony na {blockade.equity:.2f}"
+        release.release(blockade, reason=reason)
+    ctx.echo("Blokada zdjęta. Bot zacznie kupować po uruchomieniu: aurex-bots stocks run")
+    return 0
+
+
+def _confirmed(blockade: Blockade, limit: Decimal, ctx: Context) -> bool:
+    if ctx.ask(f"Bot będzie mógł znowu kupować. Wpisz {_RESUME}: ").strip() != _RESUME:
+        return False
+    if not blockade.after_drawdown:
+        return True
+    ctx.echo(
+        f"UWAGA: kapitał {blockade.equity:.2f} jest o {blockade.drawdown_pct:.1f}% niższy niż "
+        f"szczyt {blockade.peak:.2f}, a limit spadku to {limit.normalize():f}%."
+    )
+    if blockade.needs_new_peak:
+        ctx.echo(
+            "Zdjęcie blokady ustawi nowy szczyt na obecny kapitał, więc bot będzie mógł stracić "
+            f"kolejne {limit.normalize():f}%."
+        )
+    phrase = f"ZGODA NA SPADEK {blockade.drawdown_pct:.1f}%"
+    return ctx.ask(f"Jeśli to rozumiesz i chcesz, wpisz {phrase}: ").strip() == phrase
 
 
 def _tell_bot(args: argparse.Namespace, ctx: Context) -> None:
@@ -186,6 +256,7 @@ def _local(moment: datetime) -> str:
 __all__ = [
     "cmd_stocks_keys",
     "cmd_stocks_kill",
+    "cmd_stocks_resume",
     "cmd_stocks_status",
     "cmd_stocks_unlock",
     "key_hint",

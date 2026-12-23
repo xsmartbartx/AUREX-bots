@@ -125,4 +125,20 @@ def obey(channel: Channel, bot_id: str, kill_switch: KillSwitch, journal: BotLed
         )
 
 
-__all__ = ["Channel", "Command", "Pulse", "SqliteChannel", "obey"]
+def send_blocks(channel: Channel, bot_id: str, kill_switch: KillSwitch) -> None:
+    """Wysyła botowi blokady strażnika, także te, których poprzedni proces nie zdążył wysłać."""
+    for event in kill_switch.events:
+        if event.level >= KillSwitchLevel.PAUSE_ACCOUNT and not event.reauthenticated:
+            channel.send_command(
+                Command(
+                    command_id=event.event_id,
+                    bot_id=bot_id,
+                    level=event.level,
+                    trigger=event.trigger,
+                    initiator=event.initiator,
+                    issued_at=event.occurred_at,
+                )
+            )
+
+
+__all__ = ["Channel", "Command", "Pulse", "SqliteChannel", "obey", "send_blocks"]

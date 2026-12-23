@@ -11,7 +11,6 @@ w daną spółkę ``risk`` decyduje raz na sesję. Dlatego przerwany proces po p
 
 from __future__ import annotations
 
-import fcntl
 import time
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
@@ -51,7 +50,9 @@ from aurex_bots.processing.stock_panel import BoolArray, StockPanel, column_inde
 from aurex_bots.risk import RiskPolicy
 from aurex_bots.stocks.account import StockAccount
 from aurex_bots.stocks.book import Lot, Split, StockBook, new_york_day
+from aurex_bots.stocks.lock import BOT_LOCK, ProcessLock
 from aurex_bots.stocks.protection import StopKeeper
+from aurex_bots.stocks.release import CHANNEL_FILE, LEDGER_FILE
 from aurex_bots.strategies import Proposal
 from aurex_bots.strategies.stocks import (
     StockDecision,
@@ -62,8 +63,6 @@ from aurex_bots.strategies.stocks import (
 from aurex_bots.strategy_runtime import HostMemory
 from aurex_bots.strategy_runtime.basket import BasketSettings, PortfolioHost
 from aurex_bots.watchdog import Pulse, SqliteChannel, obey
-
-CHANNEL_FILE = "channel.sqlite"
 
 #: Pierwsze minuty po otwarciu mają szerokie spready.
 _AFTER_OPEN = timedelta(minutes=5)
@@ -153,16 +152,12 @@ class StockBot:
         self._clock = clock
         self._started = clock.now()
         directory.mkdir(parents=True, exist_ok=True)
-        self._lock = (directory / "bot.lock").open("w")
-        try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            self._lock.close()
-            msg = f"Bot {self._bot_id} już działa w katalogu {directory}"
-            raise ConfigurationError(msg) from None
+        self._lock = ProcessLock(
+            directory / BOT_LOCK, busy=f"Bot {self._bot_id} już działa w katalogu {directory}"
+        )
         self._channel = SqliteChannel(directory / CHANNEL_FILE)
         self._orders = OrderStore(directory / "orders.sqlite")
-        self.ledger = Ledger(directory / "ledger.sqlite", clock)
+        self.ledger = Ledger(directory / LEDGER_FILE, clock)
         self.journal = BotLedger(self.ledger, self._bot_id, clock)
         self.book = StockBook(self._orders, self.journal, clock)
         self.account = StockAccount(
@@ -430,14 +425,18 @@ class StockBot:
         baseline = self.journal.baseline()
         # Bot, który nie widział początku dnia, liczy stratę od wczorajszego zamknięcia.
         day, start = midnight, self.account.state.last_equity
-        peak = ZERO if baseline is None else baseline.peak
         if baseline is not None and baseline.day == midnight:
             start = baseline.day_start_equity
         known = start > 0
+        # Zapisany szczyt ma pierwszeństwo: po zgodzie na spadek jest niższy niż wczorajszy kapitał.
+        peak = start if baseline is None else baseline.peak
+        if known and (baseline is None or baseline.day != midnight):
+            # Od razu, bo host zapisuje dopiero zmianę, a szczyt musi przetrwać awarię.
+            self.journal.save_baseline(day, start, peak)
         return HostMemory(
             day=day if known else None,
             day_start_equity=start if known else ZERO,
-            peak=max(peak, start),
+            peak=peak,
             kill_switch_events=self.journal.kill_switch_events(),
             order_times=self.journal.order_times(now - timedelta(minutes=1)),
         )
@@ -458,4 +457,4 @@ class StockBot:
         )
 
 
-__all__ = ["CHANNEL_FILE", "LoadStocks", "StockBot", "StockBotPlan", "StockData"]
+__all__ = ["LoadStocks", "StockBot", "StockBotPlan", "StockData"]

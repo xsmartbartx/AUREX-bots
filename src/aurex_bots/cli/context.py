@@ -61,6 +61,8 @@ class Context:
     alert_transport: httpx.BaseTransport | None = None
     out: TextIO = field(default_factory=lambda: sys.stdout)
     ask: Callable[[str], str] = input
+    #: Czy przy klawiaturze siedzi człowiek, a nie skrypt podający odpowiedzi.
+    interactive: Callable[[], bool] = field(default_factory=lambda: sys.stdin.isatty)
     #: Pytanie, na które odpowiedzi nie widać na ekranie.
     ask_secret: Callable[[str], str] = getpass.getpass
     sleep: Callable[[float], None] = time.sleep

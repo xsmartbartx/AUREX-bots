@@ -3,7 +3,7 @@
 Zależy wyłącznie od ``aurex_bots.core`` (kontrakt import-linter w ``pyproject.toml``).
 """
 
-from aurex_bots.risk.engine import RiskEngine, max_quantity
+from aurex_bots.risk.engine import DRAWDOWN_REASONS, RiskEngine, max_quantity
 from aurex_bots.risk.kill_switch import EXPIRY_REASON, KillSwitch
 from aurex_bots.risk.policy import (
     HARD_CEILINGS,
@@ -27,6 +27,7 @@ from aurex_bots.risk.state import (
 )
 
 __all__ = [
+    "DRAWDOWN_REASONS",
     "EXPIRY_REASON",
     "HARD_CEILINGS",
     "AccountRiskState",

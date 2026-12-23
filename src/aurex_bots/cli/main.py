@@ -20,6 +20,7 @@ from aurex_bots.cli.observe import cmd_alerts_chats, cmd_alerts_test, metrics_ad
 from aurex_bots.cli.stocks import (
     cmd_stocks_keys,
     cmd_stocks_kill,
+    cmd_stocks_resume,
     cmd_stocks_status,
     cmd_stocks_unlock,
     key_hint,
@@ -788,6 +789,12 @@ def _add_stocks(groups: Any) -> None:
     bot.set_defaults(func=_cmd_stocks_run)
     unlock = commands.add_parser("unlock", help="zdejmij blokadę handlu po wyłączniku")
     unlock.set_defaults(func=cmd_stocks_unlock)
+    resume = commands.add_parser("resume", help="zdejmij blokadę bota, gdy bot jest zatrzymany")
+    resume.add_argument("--reason", default="decyzja właściciela")
+    resume.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
+    resume.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
+    resume.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
+    resume.set_defaults(func=cmd_stocks_resume)
     history = commands.add_parser("history", help="pobierz historię do badania (wznawialne)")
     history.set_defaults(func=_cmd_stocks_history)
     candidates = commands.add_parser("candidates", help="nazwy spółek z badania, bez cen")
@@ -800,7 +807,7 @@ def _add_stocks(groups: Any) -> None:
     for command in (history, candidates, run):
         command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY)
         command.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))
-    for command in (keys, status, kill, bot, unlock, history):
+    for command in (keys, status, kill, bot, unlock, resume, history):
         command.add_argument(
             "--secrets", type=Path, default=DEFAULT_KEYS, help="katalog z kluczami konta paper"
         )

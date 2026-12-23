@@ -59,6 +59,10 @@ from aurex_bots.risk.state import AccountRiskState, BotRiskState, MarketSnapshot
 _TRADABLE = frozenset({Lifecycle.BACKTEST, Lifecycle.PAPER, Lifecycle.PILOT, Lifecycle.LIVE})
 _ORDER_RATE_WINDOW = timedelta(minutes=1)
 _MAX_CLOCK_SKEW_SECONDS = 1
+BOT_DRAWDOWN = "obsunięcie bota"
+ACCOUNT_DRAWDOWN = "obsunięcie konta"
+#: Powody blokad, których nie wolno zdjąć bez osobnej zgody na spadek od szczytu.
+DRAWDOWN_REASONS = frozenset({BOT_DRAWDOWN, ACCOUNT_DRAWDOWN})
 
 
 @dataclass
@@ -436,9 +440,7 @@ class RiskEngine:
             "bot_drawdown",
             bot_dd < limits.bot_max_drawdown_pct,
             f"obsunięcie bota {bot_dd:.2f}% (limit {limits.bot_max_drawdown_pct}%)",
-            KillSwitchTrigger(
-                level=KillSwitchLevel.PAUSE_BOT, scope="bot", reason="obsunięcie bota"
-            ),
+            KillSwitchTrigger(level=KillSwitchLevel.PAUSE_BOT, scope="bot", reason=BOT_DRAWDOWN),
         )
         self._check_account_drawdown(account, checks)
 
@@ -450,7 +452,7 @@ class RiskEngine:
             account_dd < limit,
             f"obsunięcie konta {account_dd:.2f}% (limit {limit}%)",
             KillSwitchTrigger(
-                level=KillSwitchLevel.FLATTEN, scope="account", reason="obsunięcie konta"
+                level=KillSwitchLevel.FLATTEN, scope="account", reason=ACCOUNT_DRAWDOWN
             ),
         )
 

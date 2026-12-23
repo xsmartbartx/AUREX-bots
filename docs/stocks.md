@@ -17,7 +17,8 @@ pieniądze i nie zapisuje pary, której Alpaca nie przyjęła.
 
 ```bash
 uv run aurex-bots stocks kill      # zamyka wszystkie pozycje, anuluje zlecenia, blokuje nowe
-uv run aurex-bots stocks unlock    # zdejmuje blokadę po wpisaniu słowa
+uv run aurex-bots stocks unlock    # zdejmuje blokadę konta po wpisaniu słowa
+uv run aurex-bots stocks resume    # zdejmuje blokadę w dzienniku bota, gdy bot jest zatrzymany
 ```
 
 Wyłącznik zamyka całe konto, także pozycje otwarte ręcznie. Przy zamkniętej giełdzie zlecenia
@@ -60,11 +61,23 @@ wypisuje, a plik z historią do badania ich nie dostaje.
 
 Czego jeszcze nie ma:
 
-- Po `stocks kill` komenda `stocks unlock` zdejmuje blokadę konta, ale nie blokadę w dzienniku bota.
-  Bot nie wznowi zakupów, dopóki nie powstanie osobna komenda.
 - Fuzja albo zmiana symbolu spółki zostawia rozbieżność, którą trzeba wyjaśnić ręcznie.
 - Alerty na telefon i strażnik obsługują na razie tylko bota na krypto.
 - Podczas pobierania danych bot nie pilnuje konta. Stop-lossy działają wtedy w Alpace.
+
+### Powrót po blokadzie
+
+Blokady są dwie: na koncie w Alpace i w dzienniku bota. `resume` zdejmuje tę drugą, także u
+strażnika, i nie uruchamia bota. Działa po `unlock`, przy zatrzymanym bocie i strażniku oraz po
+wpisaniu słowa w terminalu. Skrypt nie może odpowiedzieć za człowieka.
+
+Po spadku kapitału od szczytu o limit z polityki komenda pokazuje kwoty i wymaga drugiego, osobnego
+zdania z procentem spadku. Zgoda ustawia nowy szczyt na obecny kapitał, więc bot może stracić
+kolejne tyle samo. Każde zdjęcie blokady zostaje w dzienniku razem z powodem i starym szczytem.
+Pauza po dziennej stracie mija sama o północy UTC i `resume` jej nie skraca.
+
+Słowo wpisane w terminalu wystarcza tylko na koncie paper. Przed kontem na prawdziwe pieniądze
+potrzebne jest logowanie drugim składnikiem, tak jak zakłada [opis strażnika](watchdog.md).
 
 ## Historia do badania
 

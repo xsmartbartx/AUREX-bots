@@ -33,10 +33,11 @@ from aurex_bots.core.money import ZERO
 from aurex_bots.core.types import PositiveAmount
 from aurex_bots.ledger import BotLedger
 from aurex_bots.risk import KillSwitch
-from aurex_bots.watchdog.channel import Channel, Command, Pulse
+from aurex_bots.watchdog.channel import Channel, Pulse, send_blocks
 from aurex_bots.watchdog.guard import AccountGuard, AccountView, GuardUnavailableError
 
 _HUNDRED = Decimal(100)
+WATCHDOG_DRAWDOWN = "obsunięcie konta ponad próg strażnika"
 
 
 class WatchdogConfig(DomainModel):
@@ -137,7 +138,7 @@ class Watchdog:
                     level, trigger=trigger, initiator=Initiator.WATCHDOG
                 )
                 self._alert(Alert(Severity.ERROR, "kill_switch", f"{level.name}: {trigger}"))
-        self._send_commands()
+        send_blocks(self._channel, self._bot_id, self.kill_switch)
         if view is not None:
             self._enforce(view, now)
 
@@ -213,7 +214,7 @@ class Watchdog:
         if equity <= ZERO:
             return [*found, (KillSwitchLevel.FLATTEN, "konto puste")]
         if (peak - equity) / peak * _HUNDRED >= self._config.max_drawdown_pct:
-            found.append((KillSwitchLevel.FLATTEN, "obsunięcie konta ponad próg strażnika"))
+            found.append((KillSwitchLevel.FLATTEN, WATCHDOG_DRAWDOWN))
         if (day_start - equity) / day_start * _HUNDRED >= self._config.max_daily_loss_pct:
             found.append((KillSwitchLevel.PAUSE_ACCOUNT, "dzienna strata ponad próg strażnika"))
         if exposure / equity * _HUNDRED >= self._config.max_exposure_pct:
@@ -239,21 +240,6 @@ class Watchdog:
         return day_start, peak
 
     # --- działanie -----------------------------------------------------------------------
-
-    def _send_commands(self) -> None:
-        """Wysyła też polecenia, których poprzedni proces strażnika nie zdążył wysłać."""
-        for event in self.kill_switch.events:
-            if event.level >= KillSwitchLevel.PAUSE_ACCOUNT and not event.reauthenticated:
-                self._channel.send_command(
-                    Command(
-                        command_id=event.event_id,
-                        bot_id=self._bot_id,
-                        level=event.level,
-                        trigger=event.trigger,
-                        initiator=event.initiator,
-                        issued_at=event.occurred_at,
-                    )
-                )
 
     def _enforce(self, view: AccountView, now: datetime) -> None:
         level = self.kill_switch.account_level
@@ -304,4 +290,10 @@ class Watchdog:
         self._alert(Alert(severity, name, message))
 
 
-__all__ = ["Alert", "Watchdog", "WatchdogConfig", "load_watchdog_config"]
+__all__ = [
+    "WATCHDOG_DRAWDOWN",
+    "Alert",
+    "Watchdog",
+    "WatchdogConfig",
+    "load_watchdog_config",
+]

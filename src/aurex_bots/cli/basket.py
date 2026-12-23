@@ -29,12 +29,12 @@ from aurex_bots.quant_lab.basket_report import render_basket_report, write_trade
 from aurex_bots.quant_lab.basket_study import (
     BasketStudyConfig,
     BasketVariant,
-    StrategyPlan,
     conclude,
     load_basket_study,
     refuse_frozen,
     run_variant,
 )
+from aurex_bots.quant_lab.evaluation import StrategyPlan
 from aurex_bots.quant_lab.universe import Baskets, monthly_baskets
 from aurex_bots.risk import RiskPolicy, load_policy
 

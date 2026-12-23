@@ -1,32 +1,25 @@
 """Badanie kilku strategii na wspólnym koszyku par, według kart zapisanych przed wynikiem.
 
-Ocenie podlega wariant bazowy każdej strategii. Do Deflated Sharpe Ratio liczą się wszystkie
-warianty wszystkich strategii i próby z wcześniejszych badań, bo każda z nich była szansą na
-przypadkowy sukces. Okres zamrożony jest dla tego modułu niedostępny.
+Ocenę opisuje moduł :mod:`evaluation`. Okres zamrożony jest dla tego modułu niedostępny.
 """
 
 from __future__ import annotations
 
 import hashlib
-import itertools
-from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Self
+from typing import ClassVar
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from aurex_bots.core import (
     BotConfig,
     ConfigurationError,
     FeeSchedule,
-    Initiator,
     InstrumentType,
-    KillSwitchEvent,
-    KillSwitchLevel,
     Lifecycle,
     Liquidity,
     OrderSide,
@@ -35,11 +28,9 @@ from aurex_bots.core.config import load_yaml
 from aurex_bots.core.models import BotRiskConfig, DomainModel
 from aurex_bots.core.money import HUNDRED
 from aurex_bots.core.types import (
-    Identifier,
     NonNegativeAmount,
     Percent,
     PositiveAmount,
-    SemVer,
     split_instrument_id,
 )
 from aurex_bots.processing import CostModel, SlippageModel
@@ -49,14 +40,19 @@ from aurex_bots.quant_lab.basket import (
     ExecutionRules,
     run_basket_backtest,
 )
+from aurex_bots.quant_lab.evaluation import (
+    Benchmark,
+    PlanStudy,
+    Registered,
+    StrategyPlan,
+    StudySettings,
+    StudyVariant,
+    assess_all,
+)
 from aurex_bots.quant_lab.metrics import (
-    FloatArray,
-    bootstrap_cluster_mean_interval,
-    deflated_sharpe,
-    overfitting_probability,
     returns_from_equity,
 )
-from aurex_bots.quant_lab.study import Check, Criteria, Performance, Period
+from aurex_bots.quant_lab.study import Performance
 from aurex_bots.quant_lab.turnover import DailyTurnover
 from aurex_bots.quant_lab.universe import UniverseRules
 from aurex_bots.risk import RiskPolicy
@@ -69,18 +65,22 @@ from aurex_bots.strategies import (
     ReversionParams,
     SqueezeBreakout,
     SqueezeParams,
-    Strategy,
 )
 from aurex_bots.strategy_runtime.basket import BasketSettings
 
-#: Strategie dostępne w badaniu: model parametrów i konstruktor.
-_STRATEGIES: dict[str, tuple[type[DomainModel], Callable[[Any], Strategy], str]] = {
-    DonchianTrend.name: (DonchianParams, DonchianTrend, DonchianTrend.version),
-    SqueezeBreakout.name: (SqueezeParams, SqueezeBreakout, SqueezeBreakout.version),
-    RangeReversion.name: (ReversionParams, RangeReversion, RangeReversion.version),
-    DonchianLongShort.name: (DonchianParams, DonchianLongShort, DonchianLongShort.version),
-    ReversionLongShort.name: (ReversionParams, ReversionLongShort, ReversionLongShort.version),
-}
+
+class BasketPlan(StrategyPlan):
+    registry: ClassVar[Mapping[str, Registered]] = {
+        DonchianTrend.name: Registered(DonchianParams, DonchianTrend, DonchianTrend.version),
+        SqueezeBreakout.name: Registered(SqueezeParams, SqueezeBreakout, SqueezeBreakout.version),
+        RangeReversion.name: Registered(ReversionParams, RangeReversion, RangeReversion.version),
+        DonchianLongShort.name: Registered(
+            DonchianParams, DonchianLongShort, DonchianLongShort.version
+        ),
+        ReversionLongShort.name: Registered(
+            ReversionParams, ReversionLongShort, ReversionLongShort.version
+        ),
+    }
 
 
 class ExecutionConfig(DomainModel):
@@ -125,138 +125,20 @@ class DefaultCosts(DomainModel):
         )
 
 
-class StrategyPlan(DomainModel):
-    name: Identifier
-    version: SemVer
-    card: str = Field(min_length=1)
-    base: dict[str, Any]
-    grid: dict[str, tuple[Any, ...]] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def _check(self) -> Self:
-        if self.name not in _STRATEGIES:
-            msg = f"Nieznana strategia {self.name}"
-            raise ValueError(msg)
-        if self.version != _STRATEGIES[self.name][2]:
-            msg = f"Karta {self.name} {self.version}, a w kodzie {_STRATEGIES[self.name][2]}"
-            raise ValueError(msg)
-        if self.base_params() not in self.variants():
-            msg = f"{self.name}: wariant bazowy musi być jednym ze zgłoszonych wariantów"
-            raise ValueError(msg)
-        return self
-
-    def base_params(self) -> DomainModel:
-        return _STRATEGIES[self.name][0].model_validate(self.base)
-
-    def variants(self) -> tuple[DomainModel, ...]:
-        names = tuple(self.grid)
-        return tuple(
-            _STRATEGIES[self.name][0].model_validate(
-                {**self.base, **dict(zip(names, values, strict=True))}
-            )
-            for values in itertools.product(*self.grid.values())
-        )
-
-    def label(self, params: DomainModel) -> str:
-        """Tylko to, czym warianty się różnią, np. ``entry_days=50, stop_atr=3``."""
-        return ", ".join(f"{name}={getattr(params, name)}" for name in self.grid)
-
-
-class BasketStudyConfig(DomainModel):
-    card: str = Field(min_length=1)
+class BasketStudyConfig(StudySettings):
     market: InstrumentType = InstrumentType.SPOT
-    capital: PositiveAmount
-    risk_per_trade_pct: Percent
-    research: Period
-    frozen: Period
-    second_half_from: date
     universe: UniverseRules
     execution: ExecutionConfig
     costs: DefaultCosts
-    strategies: tuple[StrategyPlan, ...] = Field(min_length=1)
-    earlier_trials: int = Field(ge=0)
-    cscv_blocks: int = Field(ge=2)
-    bootstrap_samples: int = Field(ge=1000)
-    bootstrap_seed: int
-    criteria: Criteria
-
-    @model_validator(mode="after")
-    def _check(self) -> Self:
-        if self.research.end > self.frozen.start:
-            msg = "Okres badawczy nie może zachodzić na zamrożony"
-            raise ValueError(msg)
-        if not self.research.start < self.second_half_from < self.research.end:
-            msg = "Druga połowa musi zaczynać się wewnątrz okresu badawczego"
-            raise ValueError(msg)
-        names = [s.name for s in self.strategies]
-        if len(set(names)) != len(names):
-            msg = "Strategie nie mogą się powtarzać"
-            raise ValueError(msg)
-        return self
-
-    @property
-    def trials(self) -> int:
-        """Wszystkie próby, które mogły przypadkiem dać dobry wynik."""
-        return self.earlier_trials + sum(len(s.variants()) for s in self.strategies)
+    strategies: tuple[BasketPlan, ...] = Field(min_length=1)
 
 
 def load_basket_study(path: Path) -> BasketStudyConfig:
     return BasketStudyConfig.model_validate(load_yaml(path, what="badania na koszyku"))
 
 
-@dataclass(frozen=True, slots=True)
-class BasketVariant:
-    label: str
-    result: BasketResult
-    performance: Performance
-    returns: FloatArray
-
-    @property
-    def r_values(self) -> list[float]:
-        return [float(t.trade.r_multiple) for t in self.result.trades]
-
-    @property
-    def exposed_days(self) -> float:
-        points = self.result.equity
-        return sum(p.exposure > 0 for p in points) / len(points)
-
-    @property
-    def exposure_share(self) -> tuple[float, float]:
-        """Średni i największy udział pozycji w kapitale."""
-        shares = [float(p.exposure / p.equity) for p in self.result.equity]
-        return sum(shares) / len(shares), max(shares)
-
-    @property
-    def halt(self) -> KillSwitchEvent | None:
-        """Trwałe zatrzymanie bota przez ``risk``; w symulacji nikt go nie wznawia."""
-        for event in self.result.kill_switch_events:
-            permanent = event.level is not KillSwitchLevel.NONE and event.expires_at is None
-            if permanent and event.initiator is Initiator.RISK_ENGINE:
-                return event
-        return None
-
-
-@dataclass(frozen=True, slots=True)
-class StrategyStudy:
-    plan: StrategyPlan
-    base: BasketVariant
-    variants: tuple[BasketVariant, ...]
-    dsr: float
-    pbo: float
-    r_interval: tuple[float, float] | None
-    second_half_profit: float
-    checks: tuple[Check, ...]
-
-    @property
-    def passed(self) -> bool:
-        return all(c.passed for c in self.checks)
-
-
-@dataclass(frozen=True, slots=True)
-class Benchmark:
-    name: str
-    performance: Performance
-    equity: tuple[float, ...]
+type BasketVariant = StudyVariant[BasketResult]
+type StrategyStudy = PlanStudy[BasketResult]
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +188,7 @@ def run_variant(
     plan: StrategyPlan,
     params: DomainModel,
 ) -> BasketVariant:
-    make = _STRATEGIES[plan.name][1]
+    make = plan.registry[plan.name].make
     result = run_basket_backtest(
         market,
         bot=_bot(config, plan, market.instruments),
@@ -318,7 +200,7 @@ def run_variant(
         new_strategy=lambda: make(params),
     )
     equity = [float(p.equity) for p in result.equity]
-    return BasketVariant(
+    return StudyVariant(
         label=plan.label(params),
         result=result,
         performance=Performance.of(equity),
@@ -339,65 +221,6 @@ def refuse_frozen(config: BasketStudyConfig, market: BasketMarket) -> None:
                 f"{config.research.end}. Okres zamrożony jest nietykalny."
             )
             raise ConfigurationError(msg)
-
-
-def _by_entry_month(variant: BasketVariant) -> list[list[float]]:
-    months: defaultdict[tuple[int, int], list[float]] = defaultdict(list)
-    for item in variant.result.trades:
-        opened = item.trade.opened_at
-        months[opened.year, opened.month].append(float(item.trade.r_multiple))
-    return list(months.values())
-
-
-def _assess(
-    config: BasketStudyConfig,
-    plan: StrategyPlan,
-    variants: Sequence[BasketVariant],
-    all_returns: Sequence[FloatArray],
-) -> StrategyStudy:
-    base = next(v for v in variants if v.label == plan.label(plan.base_params()))
-    dsr = deflated_sharpe(base.returns, all_returns, earlier_trials=config.earlier_trials)
-    pbo = overfitting_probability([v.returns for v in variants], blocks=config.cscv_blocks)
-    months = _by_entry_month(base)
-    interval = (
-        bootstrap_cluster_mean_interval(
-            months, samples=config.bootstrap_samples, seed=config.bootstrap_seed
-        )
-        if len(months) > 1
-        else None
-    )
-    boundary = datetime.combine(config.second_half_from, datetime.min.time(), tzinfo=UTC)
-    middle = next(p for p in base.result.equity if p.ts >= boundary)
-    late_profit = float(base.result.equity[-1].equity - middle.equity)
-    limits = config.criteria
-    trades = len(base.result.trades)
-    checks = (
-        Check("Deflated Sharpe Ratio", dsr, f"≥ {limits.min_dsr}", dsr >= limits.min_dsr),
-        Check("PBO (przeuczenie)", pbo, f"< {limits.max_pbo}", pbo < limits.max_pbo),
-        Check("Liczba transakcji", trades, f"≥ {limits.min_trades}", trades >= limits.min_trades),
-        Check(
-            "Średni wynik w R, dolna granica 95%",
-            interval[0] if interval else None,
-            "> 0",
-            interval is not None and interval[0] > 0,
-        ),
-        Check(
-            f"Zysk netto od {config.second_half_from:%d.%m.%Y} (USD)",
-            late_profit,
-            "> 0",
-            late_profit > 0,
-        ),
-    )
-    return StrategyStudy(
-        plan=plan,
-        base=base,
-        variants=tuple(variants),
-        dsr=dsr,
-        pbo=pbo,
-        r_interval=interval,
-        second_half_profit=late_profit,
-        checks=checks,
-    )
 
 
 def _hold(
@@ -492,33 +315,24 @@ def conclude(
     results: Mapping[str, Sequence[BasketVariant]],
 ) -> BasketStudy:
     """Ocena wszystkich strategii, gdy policzone są wszystkie warianty każdej z nich."""
-    for plan in config.strategies:
-        expected = [plan.label(p) for p in plan.variants()]
-        if [v.label for v in results.get(plan.name, ())] != expected:
-            msg = f"{plan.name}: wyniki nie odpowiadają zgłoszonym wariantom"
-            raise ConfigurationError(msg)
-    everything = [v.returns for plan in config.strategies for v in results[plan.name]]
-    studies = tuple(
-        _assess(config, plan, results[plan.name], everything) for plan in config.strategies
-    )
+    studies, overall_pbo = assess_all(config, results)
     days = tuple(p.ts for p in studies[0].base.result.equity)
     return BasketStudy(
         config=config,
         strategies=studies,
         benchmarks=_benchmarks(config, market, days),
-        overall_pbo=overfitting_probability(everything, blocks=config.cscv_blocks),
+        overall_pbo=overall_pbo,
         days=days,
         data_fingerprint=fingerprint(market),
     )
 
 
 __all__ = [
+    "BasketPlan",
     "BasketStudy",
     "BasketStudyConfig",
     "BasketVariant",
-    "Benchmark",
     "DefaultCosts",
-    "StrategyPlan",
     "StrategyStudy",
     "conclude",
     "fingerprint",

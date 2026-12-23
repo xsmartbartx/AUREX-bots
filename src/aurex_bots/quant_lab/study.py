@@ -38,6 +38,7 @@ from aurex_bots.quant_lab.backtest import (
     run_backtest,
 )
 from aurex_bots.quant_lab.metrics import (
+    DAYS_PER_YEAR,
     FloatArray,
     annualised_sharpe,
     bootstrap_mean_interval,
@@ -142,11 +143,11 @@ class Performance:
     max_drawdown: float
 
     @classmethod
-    def of(cls, equity: Sequence[float]) -> Self:
+    def of(cls, equity: Sequence[float], *, days_per_year: int = DAYS_PER_YEAR) -> Self:
         return cls(
             final_equity=equity[-1],
             total_return=equity[-1] / equity[0] - 1,
-            sharpe=annualised_sharpe(returns_from_equity(equity)),
+            sharpe=annualised_sharpe(returns_from_equity(equity), days_per_year=days_per_year),
             max_drawdown=max_drawdown(equity),
         )
 

@@ -1,7 +1,8 @@
 """Miary wyniku i testy, czy wynik nie jest dziełem przypadku.
 
 Statystyka działa na ``float``: tu nie ma kwot do zaksięgowania, tylko oszacowania.
-Zwroty są dzienne, a rynek krypto działa codziennie, stąd 365 dni w roku.
+Zwroty są dzienne. Rynek krypto działa codziennie, stąd domyślnie 365 dni w roku; giełda akcji
+w USA ma ich średnio 252.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 DAYS_PER_YEAR = 365
+SESSIONS_PER_YEAR = 252
 _EULER_GAMMA = 0.5772156649015329
 _NORMAL = NormalDist()
 FloatArray = NDArray[np.float64]
@@ -34,8 +36,8 @@ def sharpe(returns: FloatArray) -> float:
     return float(np.mean(returns)) / deviation if deviation > 0 else 0.0
 
 
-def annualised_sharpe(returns: FloatArray) -> float:
-    return sharpe(returns) * math.sqrt(DAYS_PER_YEAR)
+def annualised_sharpe(returns: FloatArray, *, days_per_year: int = DAYS_PER_YEAR) -> float:
+    return sharpe(returns) * math.sqrt(days_per_year)
 
 
 def max_drawdown(equity: Sequence[float]) -> float:
@@ -179,6 +181,7 @@ def bootstrap_cluster_mean_interval(
 
 __all__ = [
     "DAYS_PER_YEAR",
+    "SESSIONS_PER_YEAR",
     "FloatArray",
     "annualised_sharpe",
     "bootstrap_cluster_mean_interval",

@@ -21,8 +21,9 @@ x-program: &program
   security_opt: ["no-new-privileges:true"]
   pids_limit: 64
   cpus: 0.5
-  mem_limit: 512m
-  memswap_limit: 512m
+  # Zapas na pełną listę spółek z Alpaki: przy 12 tys. bot dotknął 512 MB (docs/stocks.md).
+  mem_limit: 768m
+  memswap_limit: 768m
   logging:
     driver: json-file
     options: { max-size: 10m, max-file: "5" }

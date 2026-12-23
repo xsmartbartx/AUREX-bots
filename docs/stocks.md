@@ -123,7 +123,7 @@ docker build --platform linux/arm64 -f ops/stocks/Dockerfile -t aurex-bots:local
 
 `compose.yaml` uruchamia dwa kontenery, bota i strażnika. Oba działają bez roota i bez dodatkowych
 uprawnień, mają system plików tylko do odczytu, żadnych portów i jeden wspólny wolumen na dziennik.
-Bot dostaje najwyżej 512 MB i 0,5 rdzenia, strażnik 256 MB i 0,25 rdzenia.
+Bot dostaje najwyżej 768 MB i 0,5 rdzenia, strażnik 256 MB i 0,25 rdzenia.
 
 - Konfiguracja, razem z `config/bots/stocks-paper-01.yaml`, jest częścią obrazu. Zmiana limitu
   wymaga więc nowego obrazu, a bez tego pliku bot nie ruszy.
@@ -131,8 +131,9 @@ Bot dostaje najwyżej 512 MB i 0,5 rdzenia, strażnik 256 MB i 0,25 rdzenia.
   `compose.yaml`; pliki muszą należeć do użytkownika 10001 i mieć prawa `600`.
 - Alerty wymagają dopisania `--alerts` i drugiego katalogu z sekretami do `compose.yaml`.
 
-Pomiar na atrapie, 23.12.2026, w kontenerze z tymi samymi ograniczeniami i dwoma rdzeniami. Atrapa
-działa w tym samym procesie, więc jej dane wliczają się w zużycie:
+Pomiar na atrapie, 23.12.2026, w kontenerze z tymi samymi ograniczeniami i dwoma rdzeniami, ale z
+limitem 512 MB dla bota. Po nim podniosłem limit do 768 MB. Atrapa działa w tym samym procesie, więc
+jej dane wliczają się w zużycie:
 
 | Co działało | Najwięcej pamięci | W tym dane atrapy | Limit |
 | --- | --- | --- | --- |

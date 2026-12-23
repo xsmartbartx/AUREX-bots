@@ -112,6 +112,45 @@ Pauza po dziennej stracie mija sama o północy UTC i `resume` jej nie skraca.
 Słowo wpisane w terminalu wystarcza tylko na koncie paper. Przed kontem na prawdziwe pieniądze
 potrzebne jest logowanie drugim składnikiem, tak jak zakłada [opis strażnika](watchdog.md).
 
+### Obraz na serwer
+
+Pliki są w [`ops/stocks`](../ops/stocks). **Na serwerze nic jeszcze nie stoi**, wdrożenie wymaga
+osobnej zgody właściciela. Obraz powstaje na Macu, bo ma ten sam procesor (arm64) co serwer:
+
+```bash
+docker build --platform linux/arm64 -f ops/stocks/Dockerfile -t aurex-bots:local .
+```
+
+`compose.yaml` uruchamia dwa kontenery, bota i strażnika. Oba działają bez roota i bez dodatkowych
+uprawnień, mają system plików tylko do odczytu, żadnych portów i jeden wspólny wolumen na dziennik.
+Bot dostaje najwyżej 512 MB i 0,5 rdzenia, strażnik 256 MB i 0,25 rdzenia.
+
+- Konfiguracja, razem z `config/bots/stocks-paper-01.yaml`, jest częścią obrazu. Zmiana limitu
+  wymaga więc nowego obrazu, a bez tego pliku bot nie ruszy.
+- Kluczy w obrazie nie ma. Właściciel zapisuje je na serwerze w `secrets/alpaca`, obok
+  `compose.yaml`; pliki muszą należeć do użytkownika 10001 i mieć prawa `600`.
+- Alerty wymagają dopisania `--alerts` i drugiego katalogu z sekretami do `compose.yaml`.
+
+Pomiar na atrapie, 23.12.2026, w kontenerze z tymi samymi ograniczeniami i dwoma rdzeniami. Atrapa
+działa w tym samym procesie, więc jej dane wliczają się w zużycie:
+
+| Co działało | Najwięcej pamięci | W tym dane atrapy | Limit |
+| --- | --- | --- | --- |
+| bot, 8 tys. spółek, 100 godzin czasu giełdy | 436 MB | 101 MB | 512 MB |
+| bot, 12 tys. spółek, 3 godziny | 512 MB: dotknął limitu, ale działał dalej | 103 MB | 512 MB |
+| strażnik, 100 godzin | 59 MB | 5 MB | 256 MB |
+
+Szczyt trwa tylko podczas pobierania danych przed sesją i nie rośnie z dnia na dzień. Liczba 8 tys.
+spółek to moje założenie; prawdziwą pokaże pierwsze pobranie listy z Alpaki. Pomiar powtarza
+`ops/stocks/measure_memory.py`:
+
+```bash
+docker run --rm --user 10001:10001 --read-only --network none --cpus 0.5 --cpuset-cpus 0,1 \
+  --memory 512m --memory-swap 512m --tmpfs /app/data:uid=10001,gid=10001,mode=700 \
+  -v "$PWD/tests:/app/tests:ro" -v "$PWD/ops/stocks/measure_memory.py:/app/measure_memory.py:ro" \
+  -e PYTHONPATH=/app --entrypoint python aurex-bots:local measure_memory.py run --hours 100
+```
+
 ## Historia do badania
 
 ```bash

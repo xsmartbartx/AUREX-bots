@@ -1,0 +1,49 @@
+# Bot na akcje i jego strażnik na serwerze aarch64, konto paper. Opis: docs/stocks.md.
+#
+# Żaden port nie jest otwarty, bot i strażnik tylko pytają Alpakę. Zapisują wyłącznie w wolumenie
+# "data": dziennik, zlecenia i kanał między nimi.
+#
+# Kluczy Alpaki i sekretów alertów nie ma w obrazie ani w zmiennych. Katalogi secrets/* tworzy
+# właściciel na serwerze, z plikami o prawach 600 należącymi do użytkownika 10001.
+name: aurex-bots
+
+x-program: &program
+  image: aurex-bots:local
+  platform: linux/arm64
+  init: true
+  restart: unless-stopped
+  # Zatrzymanie czeka na koniec kroku. Zabicie w trakcie też jest bezpieczne: po starcie bot
+  # uzgadnia zlecenia z Alpaką.
+  stop_grace_period: 2m
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 64
+  cpus: 0.5
+  mem_limit: 512m
+  memswap_limit: 512m
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  bot:
+    <<: *program
+    command: [stocks, run, --secrets, /run/aurex/alpaca]
+    volumes:
+      - data:/app/data
+      - ./secrets/alpaca:/run/aurex/alpaca:ro
+
+  watchdog:
+    <<: *program
+    command: [stocks, watchdog, --secrets, /run/aurex/alpaca]
+    cpus: 0.25
+    mem_limit: 256m
+    memswap_limit: 256m
+    volumes:
+      - data:/app/data
+      - ./secrets/alpaca:/run/aurex/alpaca:ro
+
+volumes:
+  data:

@@ -10,7 +10,8 @@ zlecenia i zamyka pozycję. Blokada zostaje, dopóki nie zdejmie jej właścicie
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -34,13 +35,18 @@ from aurex_bots.core.types import PositiveAmount
 from aurex_bots.ledger import BotLedger
 from aurex_bots.risk import KillSwitch
 from aurex_bots.watchdog.channel import Channel, Pulse, send_blocks
-from aurex_bots.watchdog.guard import AccountGuard, AccountView, GuardUnavailableError
+from aurex_bots.watchdog.guard import (
+    AccountCloser,
+    AccountGuard,
+    AccountView,
+    GuardUnavailableError,
+)
 
 _HUNDRED = Decimal(100)
 WATCHDOG_DRAWDOWN = "obsunięcie konta ponad próg strażnika"
 
 
-class WatchdogConfig(DomainModel):
+class WatchdogLimits(DomainModel):
     """Progi strażnika. Limity strat są luźniejsze niż w polityce ryzyka: strażnik wkracza
     dopiero wtedy, gdy własne limity bota nie zadziałały."""
 
@@ -54,11 +60,16 @@ class WatchdogConfig(DomainModel):
     compliance_seconds: int = Field(ge=10)
     #: Co tyle strażnik ponawia niewykonane zamknięcie.
     close_retry_seconds: int = Field(ge=5)
-    max_quote_age_seconds: int = Field(ge=1)
     max_rejections_in_row: int = Field(ge=1)
     max_exposure_pct: PositiveAmount
     max_daily_loss_pct: PositiveAmount
     max_drawdown_pct: PositiveAmount
+
+
+class WatchdogConfig(WatchdogLimits):
+    """Progi strażnika, który sam wycenia pozycję z własnego strumienia cen."""
+
+    max_quote_age_seconds: int = Field(ge=1)
 
 
 def load_watchdog_config(path: Path) -> WatchdogConfig:
@@ -72,14 +83,29 @@ class Alert:
     message: str
 
 
-class Watchdog:
+@dataclass(frozen=True, slots=True)
+class Situation:
+    """To, co strażnik ocenia, niezależnie od giełdy i liczby instrumentów."""
+
+    open_position: bool
+    #: Otwarte zlecenia kupna.
+    entries: int
+    #: Instrumenty z pozycją, której stop-loss nie obejmuje w całości.
+    unprotected: frozenset[str]
+    #: ``None``, gdy strażnik nie umie teraz wycenić konta.
+    equity: Decimal | None
+    exposure: Decimal | None
+
+
+class BaseWatchdog(ABC):
+    """Puls, limity, polecenia i awaryjne zamknięcie. Stan konta mierzy klasa pochodna."""
+
     def __init__(
         self,
         *,
         bot_id: str,
-        instrument: Instrument,
-        config: WatchdogConfig,
-        guard: AccountGuard,
+        config: WatchdogLimits,
+        guard: AccountCloser,
         channel: Channel,
         journal: BotLedger,
         clock: Clock,
@@ -87,9 +113,7 @@ class Watchdog:
     ) -> None:
         """``journal``: własny dziennik strażnika, osobny plik niż dziennik bota."""
         self._bot_id = bot_id
-        self._instrument = instrument
         self._config = config
-        self._max_quote_age = timedelta(seconds=config.max_quote_age_seconds)
         self._guard = guard
         self._channel = channel
         self._journal = journal
@@ -101,17 +125,10 @@ class Watchdog:
         #: Ostatni puls i chwila, w której strażnik go zobaczył. Zegar bota się nie liczy.
         self._pulse: Pulse | None = None
         self._heard_at = self._started_at = clock.now()
-        self._quote: Quote | None = None
-        self._unprotected_since: datetime | None = None
+        self._unprotected_since: dict[str, datetime] = {}
         self._conditions: set[str] = set()
-        #: Ostatni odczyt konta z giełdy.
-        self.last_view: AccountView | None = None
 
     # --- wejście -------------------------------------------------------------------------
-
-    def on_quote(self, quote: Quote) -> None:
-        if quote.instrument_id == self._instrument.instrument_id:
-            self._quote = quote
 
     def silence(self) -> timedelta:
         """Od kiedy bot milczy. Zatrzymany planowo nie milczy."""
@@ -126,12 +143,14 @@ class Watchdog:
         return not silent and self._pulse is not None and not self._pulse.stopped
 
     def step(self) -> None:
-        """Jeden przebieg kontroli; wywoływany co sekundę."""
+        """Jeden przebieg kontroli."""
         now = self._clock.now()
         self._listen()
         self._obey()
-        view = self._view()
-        findings = [*self._check_bot(view), *self._check_account(view, now)]
+        situation = self._look(now)
+        findings = self._check_bot(situation)
+        if situation is not None:
+            findings += [*self._check_stops(situation, now), *self._check_losses(situation, now)]
         for level, trigger in sorted(findings, key=lambda f: f[0], reverse=True):
             if level > self.kill_switch.account_level:
                 self.kill_switch.engage_account(
@@ -139,8 +158,8 @@ class Watchdog:
                 )
                 self._alert(Alert(Severity.ERROR, "kill_switch", f"{level.name}: {trigger}"))
         send_blocks(self._channel, self._bot_id, self.kill_switch)
-        if view is not None:
-            self._enforce(view, now)
+        if situation is not None:
+            self._enforce(situation, now)
 
     def _obey(self) -> None:
         """Przejmuje polecenia właściciela, żeby dopilnować ich także przy martwym bocie."""
@@ -158,30 +177,37 @@ class Watchdog:
 
     # --- kontrole ------------------------------------------------------------------------
 
+    @abstractmethod
+    def _measure(self, now: datetime) -> Situation:
+        """Stan konta prosto z giełdy; :class:`GuardUnavailableError`, gdy nie odpowiada."""
+
+    def _unprotected_level(self) -> KillSwitchLevel:
+        """Reakcja na pozycję, która za długo nie ma stop-lossa."""
+        return KillSwitchLevel.FLATTEN
+
     def _listen(self) -> None:
         pulse = self._channel.last_pulse(self._bot_id)
         if pulse != self._pulse:
             self._pulse = pulse
             self._heard_at = self._clock.now()
 
-    def _view(self) -> AccountView | None:
+    def _look(self, now: datetime) -> Situation | None:
         try:
-            view = self._guard.view()
+            situation = self._measure(now)
         except GuardUnavailableError as exc:
             self._condition("venue", str(exc), active=True)
             return None
-        self.last_view = view
         self._condition("venue", "giełda nie odpowiada strażnikowi", active=False)
-        return view
+        return situation
 
-    def _check_bot(self, view: AccountView | None) -> list[tuple[KillSwitchLevel, str]]:
+    def _check_bot(self, situation: Situation | None) -> list[tuple[KillSwitchLevel, str]]:
         found = []
         silence = self.silence()
         silent = silence >= timedelta(seconds=self._config.pulse_timeout_seconds)
         self._condition("pulse", "brak pulsu bota", active=silent)
         if silent:
             found.append((KillSwitchLevel.PAUSE_ACCOUNT, "brak pulsu bota"))
-        exposed = view is not None and view.position >= self._instrument.min_quantity
+        exposed = situation is not None and situation.open_position
         if exposed and silence >= timedelta(seconds=self._config.takeover_seconds):
             found.append((KillSwitchLevel.FLATTEN, "bot nie wrócił, a pozycja jest otwarta"))
         rejections = self._pulse.rejections_in_row if self._pulse is not None else 0
@@ -189,30 +215,29 @@ class Watchdog:
             found.append((KillSwitchLevel.PAUSE_ACCOUNT, "seria zleceń odrzuconych przez giełdę"))
         return found
 
-    def _check_account(
-        self, view: AccountView | None, now: datetime
+    def _check_stops(
+        self, situation: Situation, now: datetime
     ) -> list[tuple[KillSwitchLevel, str]]:
-        if view is None:
-            return []
-        found = []
-        if view.position - view.protected < self._instrument.min_quantity:
-            self._unprotected_since = None
-        elif self._unprotected_since is None:
-            self._unprotected_since = now
-        elif now - self._unprotected_since >= timedelta(seconds=self._config.unprotected_seconds):
-            found.append((KillSwitchLevel.FLATTEN, "pozycja bez pełnego stop-lossa"))
+        """Czas liczy się dla każdej pozycji osobno, bo inaczej sumowałyby się krótkie przerwy."""
+        since = self._unprotected_since
+        self._unprotected_since = {n: since.get(n, now) for n in situation.unprotected}
+        limit = timedelta(seconds=self._config.unprotected_seconds)
+        late = sorted(n for n, start in self._unprotected_since.items() if now - start >= limit)
+        return [(self._unprotected_level(), self._no_stop(late))] if late else []
 
-        price = self._price(now)
-        warming_up = self._quote is None and now - self._started_at < self._max_quote_age
-        missing = price is None and not warming_up
-        self._condition("quotes", "strażnik nie ma świeżych cen", active=missing)
-        if price is None:
-            return found
-        exposure = view.position * price
-        equity = view.cash + exposure
+    def _no_stop(self, names: Sequence[str]) -> str:  # noqa: ARG002 - nazwy podaje portfel
+        return "pozycja bez pełnego stop-lossa"
+
+    def _check_losses(
+        self, situation: Situation, now: datetime
+    ) -> list[tuple[KillSwitchLevel, str]]:
+        equity, exposure = situation.equity, situation.exposure
+        if equity is None or exposure is None:
+            return []
         day_start, peak = self._baseline(now, equity)
         if equity <= ZERO:
-            return [*found, (KillSwitchLevel.FLATTEN, "konto puste")]
+            return [(KillSwitchLevel.FLATTEN, "konto puste")]
+        found = []
         if (peak - equity) / peak * _HUNDRED >= self._config.max_drawdown_pct:
             found.append((KillSwitchLevel.FLATTEN, WATCHDOG_DRAWDOWN))
         if (day_start - equity) / day_start * _HUNDRED >= self._config.max_daily_loss_pct:
@@ -220,12 +245,6 @@ class Watchdog:
         if exposure / equity * _HUNDRED >= self._config.max_exposure_pct:
             found.append((KillSwitchLevel.PAUSE_ACCOUNT, "ekspozycja ponad próg strażnika"))
         return found
-
-    def _price(self, now: datetime) -> Decimal | None:
-        if self._quote is None:
-            return None
-        age = now - self._quote.received_at
-        return self._quote.mid if age <= self._max_quote_age else None
 
     def _baseline(self, now: datetime, equity: Decimal) -> tuple[Decimal, Decimal]:
         """Kapitał z początku dnia i szczyt według strażnika, a nie według bota."""
@@ -241,25 +260,25 @@ class Watchdog:
 
     # --- działanie -----------------------------------------------------------------------
 
-    def _enforce(self, view: AccountView, now: datetime) -> None:
+    def _enforce(self, situation: Situation, now: datetime) -> None:
         level = self.kill_switch.account_level
         if level < KillSwitchLevel.PAUSE_ACCOUNT:
             return
         works = self.bot_works()
         try:
             if level is KillSwitchLevel.PAUSE_ACCOUNT:
-                if not works and view.entries:
+                if not works and situation.entries:
                     self._guard.cancel_entries()
                 return
             ordered_at = self._flatten_event().occurred_at
-            open_position = view.position >= self._instrument.min_quantity
+            open_position = situation.open_position
             self._condition(
                 "position",
                 "pozycja czeka na zamknięcie",
                 active=open_position,
                 ended="pozycja zamknięta",
             )
-            if not open_position and not view.entries:
+            if not open_position and not situation.entries:
                 return
             waited = now - ordered_at
             if works and waited < timedelta(seconds=self._config.compliance_seconds):
@@ -290,10 +309,73 @@ class Watchdog:
         self._alert(Alert(severity, name, message))
 
 
+class Watchdog(BaseWatchdog):
+    """Strażnik jednego instrumentu; wycenia pozycję z własnego strumienia cen."""
+
+    def __init__(
+        self,
+        *,
+        bot_id: str,
+        instrument: Instrument,
+        config: WatchdogConfig,
+        guard: AccountGuard,
+        channel: Channel,
+        journal: BotLedger,
+        clock: Clock,
+        alert: Callable[[Alert], None],
+    ) -> None:
+        super().__init__(
+            bot_id=bot_id,
+            config=config,
+            guard=guard,
+            channel=channel,
+            journal=journal,
+            clock=clock,
+            alert=alert,
+        )
+        self._instrument = instrument
+        self._account = guard
+        self._max_quote_age = timedelta(seconds=config.max_quote_age_seconds)
+        self._quote: Quote | None = None
+        #: Ostatni odczyt konta z giełdy.
+        self.last_view: AccountView | None = None
+
+    def on_quote(self, quote: Quote) -> None:
+        if quote.instrument_id == self._instrument.instrument_id:
+            self._quote = quote
+
+    def _measure(self, now: datetime) -> Situation:
+        view = self._account.view()
+        self.last_view = view
+        minimum = self._instrument.min_quantity
+        uncovered = view.position - view.protected >= minimum
+        price = self._price(now)
+        warming_up = self._quote is None and now - self._started_at < self._max_quote_age
+        missing = price is None and not warming_up
+        self._condition("quotes", "strażnik nie ma świeżych cen", active=missing)
+        exposure = None if price is None else view.position * price
+        return Situation(
+            open_position=view.position >= minimum,
+            entries=view.entries,
+            unprotected=frozenset({self._instrument.instrument_id} if uncovered else ()),
+            equity=None if exposure is None else view.cash + exposure,
+            exposure=exposure,
+        )
+
+    def _price(self, now: datetime) -> Decimal | None:
+        if self._quote is None:
+            return None
+        age = now - self._quote.received_at
+        return self._quote.mid if age <= self._max_quote_age else None
+
+
 __all__ = [
     "WATCHDOG_DRAWDOWN",
     "Alert",
+    "BaseWatchdog",
+    "Situation",
     "Watchdog",
     "WatchdogConfig",
+    "WatchdogLimits",
     "load_watchdog_config",
 ]

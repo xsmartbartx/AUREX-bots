@@ -27,19 +27,21 @@ class AccountView(DomainModel):
     entries: int = Field(ge=0)
 
 
-class AccountGuard(Protocol):
+class AccountCloser(Protocol):
     """Każda metoda może rzucić :class:`GuardUnavailableError`."""
-
-    def view(self) -> AccountView: ...
 
     def cancel_entries(self) -> None: ...
 
     def close_position(self, key: str) -> None:
-        """Anuluje wszystkie zlecenia i sprzedaje całą pozycję po cenie rynkowej.
+        """Anuluje wszystkie zlecenia i sprzedaje wszystko po cenie rynkowej.
 
         Drugie wywołanie z tym samym ``key`` nie składa drugiego zlecenia.
         """
         ...
 
 
-__all__ = ["AccountGuard", "AccountView", "GuardUnavailableError"]
+class AccountGuard(AccountCloser, Protocol):
+    def view(self) -> AccountView: ...
+
+
+__all__ = ["AccountCloser", "AccountGuard", "AccountView", "GuardUnavailableError"]

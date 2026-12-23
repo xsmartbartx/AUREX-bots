@@ -36,7 +36,8 @@ ustawia stop-loss.
 | `stock_pullback` | kupuje krótkie spadki spółek w trendzie wzrostowym i sprzedaje odbicie |
 | `stock_breakout` | kupuje szczyt z wielu miesięcy i trzyma do nowego dołka |
 
-Żadna nie jest jeszcze sprawdzona na historii. Reguły, warianty i progi trafią do karty **przed**
+Żadna nie jest jeszcze sprawdzona na historii. Reguły, warianty i progi są w
+[karcie badania](strategies/stock-study-2026-12.md), zapisanej **przed** pobraniem danych i przed
 pierwszym wynikiem ([metodologia](validation-methodology.md)).
 
 ## Backtester
@@ -57,8 +58,9 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 2. Badanie: `quant_lab/stock_study.py` na wspólnej ocenie z `quant_lab/evaluation.py`, karta w
    `docs/strategies/` i plik w `config/research/`, zapisane przed wynikiem. Do progów dochodzi
    porównanie ze zwykłym trzymaniem indeksu, bo na rosnącym rynku zarabia prawie wszystko.
-3. Osobna polityka ryzyka dla akcji (`config/risk-policy-stocks.yaml`): bez dźwigni, najwyżej 10%
-   kapitału w jednej spółce. Do zatwierdzenia przez właściciela.
+3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):
+   bez dźwigni, najwyżej 10% kapitału w jednej spółce. Zapisana; limity strat (5% dziennie, 20%
+   obsunięcia) czekają na zatwierdzenie przez właściciela.
 4. Bot na koncie paper: raz dziennie po otwarciu, wejście jako zlecenie OTO ze stop-lossem,
    uzupełnianie brakujących stopów, zdejmowanie stopu przed splitem.
 5. Próba wyłącznika na koncie paper, potem praca bez przerwy na serwerze.

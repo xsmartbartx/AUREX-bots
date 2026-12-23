@@ -215,6 +215,7 @@ def _assess[R: BacktestOutcome](
     plan: StrategyPlan,
     variants: Sequence[StudyVariant[R]],
     all_returns: Sequence[FloatArray],
+    hurdle: Benchmark | None,
 ) -> PlanStudy[R]:
     base = next(v for v in variants if v.label == plan.label(plan.base_params()))
     dsr = deflated_sharpe(base.returns, all_returns, earlier_trials=settings.earlier_trials)
@@ -233,7 +234,7 @@ def _assess[R: BacktestOutcome](
     late_profit = float(base.result.equity[-1].equity - middle.equity)
     limits = settings.criteria
     trades = len(base.result.trades)
-    checks = (
+    checks: tuple[Check, ...] = (
         Check("Deflated Sharpe Ratio", dsr, f"≥ {limits.min_dsr}", dsr >= limits.min_dsr),
         Check("PBO (przeuczenie)", pbo, f"< {limits.max_pbo}", pbo < limits.max_pbo),
         Check("Liczba transakcji", trades, f"≥ {limits.min_trades}", trades >= limits.min_trades),
@@ -250,6 +251,12 @@ def _assess[R: BacktestOutcome](
             late_profit > 0,
         ),
     )
+    if hurdle is not None:
+        ours, theirs = base.performance.sharpe, hurdle.performance.sharpe
+        # Różnicę ocenia pełna liczba, próg w raporcie jest zaokrąglony.
+        checks += (
+            Check(f"Sharpe wyższy niż {hurdle.name}", ours, f"> {theirs:.2f}", ours > theirs),
+        )
     return PlanStudy(
         plan=plan,
         base=base,
@@ -263,9 +270,15 @@ def _assess[R: BacktestOutcome](
 
 
 def assess_all[R: BacktestOutcome](
-    settings: StudySettings, results: Mapping[str, Sequence[StudyVariant[R]]]
+    settings: StudySettings,
+    results: Mapping[str, Sequence[StudyVariant[R]]],
+    *,
+    hurdle: Benchmark | None = None,
 ) -> tuple[tuple[PlanStudy[R], ...], float]:
-    """Ocena każdej strategii oraz PBO wyboru najlepszego wariantu spośród wszystkich naraz."""
+    """Ocena każdej strategii oraz PBO wyboru najlepszego wariantu spośród wszystkich naraz.
+
+    ``hurdle`` to punkt odniesienia, który strategia musi pobić, np. trzymanie indeksu.
+    """
     for plan in settings.strategies:
         expected = [plan.label(p) for p in plan.variants()]
         if [v.label for v in results.get(plan.name, ())] != expected:
@@ -273,7 +286,8 @@ def assess_all[R: BacktestOutcome](
             raise ConfigurationError(msg)
     everything = [v.returns for plan in settings.strategies for v in results[plan.name]]
     studies = tuple(
-        _assess(settings, plan, results[plan.name], everything) for plan in settings.strategies
+        _assess(settings, plan, results[plan.name], everything, hurdle)
+        for plan in settings.strategies
     )
     return studies, overfitting_probability(everything, blocks=settings.cscv_blocks)
 

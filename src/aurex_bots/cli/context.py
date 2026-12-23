@@ -21,7 +21,14 @@ from aurex_bots.core import (
     SystemClock,
     load_fee_schedule,
 )
-from aurex_bots.integration.alpaca import PAPER_URL, AlpacaHttp, AlpacaKeys, AlpacaTradingClient
+from aurex_bots.integration.alpaca import (
+    DATA_URL,
+    PAPER_URL,
+    AlpacaDataClient,
+    AlpacaHttp,
+    AlpacaKeys,
+    AlpacaTradingClient,
+)
 from aurex_bots.integration.kraken import (
     KrakenFuturesClient,
     KrakenRestClient,
@@ -36,6 +43,10 @@ def _paper_account(keys: AlpacaKeys | None) -> AlpacaTradingClient:
     return AlpacaTradingClient(AlpacaHttp(base_url=PAPER_URL, keys=keys))
 
 
+def _stock_data(keys: AlpacaKeys | None) -> AlpacaDataClient:
+    return AlpacaDataClient(AlpacaHttp(base_url=DATA_URL, keys=keys))
+
+
 @dataclass
 class Context:
     """Zależności komend; testy podmieniają zegar, klienta REST i wyjście."""
@@ -45,6 +56,7 @@ class Context:
     futures_factory: Callable[[], KrakenFuturesClient] = KrakenFuturesClient
     ws_factory: Callable[[Sequence[Subscription]], KrakenWsClient] = KrakenWsClient
     trading_factory: Callable[[AlpacaKeys | None], AlpacaTradingClient] = _paper_account
+    data_factory: Callable[[AlpacaKeys | None], AlpacaDataClient] = _stock_data
     #: Podstawiany w testach kanałów alertów; ``None`` oznacza prawdziwą sieć.
     alert_transport: httpx.BaseTransport | None = None
     out: TextIO = field(default_factory=lambda: sys.stdout)

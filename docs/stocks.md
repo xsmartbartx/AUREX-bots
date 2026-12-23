@@ -24,6 +24,22 @@ Wyłącznik zamyka całe konto, także pozycje otwarte ręcznie. Przy zamknięte
 czekają na otwarcie; wtedy trzeba uruchomić go jeszcze raz po otwarciu, żeby potwierdzić wynik.
 **Sprawdzony tylko na atrapie Alpaki**, próba na koncie paper jest w planie poniżej.
 
+## Historia do badania
+
+```bash
+uv run aurex-bots stocks history     # pobiera ceny; przerwane uruchom jeszcze raz, pójdzie dalej
+uv run aurex-bots stocks candidates  # nazwy spółek, które mogły wejść do koszyka, bez cen
+```
+
+Dane trafiają do `data/stocks/history.duckdb`, poza repozytorium. Zakres dat pochodzi z pliku
+badania i nie da się go zmienić z komendy, więc okres zamrożony nie jest pobierany.
+
+- Najpierw ceny surowe wszystkich akcji z listy Alpaki, także wycofanych, a ceny skorygowane tylko
+  dla spółek, które choć raz były wśród najpłynniejszych.
+- Splity i dywidendy wynikają ze zmiany stosunku ceny skorygowanej do surowej. Dywidendy mniejsze
+  niż zaokrąglenie do centa giną, co lekko zaniża wynik bota.
+- Kod sprawdzony na atrapie Alpaki. Na prawdziwych danych jeszcze nie działał.
+
 ## Strategie
 
 Kod: `src/aurex_bots/strategies/stocks.py`. Każda działa na koszyku najpłynniejszych spółek z danego
@@ -53,11 +69,11 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 
 ## Co dalej
 
-1. Pobranie historii od 2016 r. do DuckDB: świece surowe i skorygowane, splity, dywidendy, także
-   spółki dziś nienotowane. Bez ostatnich 12 miesięcy, które są okresem zamrożonym.
-2. Badanie: `quant_lab/stock_study.py` na wspólnej ocenie z `quant_lab/evaluation.py`, karta w
-   `docs/strategies/` i plik w `config/research/`, zapisane przed wynikiem. Do progów dochodzi
-   porównanie ze zwykłym trzymaniem indeksu, bo na rosnącym rynku zarabia prawie wszystko.
+1. Pobranie historii od 2016 r. do DuckDB komendą `stocks history` (kod gotowy, czeka na klucze) i
+   przegląd nazw kandydatów. Potem kontrola kilku znanych splitów i dywidend.
+2. Badanie: karta, plik badania i ocena (`quant_lab/stock_study.py`) są gotowe. Brakuje komendy
+   `stocks backtest` i raportu. Do progów doszło porównanie z trzymaniem SPY, bo na rosnącym rynku
+   zarabia prawie wszystko.
 3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):
    bez dźwigni, najwyżej 10% kapitału w jednej spółce. Zapisana; limity strat (5% dziennie, 20%
    obsunięcia) czekają na zatwierdzenie przez właściciela.

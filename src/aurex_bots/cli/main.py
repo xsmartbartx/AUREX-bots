@@ -73,6 +73,7 @@ DEFAULT_ASSUMPTIONS = Path("config/costs/kraken-spot.example.yaml")
 #: Poza repozytorium, żeby klucze nie trafiły do niego nawet przez pomyłkę.
 DEFAULT_KEYS = Path.home() / ".config" / "aurex-bots"
 DEFAULT_STOCKS_BOT = Path("config/bots/stocks-paper-01.yaml")
+DEFAULT_STOCKS_STUDY = Path("config/research/stocks-2026-12.yaml")
 #: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
 DEFAULT_OHLCVT_PAIRS = {"XBTUSD": "BTC/USD.KRAKEN", "ETHUSD": "ETH/USD.KRAKEN"}
 
@@ -738,6 +739,20 @@ def _add_paper(groups: Any) -> None:
         command.add_argument("--metrics", type=metrics_address, help="HOST:PORT dla Prometheusa")
 
 
+def _cmd_stocks_history(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.stock_history import cmd_stocks_history  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_stocks_history(args, ctx)
+
+
+def _cmd_stocks_candidates(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.stock_history import (  # noqa: PLC0415 - ładuje się długo
+        cmd_stocks_candidates,
+    )
+
+    return cmd_stocks_candidates(args, ctx)
+
+
 def _add_stocks(groups: Any) -> None:
     stocks = groups.add_parser("stocks", help="bot na akcje na koncie paper w Alpace")
     commands = stocks.add_subparsers(dest="command", required=True)
@@ -752,7 +767,14 @@ def _add_stocks(groups: Any) -> None:
     kill.set_defaults(func=cmd_stocks_kill)
     unlock = commands.add_parser("unlock", help="zdejmij blokadę handlu po wyłączniku")
     unlock.set_defaults(func=cmd_stocks_unlock)
-    for command in (keys, status, kill, unlock):
+    history = commands.add_parser("history", help="pobierz historię do badania (wznawialne)")
+    history.set_defaults(func=_cmd_stocks_history)
+    candidates = commands.add_parser("candidates", help="nazwy spółek z badania, bez cen")
+    candidates.set_defaults(func=_cmd_stocks_candidates)
+    for command in (history, candidates):
+        command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY)
+        command.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))
+    for command in (keys, status, kill, unlock, history):
         command.add_argument(
             "--secrets", type=Path, default=DEFAULT_KEYS, help="katalog z kluczami konta paper"
         )

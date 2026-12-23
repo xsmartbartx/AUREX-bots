@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from pydantic import Field, model_validator
 
+from aurex_bots.core import ConfigurationError
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.types import PositiveAmount
 from aurex_bots.integration.alpaca.errors import (
@@ -17,7 +18,7 @@ from aurex_bots.integration.alpaca.errors import (
     AlpacaParseError,
     AlpacaTransportError,
 )
-from aurex_bots.integration.alpaca.http import AlpacaHttp, Method, Params
+from aurex_bots.integration.alpaca.http import PAPER_URL, AlpacaHttp, Method, Params
 from aurex_bots.integration.alpaca.wire import (
     AlpacaAccount,
     AlpacaAsset,
@@ -84,6 +85,9 @@ class OrderTicket(DomainModel):
 
 class AlpacaTradingClient:
     def __init__(self, http: AlpacaHttp) -> None:
+        if http.base_url != PAPER_URL:
+            msg = f"Zlecenia idą tylko na konto paper ({PAPER_URL}), a nie na {http.base_url}"
+            raise ConfigurationError(msg)
         self._http = http
 
     def close(self) -> None:

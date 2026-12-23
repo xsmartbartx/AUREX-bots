@@ -101,6 +101,7 @@ class AlpacaHttp:
         if keys is not None:
             headers["APCA-API-KEY-ID"] = keys.key_id.get_secret_value()
             headers["APCA-API-SECRET-KEY"] = keys.secret_key.get_secret_value()
+        self.base_url = base_url
         self._http = httpx.Client(
             base_url=base_url, transport=transport, timeout=timeout_s, headers=headers
         )

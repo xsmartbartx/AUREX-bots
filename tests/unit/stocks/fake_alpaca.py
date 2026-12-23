@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import unquote
@@ -52,6 +52,12 @@ class FakeAlpaca:
     quotes: dict[str, tuple[Decimal, Decimal]] = field(default_factory=dict)
     orders: list[dict[str, Any]] = field(default_factory=list)
     requests: list[tuple[str, str]] = field(default_factory=list)
+    #: Tyle akcji wykona się z następnego zlecenia, a reszta czeka.
+    partial: Decimal | None = None
+    #: Podziały akcji: spółka, dzień i ile nowych za jedną starą.
+    splits: list[tuple[str, date, float]] = field(default_factory=list)
+    #: Dni robocze bez sesji.
+    holidays: set[date] = field(default_factory=set)
     #: Odpowiedzi podstawiane w kolejności, zanim zadziała zwykła obsługa.
     faults: list[tuple[str, str, Callable[[], httpx.Response] | None]] = field(default_factory=list)
 
@@ -142,8 +148,25 @@ class FakeAlpaca:
                     continue
             self._fill(order, price)
 
+    def split(self, symbol: str, new_for_one: float) -> None:
+        """Księguje podział: nowa liczba akcji i nowa cena. Zleceń nie zmienia, tak jak OTO."""
+        ratio = Decimal(str(new_for_one))
+        self.positions[symbol] *= ratio
+        bid, ask = self.quotes[symbol]
+        self.quotes[symbol] = (bid / ratio, ask / ratio)
+
+    def expire_day_orders(self) -> None:
+        for order in self.live():
+            if order["time_in_force"] == "day":
+                self._cancel(order)
+
     def _fill(self, order: dict[str, Any], price: Decimal) -> None:
-        quantity = Decimal(order["qty"]) - Decimal(order["filled_qty"])
+        done = Decimal(order["filled_qty"])
+        quantity = Decimal(order["qty"]) - done
+        if self.partial is not None:
+            if done > 0:
+                return
+            quantity = self.partial
         signed = quantity if order["side"] == "buy" else -quantity
         self.cash -= signed * price
         held = self.positions.get(order["symbol"], ZERO) + signed
@@ -151,13 +174,15 @@ class FakeAlpaca:
             self.positions.pop(order["symbol"], None)
         else:
             self.positions[order["symbol"]] = held
+        complete = done + quantity == Decimal(order["qty"])
+        spent = done * Decimal(order["filled_avg_price"] or 0) + quantity * price
         order.update(
-            status="filled",
-            filled_qty=order["qty"],
-            filled_avg_price=str(price),
-            filled_at=self.now.isoformat(),
+            status="filled" if complete else "partially_filled",
+            filled_qty=str(done + quantity),
+            filled_avg_price=str(spent / (done + quantity)),
+            filled_at=self.now.isoformat() if complete else None,
         )
-        for leg in order["legs"] or ():
+        for leg in (order["legs"] or ()) if complete else ():
             leg["status"] = "new"
 
     def _cancel(self, order: dict[str, Any]) -> None:
@@ -230,7 +255,9 @@ class FakeAlpaca:
             ("GET", "/positions"): lambda: httpx.Response(
                 200, json=[self._position(s) for s in self.positions]
             ),
-            ("GET", "/orders"): self._open_orders,
+            ("GET", "/orders"): lambda: self._list_orders(params),
+            ("GET", "/calendar"): lambda: self._calendar(params["start"], params["end"]),
+            ("GET", "/v1/corporate-actions"): lambda: self._actions(params),
             ("GET", "/orders:by_client_order_id"): lambda: self._find(params["client_order_id"]),
             ("GET", "/stocks/quotes/latest"): lambda: httpx.Response(
                 200, json={"quotes": self._quotes(params["symbols"])}
@@ -245,7 +272,31 @@ class FakeAlpaca:
         missing = f"{request.method} {path}"
         return routes.get((request.method, path), lambda: _error(404, 0, missing))()
 
-    def _open_orders(self) -> httpx.Response:
+    def _calendar(self, start: str, end: str) -> httpx.Response:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        days = (first + timedelta(days=i) for i in range((last - first).days + 1))
+        hours = {"open": "09:30", "close": "16:00"}
+        sessions = [d for d in days if d.weekday() < 5 and d not in self.holidays]
+        return httpx.Response(200, json=[{"date": d.isoformat(), **hours} for d in sessions])
+
+    def _actions(self, params: httpx.QueryParams) -> httpx.Response:
+        rows = [
+            {"symbol": s, "ex_date": d.isoformat(), "new_rate": n, "old_rate": 1}
+            for s, d, n in self.splits
+            if s in params["symbols"].split(",") and params["start"] <= str(d) <= params["end"]
+        ]
+        return httpx.Response(200, json={"corporate_actions": {"forward_splits": rows}})
+
+    def _list_orders(self, params: httpx.QueryParams) -> httpx.Response:
+        if params["status"] == "closed":
+            closed = [
+                o
+                for o in self.orders
+                if o["symbol"] == params["symbols"]
+                and o["status"] in FINAL
+                and o["submitted_at"] >= params["after"]
+            ]
+            return httpx.Response(200, json=closed)
         nested = {id(leg) for o in self.orders for leg in o["legs"] or ()}
         live = [o for o in self.orders if self._visible(o) and id(o) not in nested]
         return httpx.Response(200, json=live)

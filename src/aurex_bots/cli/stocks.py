@@ -6,16 +6,29 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
+from pydantic import SecretStr
+
 from aurex_bots.cli.context import Context
 from aurex_bots.core import AurexBotsError, Initiator, KillSwitchLevel
 from aurex_bots.core.types import new_id
-from aurex_bots.integration.alpaca import NEW_YORK, AlpacaError, AlpacaTradingClient, read_keys
+from aurex_bots.integration.alpaca import (
+    NEW_YORK,
+    AlpacaApiError,
+    AlpacaError,
+    AlpacaKeys,
+    AlpacaTradingClient,
+    read_keys,
+    save_keys,
+)
 from aurex_bots.risk import load_bot_config
 from aurex_bots.stocks import CHANNEL_FILE, Liquidation, LiquidationStatus, liquidate
 from aurex_bots.watchdog import Command, SqliteChannel
 
 _DASHBOARD = "https://app.alpaca.markets/paper/dashboard/overview"
 _CONFIRMATION = "ODBLOKUJ"
+#: Klucze konta na prawdziwe pieniądze zaczynają się inaczej.
+_PAPER_KEY_PREFIX = "PK"
+_REFUSED = frozenset({401, 403})
 _EXIT = {
     LiquidationStatus.FLAT: 0,
     LiquidationStatus.QUEUED: 3,
@@ -25,7 +38,35 @@ _EXIT = {
 
 def open_trading(args: argparse.Namespace, ctx: Context) -> AlpacaTradingClient:
     """Klucze z ``--secrets``; bez nich nagłówki może dodawać serwer pośredniczący."""
-    return ctx.trading_factory(None if args.secrets is None else read_keys(args.secrets))
+    return ctx.trading_factory(read_keys(args.secrets))
+
+
+def cmd_stocks_keys(args: argparse.Namespace, ctx: Context) -> int:
+    """Pyta o klucze konta paper, sprawdza je i dopiero wtedy zapisuje na dysku."""
+    ctx.echo("Wklej klucze z ramki API Keys na koncie Paper. Na ekranie nic się nie pokaże.")
+    key_id = ctx.ask_secret("Key ID, zaczyna się od PK: ").strip()
+    if not key_id.startswith(_PAPER_KEY_PREFIX):
+        ctx.echo("To nie jest Key ID konta paper, bo nie zaczyna się od PK. Nic nie zapisano.")
+        return 1
+    secret_key = ctx.ask_secret("Secret: ").strip()
+    if not secret_key:
+        ctx.echo("Secret jest pusty. Nic nie zapisano.")
+        return 1
+    keys = AlpacaKeys(SecretStr(key_id), SecretStr(secret_key))
+    try:
+        account = ctx.trading_factory(keys).account()
+    except AlpacaApiError as exc:
+        if exc.status not in _REFUSED:
+            raise
+        ctx.echo("Alpaca nie przyjęła tych kluczy. Nic nie zapisano.")
+        ctx.echo("Kliknij Regenerate w ramce API Keys i wklej nową parę.")
+        return 1
+    save_keys(args.secrets, keys)
+    ctx.echo(f"Połączono z kontem paper: {account.equity:.2f} {account.currency}")
+    ctx.echo(
+        f"Klucze zapisane w {args.secrets}, czytać je może tylko Twoje konto na tym komputerze."
+    )
+    return 0
 
 
 def cmd_stocks_status(args: argparse.Namespace, ctx: Context) -> int:
@@ -128,4 +169,10 @@ def _local(moment: datetime) -> str:
     return f"{moment.astimezone(NEW_YORK):%d.%m.%Y %H:%M} czasu nowojorskiego"
 
 
-__all__ = ["cmd_stocks_kill", "cmd_stocks_status", "cmd_stocks_unlock", "open_trading"]
+__all__ = [
+    "cmd_stocks_keys",
+    "cmd_stocks_kill",
+    "cmd_stocks_status",
+    "cmd_stocks_unlock",
+    "open_trading",
+]

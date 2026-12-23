@@ -22,10 +22,12 @@ akcjami z USA jest bez prowizji, a konto paper może założyć każdy, podając
    amerykańskiego ETF-u, bo brakuje dokumentu KID. Bot ma więc od początku używać tego, co
    dałoby się kupić także na prawdziwym koncie. ETF na indeks służy najwyżej do pomiaru rynku.
 5. **Całe konto należy do bota.** Wyłącznik zamyka wszystkie pozycje, także otwarte ręcznie.
-6. **Klucze paper** nie dają dostępu do pieniędzy, więc nie czekają na sejf. Właściciel zapisuje
-   je jako pliki `alpaca_key_id` i `alpaca_secret_key` z prawami `600` albo jako sekrety
-   środowiska, które do nagłówków dodaje serwer pośredniczący. Do czatu, repozytorium i logów
-   nie trafiają nigdy. Klucz konta na prawdziwe pieniądze podlega ADR-B07 bez zmian.
+6. **Klucze paper** nie dają dostępu do pieniędzy, więc nie czekają na sejf. Właściciel wpisuje
+   je w terminalu komendą `aurex-bots stocks keys`, która sprawdza je w Alpace i zapisuje poza
+   repozytorium, w `~/.config/aurex-bots`, jako pliki `alpaca_key_id` i `alpaca_secret_key` z
+   prawami `600`. Na serwerze stosujemy ten sam układ plików. Do czatu, repozytorium i logów
+   klucze nie trafiają nigdy, a AI ich nie czyta. Klucz konta na prawdziwe pieniądze podlega
+   ADR-B07 bez zmian.
 
 ## Konsekwencje
 

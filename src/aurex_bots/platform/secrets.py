@@ -6,6 +6,7 @@ Jeden plik to jedna wartość, jak w Docker secrets. Wartość nie trafia do zmi
 
 from __future__ import annotations
 
+import os
 import stat
 from pathlib import Path
 
@@ -31,4 +32,16 @@ def read_secret(directory: Path, name: str) -> SecretStr | None:
     return SecretStr(value)
 
 
-__all__ = ["read_secret"]
+def write_secret(directory: Path, name: str, value: SecretStr) -> Path:
+    """Zapisuje sekret w pliku, który może czytać tylko właściciel."""
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / name
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as out:
+        # Istniejący plik mógł mieć szersze prawa, więc zawężamy je przed zapisem treści.
+        os.fchmod(descriptor, 0o600)
+        out.write(value.get_secret_value())
+    return path
+
+
+__all__ = ["read_secret", "write_secret"]

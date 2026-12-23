@@ -24,7 +24,7 @@ from aurex_bots.integration.alpaca.errors import (
     AlpacaTransportError,
 )
 from aurex_bots.platform.logging import get_logger
-from aurex_bots.platform.secrets import read_secret
+from aurex_bots.platform.secrets import read_secret, write_secret
 
 PAPER_URL = "https://paper-api.alpaca.markets"
 DATA_URL = "https://data.alpaca.markets"
@@ -49,17 +49,26 @@ class AlpacaKeys:
     secret_key: SecretStr
 
 
+_KEY_ID_FILE = "alpaca_key_id"
+_SECRET_KEY_FILE = "alpaca_secret_key"  # noqa: S105 - nazwa pliku, nie klucz
+
+
+def save_keys(directory: Path, keys: AlpacaKeys) -> None:
+    write_secret(directory, _KEY_ID_FILE, keys.key_id)
+    write_secret(directory, _SECRET_KEY_FILE, keys.secret_key)
+
+
 def read_keys(directory: Path) -> AlpacaKeys | None:
     """Klucze z plików ``alpaca_key_id`` i ``alpaca_secret_key``.
 
     ``None``, gdy nie ma żadnego z nich: wtedy nagłówki może dodawać serwer pośredniczący.
     """
-    key_id = read_secret(directory, "alpaca_key_id")
-    secret_key = read_secret(directory, "alpaca_secret_key")
+    key_id = read_secret(directory, _KEY_ID_FILE)
+    secret_key = read_secret(directory, _SECRET_KEY_FILE)
     if key_id is None and secret_key is None:
         return None
     if key_id is None or secret_key is None:
-        msg = f"W katalogu {directory} jest tylko jeden z plików alpaca_key_id, alpaca_secret_key"
+        msg = f"W katalogu {directory} jest tylko jeden z plików {_KEY_ID_FILE}, {_SECRET_KEY_FILE}"
         raise ConfigurationError(msg)
     return AlpacaKeys(key_id, secret_key)
 
@@ -181,4 +190,4 @@ def _api_error(response: httpx.Response, name: str) -> AlpacaApiError:
     )
 
 
-__all__ = ["DATA_URL", "PAPER_URL", "AlpacaHttp", "AlpacaKeys", "read_keys"]
+__all__ = ["DATA_URL", "PAPER_URL", "AlpacaHttp", "AlpacaKeys", "read_keys", "save_keys"]

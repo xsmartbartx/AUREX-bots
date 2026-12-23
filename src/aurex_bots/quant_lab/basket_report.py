@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from decimal import Decimal
 from typing import TextIO
 
 from aurex_bots.core import Direction, InstrumentType, Liquidity
-from aurex_bots.quant_lab.basket import BasketMarket, BasketTrade
-from aurex_bots.quant_lab.basket_study import BasketStudy, BasketVariant, StrategyStudy
+from aurex_bots.quant_lab import report_parts as parts
+from aurex_bots.quant_lab.basket import BasketMarket
+from aurex_bots.quant_lab.basket_study import BasketStudy, StrategyStudy
 from aurex_bots.quant_lab.markdown import number, percent, table
 from aurex_bots.quant_lab.metrics import DAYS_PER_YEAR
-from aurex_bots.risk import EXPIRY_REASON, RiskPolicy
+from aurex_bots.risk import RiskPolicy
 
-_TOP = 5
 _KINDS = {
     "stop": "stop-loss",
     "signal": "sygnał",
@@ -45,27 +45,8 @@ def _verdict(study: BasketStudy, *, diagnostic: bool) -> str:
     )
 
 
-def _halts(study: BasketStudy) -> list[str]:
-    """Kiedy zatrzymany bot przestał handlować, bo bez tego łatwo źle odczytać tabele."""
-    lines = []
-    for item in study.strategies:
-        halt = item.base.halt
-        if halt is not None:
-            idle = (study.days[-1] - halt.occurred_at) / (study.days[-1] - study.days[0])
-            lines.append(
-                f"- `{item.plan.name}`: limit „{halt.trigger}” zatrzymał bota "
-                f"{halt.occurred_at:%d.%m.%Y}, więc przez {percent(idle, 0)} okresu nie otwierał "
-                "już pozycji."
-            )
-    return [*lines, ""] if lines else []
-
-
 def _yearly(total_return: float, days: int) -> float:
     return float((1 + total_return) ** (DAYS_PER_YEAR / days) - 1)
-
-
-def _halted(variant: BasketVariant) -> str:
-    return f"{variant.halt.occurred_at:%d.%m.%Y}" if variant.halt else "nie"
 
 
 def _summary(study: BasketStudy) -> list[str]:
@@ -84,7 +65,7 @@ def _summary(study: BasketStudy) -> list[str]:
                 percent(performance.max_drawdown),
                 number(performance.sharpe),
                 f"{percent(average, 0)} / {percent(highest, 0)}" if variant else "ok. 100%",
-                _halted(variant) if variant else "nie dotyczy",
+                parts.halted(variant) if variant else "nie dotyczy",
             ]
         )
     return table(
@@ -101,82 +82,38 @@ def _summary(study: BasketStudy) -> list[str]:
     )
 
 
-def _criteria(study: BasketStudy) -> list[str]:
-    rows = []
-    for index, check in enumerate(study.strategies[0].checks):
-        cells = [check.name, check.threshold.replace(".", ",")]
-        for item in study.strategies:
-            result = item.checks[index]
-            whole = "Liczba" in result.name or "USD" in result.name
-            shown = "brak" if result.value is None else number(result.value, 0 if whole else 2)
-            cells.append(f"{shown} {'✓' if result.passed else '✗'}")
-        rows.append(cells)
-    return table(["Kryterium", "Próg", *(f"`{s.plan.name}`" for s in study.strategies)], rows)
-
-
-def _mean(values: Sequence[float]) -> str:
-    return number(sum(values) / len(values)) if values else "brak"
-
-
 def _costs(study: StrategyStudy) -> str:
-    parts = study.base.result.costs
-    fee = sum((c.fee for c in parts), start=Decimal(0))
-    rest = sum((c.spread + c.slippage for c in parts), start=Decimal(0))
+    paid = study.base.result.costs
+    fee = sum((c.fee for c in paid), start=Decimal(0))
+    rest = sum((c.spread + c.slippage for c in paid), start=Decimal(0))
     return f"{number(fee, 0)} + {number(rest, 0)} USD"
-
-
-def _holding(trades: Iterable[BasketTrade]) -> str:
-    days = [(t.trade.closed_at - t.trade.opened_at).days for t in trades if t.trade.closed_at]
-    return _mean(days) if days else "brak"
-
-
-def _top_share(study: StrategyStudy) -> str:
-    ordered = sorted(study.base.r_values, reverse=True)
-    return f"{number(sum(ordered[:_TOP]), 1)} R z {number(sum(ordered), 1)} R"
-
-
-def _interval(study: StrategyStudy) -> str:
-    if study.r_interval is None:
-        return "brak"
-    return f"od {number(study.r_interval[0])} do {number(study.r_interval[1])}"
-
-
-def _share(study: StrategyStudy, wanted: Callable[[BasketTrade], bool]) -> str:
-    trades = study.base.result.trades
-    return percent(sum(map(wanted, trades)) / len(trades), 0) if trades else "brak"
-
-
-def _still_open(study: StrategyStudy, capital: Decimal) -> str:
-    """Tych pozycji nie ma w statystykach transakcji, a są w kapitale na końcu."""
-    result = study.base.result
-    if not result.open_trades:
-        return "0"
-    closed = sum((t.trade.net_pnl for t in result.trades), start=capital)
-    return f"{len(result.open_trades)} ({number(result.equity[-1].equity - closed, 0)} USD)"
 
 
 def _anatomy(study: BasketStudy) -> list[str]:
     lines: list[tuple[str, Callable[[StrategyStudy], str]]] = [
         ("Zamknięte transakcje", lambda s: str(len(s.base.result.trades))),
-        ("Zyskowne", lambda s: _share(s, lambda t: t.trade.net_pnl > 0)),
-        ("Średni zysk zyskownej (R)", lambda s: _mean([r for r in s.base.r_values if r > 0])),
-        ("Średnia strata stratnej (R)", lambda s: _mean([r for r in s.base.r_values if r <= 0])),
-        ("Średni wynik transakcji (R)", lambda s: _mean(s.base.r_values)),
-        ("95% przedział ufności tej średniej", _interval),
-        (f"{_TOP} najlepszych transakcji w sumie wyniku", _top_share),
-        ("Zamknięte przez stop-loss", lambda s: _share(s, lambda t: t.trade.exit_kind == "stop")),
-        ("Średni czas trzymania (dni)", lambda s: _holding(s.base.result.trades)),
+        ("Zyskowne", lambda s: parts.share(s, lambda t: t.net_pnl > 0)),
+        ("Średni zysk zyskownej (R)", lambda s: parts.mean([r for r in s.base.r_values if r > 0])),
+        (
+            "Średnia strata stratnej (R)",
+            lambda s: parts.mean([r for r in s.base.r_values if r <= 0]),
+        ),
+        ("Średni wynik transakcji (R)", lambda s: parts.mean(s.base.r_values)),
+        ("95% przedział ufności tej średniej", parts.interval),
+        (f"{parts.TOP} najlepszych transakcji w sumie wyniku", parts.top_share),
+        ("Zamknięte przez stop-loss", lambda s: parts.share(s, lambda t: t.exit_kind == "stop")),
+        ("Średni czas trzymania (dni)", lambda s: parts.holding(parts.trades_of(s))),
         (
             "Wynik zamkniętych przed kosztami",
-            lambda s: f"{number(sum(_gross(t) for t in s.base.result.trades), 0)} USD",
+            lambda s: f"{number(sum(map(parts.gross, parts.trades_of(s))), 0)} USD",
         ),
         (
             "Wynik zamkniętych po kosztach",
-            lambda s: f"{number(sum(t.trade.net_pnl for t in s.base.result.trades), 0)} USD",
+            lambda s: f"{number(sum(t.net_pnl for t in parts.trades_of(s)), 0)} USD",
         ),
         (
             "Pozycje wciąż otwarte na końcu (wynik na papierze)",
-            lambda s: _still_open(s, study.config.capital),
+            lambda s: parts.still_open(s, study.config.capital),
         ),
         ("Koszty: opłaty + spread i poślizg", _costs),
         *(
@@ -193,11 +130,6 @@ def _anatomy(study: BasketStudy) -> list[str]:
     )
 
 
-def _gross(item: BasketTrade) -> Decimal:
-    """Wynik samej zmiany ceny, przed kosztami i finansowaniem."""
-    return item.trade.net_pnl + item.trade.costs + item.trade.funding
-
-
 def _directions(study: BasketStudy) -> list[str]:
     """Pozycje długie i krótkie osobno; na spocie krótkich nie ma, więc i tabeli."""
     if study.config.market is not InstrumentType.PERPETUAL:
@@ -205,21 +137,21 @@ def _directions(study: BasketStudy) -> list[str]:
     rows = []
     for item in study.strategies:
         for direction, name in ((Direction.LONG, "długie"), (Direction.SHORT, "krótkie")):
-            trades = [t for t in item.base.result.trades if t.trade.direction is direction]
+            trades = [t for t in parts.trades_of(item) if t.direction is direction]
             sums = (
-                sum((_gross(t) for t in trades), start=Decimal(0)),
-                sum((t.trade.costs for t in trades), start=Decimal(0)),
-                sum((t.trade.funding for t in trades), start=Decimal(0)),
-                sum((t.trade.net_pnl for t in trades), start=Decimal(0)),
+                sum((parts.gross(t) for t in trades), start=Decimal(0)),
+                sum((t.costs for t in trades), start=Decimal(0)),
+                sum((t.funding for t in trades), start=Decimal(0)),
+                sum((t.net_pnl for t in trades), start=Decimal(0)),
             )
             rows.append(
                 [
                     f"`{item.plan.name}`, {name}",
                     str(len(trades)),
-                    percent(sum(t.trade.net_pnl > 0 for t in trades) / len(trades), 0)
+                    percent(sum(t.net_pnl > 0 for t in trades) / len(trades), 0)
                     if trades
                     else "brak",
-                    _mean([float(t.trade.r_multiple) for t in trades]),
+                    parts.mean([float(t.r_multiple) for t in trades]),
                     *(number(value, 0) for value in sums),
                 ]
             )
@@ -237,17 +169,6 @@ def _directions(study: BasketStudy) -> list[str]:
     ]
 
 
-def _by_year(days: Sequence[datetime], equity: Sequence[float]) -> dict[int, float]:
-    """Zwrot w każdym roku; wartość z północy należy do dnia, który się właśnie skończył."""
-    edges: dict[int, tuple[float, float]] = {}
-    for (previous, before), (_, after) in zip(
-        zip(days, equity, strict=True), list(zip(days, equity, strict=True))[1:], strict=False
-    ):
-        first = edges[previous.year][0] if previous.year in edges else before
-        edges[previous.year] = (first, after)
-    return {year: last / first - 1 for year, (first, last) in edges.items()}
-
-
 def _years(study: BasketStudy) -> list[str]:
     columns = [
         *(
@@ -256,7 +177,7 @@ def _years(study: BasketStudy) -> list[str]:
         ),
         *((b.name, list(b.equity)) for b in study.benchmarks),
     ]
-    returns = [_by_year(study.days, equity) for _, equity in columns]
+    returns = [parts.by_year(study.days, equity) for _, equity in columns]
     return table(
         ["Rok", *(name for name, _ in columns)],
         [[str(year), *(percent(r[year]) for r in returns)] for year in returns[0]],
@@ -273,42 +194,11 @@ def _coins(study: StrategyStudy) -> str:
         return ", ".join(f"{name} {number(value, 1)}" for name, value in pairs)
 
     positive = sum(value > 0 for value in totals.values())
+    best, rest = ranked[: parts.TOP], ranked[parts.TOP :]
     return (
         f"- `{study.plan.name}`: zysk na {positive} z {len(totals)} monet. Najwięcej R: "
-        f"{show(ranked[:_TOP])}. Najmniej: {show(ranked[_TOP:][-_TOP:]) or 'jak wyżej'}."
+        f"{show(best)}. Najmniej: {show(rest[-parts.TOP :]) or 'jak wyżej'}."
     )
-
-
-def _variants(study: StrategyStudy) -> list[str]:
-    rows = []
-    for variant in study.variants:
-        name = variant.label.replace(".", ",").replace("=", " = ")
-        rows.append(
-            [
-                f"**{name} (bazowy)**" if variant is study.base else name,
-                str(len(variant.result.trades)),
-                number(variant.performance.sharpe),
-                _mean(variant.r_values),
-                percent(variant.performance.total_return),
-                percent(variant.performance.max_drawdown),
-                _halted(variant),
-            ]
-        )
-    return table(
-        ["Wariant", "Transakcje", "Sharpe", "Średnie R", "Zysk", "Obsunięcie", "Zatrzymany"], rows
-    )
-
-
-def _events(study: StrategyStudy) -> list[str]:
-    result = study.base.result
-    rejected = [d for d in result.decisions if not d.approved]
-    events = [e for e in result.kill_switch_events if e.trigger != EXPIRY_REASON]
-    lines = [
-        f"- `{study.plan.name}`: decyzji `risk` {len(result.decisions)}, w tym odrzuconych "
-        f"{len(rejected)}; zdarzeń kill switch {len(events)}."
-    ]
-    lines += [f"  - {e.occurred_at:%Y-%m-%d %H:%M}: {e.level.name}, {e.trigger}" for e in events]
-    return lines
 
 
 def _composition(market: BasketMarket) -> list[str]:
@@ -344,13 +234,13 @@ def render_basket_report(
         "",
         _verdict(study, diagnostic=diagnostic),
         "",
-        *_halts(study),
+        *parts.halts(study.strategies, study.days),
         "Wynik z przeszłości nie gwarantuje zysku. To symulacja, żadne zlecenie nie trafiło "
         "na giełdę.",
         "",
         "## Kryteria",
         "",
-        *_criteria(study),
+        *parts.criteria(study.strategies),
         "",
         f"Deflated Sharpe Ratio liczy {config.trials} prób: {variants} z tego badania i "
         f"{config.earlier_trials} z wcześniejszych. Przedział ufności losuje całe miesiące, bo "
@@ -382,7 +272,7 @@ def render_basket_report(
         "## Wszystkie warianty",
     ]
     for item in study.strategies:
-        lines += ["", f"### `{item.plan.name}` {item.plan.version}", "", *_variants(item)]
+        lines += ["", f"### `{item.plan.name}` {item.plan.version}", "", *parts.variants(item)]
     lines += [
         "",
         "## Skład koszyka",
@@ -393,7 +283,7 @@ def render_basket_report(
         "",
         "## Zdarzenia",
         "",
-        *(line for s in study.strategies for line in _events(s)),
+        *(line for s in study.strategies for line in parts.events(s)),
         "",
         "## Jak to odtworzyć",
         "",

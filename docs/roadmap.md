@@ -58,7 +58,7 @@ Dopóki właściciel nie odpowie inaczej, praca idzie według założeń domyśl
 
 | Pytanie | Założenie robocze | Status |
 | --- | --- | --- |
-| Rynek i miejsce wykonania | Kraken: spot na start, perpetual po pilocie | Wybór właściciela 21.12.2026 (ADR-B05) |
+| Rynek i miejsce wykonania | Akcje z USA na koncie paper w Alpace; Kraken zostaje dla kryptowalut | Wybór właściciela 23.12.2026 (ADR-B12, plan w [`stocks.md`](stocks.md)) |
 | Kapitał | Wyłącznie właściciela | Założenie domyślne |
 | Horyzont | Od godzin do dni (świece 1h–4h) | Założenie domyślne |
 | Tryb startowy | L1: każde zlecenie zatwierdza właściciel | Założenie domyślne |

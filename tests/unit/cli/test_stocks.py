@@ -8,6 +8,7 @@ import httpx
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.main import main
 from aurex_bots.core import FixedClock, KillSwitchLevel
+from aurex_bots.integration.alpaca import AlpacaKeys, AlpacaTradingClient, read_keys
 from aurex_bots.risk import load_bot_config
 from aurex_bots.watchdog import SqliteChannel
 from tests.unit.stocks.fake_alpaca import FakeAlpaca, FakeTime
@@ -25,7 +26,8 @@ def run(alpaca: FakeAlpaca, *argv: str, answer: str = "") -> tuple[int, str]:
         sleep=time.sleep,
         monotonic=time.monotonic,
     )
-    return main(["stocks", *argv], ctx), out.getvalue()
+    # Katalog bez kluczy, żeby test nie czytał prawdziwych z tego komputera.
+    return main(["stocks", *argv, "--secrets", "brak-kluczy"], ctx), out.getvalue()
 
 
 def test_status_lists_positions_and_their_stops() -> None:
@@ -103,3 +105,69 @@ def test_unlock_needs_the_exact_word() -> None:
     assert run(alpaca, "unlock", answer="ODBLOKUJ")[0] == 0
     assert not alpaca.suspended
     assert "nie jest zablokowany" in run(alpaca, "unlock")[1]
+
+
+class TestKeys:
+    @staticmethod
+    def save(
+        directory: Path, key_id: str, secret: str, *, refused: bool = False
+    ) -> tuple[int, str, list[AlpacaKeys | None]]:
+        alpaca, time, out = FakeAlpaca(), FakeTime(), io.StringIO()
+        if refused:
+            alpaca.fail_next("GET", "/account", lambda: httpx.Response(401, json={}))
+        used: list[AlpacaKeys | None] = []
+
+        def connect(keys: AlpacaKeys | None) -> AlpacaTradingClient:
+            used.append(keys)
+            return alpaca.trading(time)
+
+        answers = iter([key_id, secret])
+        ctx = Context(
+            clock=FixedClock(alpaca.now),
+            trading_factory=connect,
+            out=out,
+            ask_secret=lambda _prompt: next(answers),
+        )
+        code = main(["stocks", "keys", "--secrets", str(directory)], ctx)
+        return code, out.getvalue(), used
+
+    def test_checked_keys_are_saved_for_the_owner_only(self, tmp_path: Path) -> None:
+        directory = tmp_path / "keys"
+        code, text, used = self.save(directory, " PKEXAMPLE ", "example-secret")
+
+        assert code == 0
+        assert "Połączono z kontem paper" in text
+        assert "PKEXAMPLE" not in text
+        assert "example-secret" not in text
+        saved = read_keys(directory)
+        assert saved == used[0]
+        assert saved is not None
+        assert saved.key_id.get_secret_value() == "PKEXAMPLE"
+        assert directory.stat().st_mode & 0o077 == 0
+        assert all(f.stat().st_mode & 0o077 == 0 for f in directory.iterdir())
+
+    def test_new_keys_replace_the_old_and_narrow_the_rights(self, tmp_path: Path) -> None:
+        old = tmp_path / "alpaca_secret_key"
+        old.write_text("a much longer old value")
+        old.chmod(0o644)
+
+        assert self.save(tmp_path, "PKNEW", "new")[0] == 0
+
+        assert old.read_text() == "new"
+        assert old.stat().st_mode & 0o077 == 0
+
+    def test_refused_keys_are_not_saved(self, tmp_path: Path) -> None:
+        code, text, _ = self.save(tmp_path, "PKBAD", "bad", refused=True)
+
+        assert code == 1
+        assert "nie przyjęła" in text
+        assert list(tmp_path.iterdir()) == []
+
+    def test_live_or_swapped_key_never_leaves_the_computer(self, tmp_path: Path) -> None:
+        code, text, used = self.save(tmp_path, "AKLIVE", "secret")
+
+        assert code == 1
+        assert "nie zaczyna się od PK" in text
+        assert used == []
+        assert self.save(tmp_path, "PKONLY", " ")[0] == 1
+        assert list(tmp_path.iterdir()) == []

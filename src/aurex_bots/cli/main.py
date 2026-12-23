@@ -17,7 +17,12 @@ from typing import Any
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.live import LEVELS, cmd_backup, cmd_halt, cmd_paper_run, cmd_watchdog_run
 from aurex_bots.cli.observe import cmd_alerts_chats, cmd_alerts_test, metrics_address
-from aurex_bots.cli.stocks import cmd_stocks_kill, cmd_stocks_status, cmd_stocks_unlock
+from aurex_bots.cli.stocks import (
+    cmd_stocks_keys,
+    cmd_stocks_kill,
+    cmd_stocks_status,
+    cmd_stocks_unlock,
+)
 from aurex_bots.core import (
     AurexBotsError,
     ConfigurationError,
@@ -65,6 +70,8 @@ DEFAULT_PAIRS = Path("data/kraken/asset_pairs.json")
 DEFAULT_CONTRACTS = Path("data/kraken/futures_instruments.json")
 DEFAULT_FEES = Path("config/fees/kraken-spot.yaml")
 DEFAULT_ASSUMPTIONS = Path("config/costs/kraken-spot.example.yaml")
+#: Poza repozytorium, żeby klucze nie trafiły do niego nawet przez pomyłkę.
+DEFAULT_KEYS = Path.home() / ".config" / "aurex-bots"
 DEFAULT_STOCKS_BOT = Path("config/bots/stocks-paper-01.yaml")
 #: Domyślne mapowanie nazw plików OHLCVT Krakena na instrumenty AUREX.
 DEFAULT_OHLCVT_PAIRS = {"XBTUSD": "BTC/USD.KRAKEN", "ETHUSD": "ETH/USD.KRAKEN"}
@@ -734,6 +741,8 @@ def _add_paper(groups: Any) -> None:
 def _add_stocks(groups: Any) -> None:
     stocks = groups.add_parser("stocks", help="bot na akcje na koncie paper w Alpace")
     commands = stocks.add_subparsers(dest="command", required=True)
+    keys = commands.add_parser("keys", help="zapisz klucze konta paper na tym komputerze")
+    keys.set_defaults(func=cmd_stocks_keys)
     status = commands.add_parser("status", help="stan konta, pozycje i zlecenia")
     status.set_defaults(func=cmd_stocks_status)
     kill = commands.add_parser("kill", help="wyłącznik: zamyka wszystkie pozycje i blokuje handel")
@@ -743,8 +752,10 @@ def _add_stocks(groups: Any) -> None:
     kill.set_defaults(func=cmd_stocks_kill)
     unlock = commands.add_parser("unlock", help="zdejmij blokadę handlu po wyłączniku")
     unlock.set_defaults(func=cmd_stocks_unlock)
-    for command in (status, kill, unlock):
-        command.add_argument("--secrets", type=Path, help="katalog z kluczami konta paper")
+    for command in (keys, status, kill, unlock):
+        command.add_argument(
+            "--secrets", type=Path, default=DEFAULT_KEYS, help="katalog z kluczami konta paper"
+        )
 
 
 def _add_alerts(groups: Any) -> None:

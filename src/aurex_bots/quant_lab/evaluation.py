@@ -16,7 +16,13 @@ from typing import Any, ClassVar, NamedTuple, Protocol, Self
 
 from pydantic import Field, model_validator
 
-from aurex_bots.core import ConfigurationError, Initiator, KillSwitchEvent, KillSwitchLevel
+from aurex_bots.core import (
+    ConfigurationError,
+    Initiator,
+    KillSwitchEvent,
+    KillSwitchLevel,
+    RiskDecision,
+)
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.types import Identifier, Percent, PositiveAmount, SemVer
 from aurex_bots.quant_lab.metrics import (
@@ -121,13 +127,19 @@ class TradeRecord(Protocol):
 
 
 class BacktestOutcome(Protocol):
-    """Co ocena musi wiedzieć o wyniku backtestu."""
+    """Co ocena i raport muszą wiedzieć o wyniku backtestu."""
 
     @property
     def trades(self) -> Sequence[TradeRecord]: ...
 
     @property
+    def open_trades(self) -> Sequence[TradeRecord]: ...
+
+    @property
     def equity(self) -> Sequence[EquityPoint]: ...
+
+    @property
+    def decisions(self) -> Sequence[RiskDecision]: ...
 
     @property
     def kill_switch_events(self) -> Sequence[KillSwitchEvent]: ...

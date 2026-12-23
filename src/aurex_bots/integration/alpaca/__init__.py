@@ -13,6 +13,7 @@ from aurex_bots.integration.alpaca.http import (
     AlpacaHttp,
     AlpacaKeys,
     read_keys,
+    save_keys,
 )
 from aurex_bots.integration.alpaca.trading import AlpacaTradingClient, OrderTicket
 from aurex_bots.integration.alpaca.wire import (
@@ -51,4 +52,5 @@ __all__ = [
     "OrderTicket",
     "StockBar",
     "read_keys",
+    "save_keys",
 ]

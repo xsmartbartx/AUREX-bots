@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import sys
 import time
@@ -48,6 +49,8 @@ class Context:
     alert_transport: httpx.BaseTransport | None = None
     out: TextIO = field(default_factory=lambda: sys.stdout)
     ask: Callable[[str], str] = input
+    #: Pytanie, na które odpowiedzi nie widać na ekranie.
+    ask_secret: Callable[[str], str] = getpass.getpass
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
 

@@ -149,9 +149,9 @@ Wnioski:
 
 1. **Trzymanie SPY wygrało z każdym z 27 wariantów.** Dało średnio 14,9% rocznie i Sharpe 0,85, za
    cenę obsunięcia 34%. Najlepszy wariant miał Sharpe 0,42.
-2. **Prawie wszystkie warianty zatrzymał limit obsunięcia 20%.** `stock_momentum` i
-   `stock_pullback` nie handlowały przez ok. 80% okresu, więc o latach po 2018 r. (a w trzech
-   wariantach po marcu 2020 r.) raport nic nie mówi.
+2. **Limit obsunięcia 20% zatrzymał wszystkie 27 wariantów.** Bazowe `stock_momentum` i
+   `stock_pullback` nie handlowały przez ok. 80% okresu, więc o latach po 2018 r. raport prawie nic
+   o nich nie mówi.
 3. **Kupowanie krótkich spadków nie ma przewagi.** Przed kosztami wyszło −715 USD na 2071
    transakcjach, a koszty dołożyły prawie 20 000 USD. Wszystkie dziewięć wariantów straciło.
 4. **`stock_breakout` zarabiał najwięcej, ale nie dość pewnie.** Przedział ufności średniego

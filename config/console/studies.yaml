@@ -1,0 +1,40 @@
+# Badania na liście w konsoli (docs/stocks.md).
+#
+# `trials` to warianty, które zbadano przed powstaniem rejestru prób na serwerze. Rejestr dopisuje
+# do nich każdy nowy wariant, więc próg oceny może tylko rosnąć. Konsola uruchamia wyłącznie badania
+# bez `obstacle`, z kart zapisanych w config/research.
+studies:
+  - name: stocks-2026-12
+    title: Trzy strategie na akcjach z USA
+    trials: 27
+    finished_on: 2026-12-24
+    verdict: Żadna strategia nie przeszła. Trzymanie SPY było lepsze.
+    report: stocks-2026-12.md
+  - name: perpetuals-2026-12
+    title: Trend i powrót do średniej na perpetualach
+    trials: 18
+    finished_on: 2026-12-22
+    verdict: Żadna strategia nie przeszła.
+    report: perpetuals-2026-12.md
+    obstacle: Danych krypto nie ma na serwerze. Raport z komputera właściciela jest niżej.
+  - name: funding-carry
+    title: Zarobek na finansowaniu perpetuali
+    trials: 10
+    finished_on: 2026-12-22
+    verdict: Strategia nie przeszła. Zarobiła mniej niż bony skarbowe USA.
+    report: funding-carry.md
+    obstacle: Danych krypto nie ma na serwerze. Raport z komputera właściciela jest niżej.
+  - name: basket-2026-12
+    title: Trzy strategie na koszyku par krypto
+    trials: 27
+    finished_on: 2026-12-22
+    verdict: Żadna strategia nie przeszła.
+    report: basket-2026-12.md
+    obstacle: Danych krypto nie ma na serwerze. Raport z komputera właściciela jest niżej.
+  - name: time-series-momentum
+    title: Trend na BTC i ETH
+    trials: 9
+    finished_on: 2026-12-21
+    verdict: Strategia nie przeszła.
+    report: time-series-momentum-0.1.0.md
+    obstacle: Danych krypto nie ma na serwerze. Raport z komputera właściciela jest niżej.

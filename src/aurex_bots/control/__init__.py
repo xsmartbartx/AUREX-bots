@@ -28,6 +28,7 @@ from aurex_bots.control.request import (
 from aurex_bots.control.view import (
     BOT_LEDGER,
     BOT_VIEW,
+    LAB_TARGET,
     LAB_VIEW,
     WATCHDOG_LEDGER,
     WATCHDOG_VIEW,
@@ -54,6 +55,7 @@ from aurex_bots.control.view import (
 __all__ = [
     "BOT_LEDGER",
     "BOT_VIEW",
+    "LAB_TARGET",
     "LAB_VIEW",
     "MAX_LENGTH",
     "MIN_LENGTH",

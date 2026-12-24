@@ -35,6 +35,7 @@ from aurex_bots.console.security import Lockout, Session, Sessions, Shield
 from aurex_bots.control import (
     BOT_LEDGER,
     BOT_VIEW,
+    LAB_TARGET,
     LAB_VIEW,
     SIGNED_ACTIONS,
     WATCHDOG_LEDGER,
@@ -59,8 +60,6 @@ from aurex_bots.control import (
 from aurex_bots.core import Clock, ConfigurationError
 from aurex_bots.core.types import new_id
 
-#: Adresat próśb o badanie; pauza i reszta idą do bota.
-LAB_TARGET = "lab"
 #: Program, który dłużej się nie odzywa, panel pokazuje jako milczący.
 SILENT_AFTER = timedelta(seconds=90)
 _OLD_ACCOUNT = timedelta(seconds=120)
@@ -68,7 +67,7 @@ _OLD_ACCOUNT = timedelta(seconds=120)
 _LATE_ANSWER = timedelta(minutes=2)
 _MAX_FORM = 4096
 _MAX_REPORT = 512 * 1024
-_REPORT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,80}\.md")
+_REPORT_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,80}\.md")
 
 type Form = Mapping[str, str]
 type Endpoint = Callable[[Request], Awaitable[Response]]
@@ -541,4 +540,4 @@ def _percent(text: str) -> Decimal:
     return value
 
 
-__all__ = ["ACTIONS", "LAB_TARGET", "SILENT_AFTER", "Console", "ConsoleSettings"]
+__all__ = ["ACTIONS", "SILENT_AFTER", "Console", "ConsoleSettings"]

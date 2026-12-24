@@ -22,6 +22,8 @@ from aurex_bots.core.types import UtcDatetime
 BOT_VIEW = "bot.json"
 WATCHDOG_VIEW = "watchdog.json"
 LAB_VIEW = "lab.json"
+#: Adresat próśb o badanie; reszta idzie do bota.
+LAB_TARGET = "lab"
 BOT_LEDGER = "bot-ledger.sqlite"
 WATCHDOG_LEDGER = "watchdog-ledger.sqlite"
 _MAX_BYTES = 512 * 1024
@@ -223,6 +225,7 @@ def read_wanted(path: Path) -> bool:
 __all__ = [
     "BOT_LEDGER",
     "BOT_VIEW",
+    "LAB_TARGET",
     "LAB_VIEW",
     "WATCHDOG_LEDGER",
     "WATCHDOG_VIEW",

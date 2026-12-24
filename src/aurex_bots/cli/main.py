@@ -761,6 +761,12 @@ def _cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
     return cmd_stocks_backtest(args, ctx)
 
 
+def _cmd_stocks_lab(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.stock_lab import cmd_stocks_lab  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_stocks_lab(args, ctx)
+
+
 def _cmd_stocks_run(args: argparse.Namespace, ctx: Context) -> int:
     from aurex_bots.cli.stock_bot import cmd_stocks_run  # noqa: PLC0415 - ładuje się długo
 
@@ -843,7 +849,20 @@ def _add_stock_study(commands: Any) -> argparse.ArgumentParser:
     run.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
     run.add_argument("--out", type=Path, default=Path("reports/stocks.md"))
     _add_study_run(run)
+    run.add_argument("--earlier-trials", type=int, default=0, help="próby spoza tego badania")
     run.set_defaults(func=_cmd_stocks_backtest, policy=Path("config/risk-policy-stocks.yaml"))
+    lab = commands.add_parser("lab", help="badania na prośbę z konsoli, jedno naraz")
+    lab.set_defaults(func=_cmd_stocks_lab)
+    lab.add_argument("--requests", type=Path, required=True, help="prośby z konsoli")
+    lab.add_argument("--lab", type=Path, default=Path("data/lab"), help="raporty i rejestr prób")
+    lab.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))
+    lab.add_argument("--catalog", type=Path, default=Path("config/console/studies.yaml"))
+    lab.add_argument("--research", type=Path, default=Path("config/research"))
+    lab.add_argument("--published", type=Path, default=Path("docs/strategies/results"))
+    lab.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
+    lab.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
+    lab.add_argument("--memory-mb", type=int, default=0, help="limit pamięci tego kontenera")
+    lab.add_argument("--seconds", type=float, help="domyślnie bez końca")
     for command in (history, candidates, run):
         command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY)
         command.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))

@@ -65,6 +65,9 @@ def _run_all(
 
 def cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
     config, policy = load_stock_study(args.study), load_policy(args.policy)
+    # Rejestr prób może próg tylko podnieść, nigdy obniżyć poniżej karty.
+    trials = max(config.earlier_trials, args.earlier_trials)
+    config = config.model_copy(update={"earlier_trials": trials})
     diagnostic = args.diagnostic_risk_pct is not None
     if diagnostic:
         config = config.model_copy(update={"risk_per_trade_pct": args.diagnostic_risk_pct})

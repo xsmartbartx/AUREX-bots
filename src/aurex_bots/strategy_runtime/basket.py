@@ -119,7 +119,9 @@ class PortfolioHost:
         id_factory: Callable[[str], str] = new_id,
         journal: BotJournal | None = None,
         memory: HostMemory | None = None,
+        before_order: Callable[[], None] = lambda: None,
     ) -> None:
+        """``before_order``: wołane przed każdym zleceniem, np. żeby odebrać świeżą blokadę."""
         if set(bot.instrument_ids) != set(instruments):
             msg = "Każdy instrument bota musi mieć reguły handlu"
             raise ConfigurationError(msg)
@@ -148,6 +150,7 @@ class PortfolioHost:
             peak=memory.peak,
             order_times=memory.order_times,
         )
+        self._before_order = before_order
         self._max_per_minute = effective_limits(bot.risk, policy.limits).max_orders_per_minute
         self._queue: deque[_Task] = deque()
         self._flattened_at: datetime | None = None
@@ -209,6 +212,7 @@ class PortfolioHost:
             now = self._clock.now()
             if self._book.recent_orders(now) >= self._max_per_minute:
                 return
+            self._before_order()
             self._execute(self._queue.popleft(), now)
 
     # --- wnętrze ---------------------------------------------------------------------

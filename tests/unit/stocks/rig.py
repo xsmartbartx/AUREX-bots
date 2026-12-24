@@ -71,7 +71,10 @@ class Script:
 
 
 class Rig:
-    def __init__(self, directory: Path, steps: Mapping[date, Sequence[str]]) -> None:
+    def __init__(
+        self, directory: Path, steps: Mapping[date, Sequence[str]], *, waiting: bool = False
+    ) -> None:
+        """``waiting``: zostaw pauzę pierwszego startu, zamiast zdejmować ją jak właściciel."""
         self.directory = directory
         self.alpaca = FakeAlpaca()
         self.clock = FixedClock(datetime(2024, 1, 15, 13, 0, tzinfo=UTC))
@@ -82,6 +85,13 @@ class Rig:
             self.alpaca.quote(symbol, "100")
         self._move(MONDAY, "08:00")
         self.bot = self.start()
+        if not waiting:
+            self.bot.host.kill_switch.resume_bot(
+                "stocks-test",
+                initiator=Initiator.USER_CONSOLE,
+                reauthenticated=True,
+                reason="zgoda na pierwszy start",
+            )
 
     def start(self, **bot: object) -> StockBot:
         config = {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from datetime import timedelta
 from decimal import Decimal
@@ -246,4 +247,15 @@ def test_unprotected_time_must_be_continuous(rig: Rig) -> None:
         rig.run(CONFIG.unprotected_seconds - 5)
         rig.guard.protected = Decimal("0.02")
         rig.run(1)
+    assert rig.level is NONE
+
+
+def test_unreadable_command_is_reported_once_and_does_not_stop_the_watchdog(
+    rig: Rig, tmp_path: Path
+) -> None:
+    with sqlite3.connect(next(tmp_path.glob("channel*"))) as db:
+        db.execute("INSERT INTO commands (command_id, bot_id, body) VALUES ('x', ?, '{')", [BOT])
+    db.close()
+    rig.run(3)
+    assert [a.event for a in rig.alerts] == ["channel"]
     assert rig.level is NONE

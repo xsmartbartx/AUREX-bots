@@ -34,7 +34,14 @@ from aurex_bots.core.money import ZERO
 from aurex_bots.core.types import PositiveAmount
 from aurex_bots.ledger import BotLedger
 from aurex_bots.risk import KillSwitch
-from aurex_bots.watchdog.channel import Channel, Pulse, send_blocks
+from aurex_bots.watchdog.channel import (
+    UNREADABLE,
+    Channel,
+    Pulse,
+    new_unreadable,
+    note_unreadable,
+    send_blocks,
+)
 from aurex_bots.watchdog.guard import (
     AccountCloser,
     AccountGuard,
@@ -162,7 +169,13 @@ class BaseWatchdog(ABC):
             self._enforce(situation, now)
 
     def _obey(self) -> None:
-        """Przejmuje polecenia właściciela, żeby dopilnować ich także przy martwym bocie."""
+        """Przejmuje polecenia właściciela, żeby dopilnować ich także przy martwym bocie.
+
+        Nieczytelny wpis strażnik tylko zgłasza: wstrzymuje się przez niego sam bot.
+        """
+        for number in new_unreadable(self._channel, self._bot_id, self._journal):
+            note_unreadable(self._journal, number)
+            self._alert(Alert(Severity.ERROR, "channel", f"{UNREADABLE}, wpis {number}"))
         for command in self._channel.commands(self._bot_id):
             if self._journal.has_command(command.command_id):
                 continue

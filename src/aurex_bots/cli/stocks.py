@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -43,6 +44,8 @@ _LEVEL = {
 #: Klucze konta na prawdziwe pieniądze zaczynają się inaczej.
 _PAPER_KEY_PREFIX = "PK"
 _UNAUTHORIZED = 401
+#: Wyłącznik nie czeka na zajęty plik bota dłużej niż tyle.
+_TELL_BOT_S = 1.0
 _REFUSED = frozenset({_UNAUTHORIZED, 403})
 _EXIT = {
     LiquidationStatus.FLAT: 0,
@@ -213,7 +216,7 @@ def _tell_bot(args: argparse.Namespace, ctx: Context) -> None:
         directory = Path(args.dir) / bot_id
         if not directory.is_dir():
             return  # bot nie był tu uruchamiany
-        with SqliteChannel(directory / CHANNEL_FILE) as channel:
+        with SqliteChannel(directory / CHANNEL_FILE, timeout_s=_TELL_BOT_S) as channel:
             channel.send_command(
                 Command(
                     command_id=new_id("halt"),
@@ -224,7 +227,7 @@ def _tell_bot(args: argparse.Namespace, ctx: Context) -> None:
                     issued_at=ctx.clock.now(),
                 )
             )
-    except (AurexBotsError, OSError, ValueError) as exc:
+    except (AurexBotsError, OSError, ValueError, sqlite3.Error) as exc:
         ctx.echo(f"Nie udało się powiadomić bota ({exc}). Zamykam pozycje mimo to.")
 
 

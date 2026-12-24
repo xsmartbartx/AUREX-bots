@@ -113,6 +113,19 @@ class Rig:
         argv += ["--limits", str(ROOT / "config/watchdog-stocks.yaml")]
         return self._main([*argv, "--secrets", "brak-kluczy", *extra])
 
+    def consent(self) -> None:
+        """Pierwszy start, a potem zgoda właściciela: bez niej bot nie kupuje."""
+        code, text = self.run("--seconds", "1")
+        assert code == 0, text
+        assert "bot wstrzymany" in text
+        argv = ["stocks", "resume", "--dir", str(self.directory / "stocks")]
+        argv += ["--bot", str(self._bot("paper"))]
+        argv += ["--policy", str(ROOT / "config/risk-policy-stocks.yaml")]
+        code, text = self._main([*argv, "--secrets", "brak-kluczy"])
+        assert code == 0, text
+        self.out.truncate(0)
+        self.out.seek(0)
+
     def _main(self, argv: list[str]) -> tuple[int, str]:
         ctx = Context(
             clock=self,
@@ -122,6 +135,8 @@ class Rig:
             sleep=self.time.sleep,
             monotonic=self.time.monotonic,
             alert_transport=httpx.MockTransport(self.alerts),
+            ask=lambda _prompt: "URUCHOM",
+            interactive=lambda: True,
         )
         return main(argv, ctx), self.out.getvalue()
 
@@ -149,6 +164,7 @@ class Rig:
 
 def test_bot_loads_data_before_the_open_and_buys_after_it(tmp_path: Path) -> None:
     rig = Rig(tmp_path, "08:40")
+    rig.consent()
 
     code, text = rig.run("--seconds", "4500")
 
@@ -209,7 +225,7 @@ def test_broken_connection_is_reported_and_the_bot_goes_on(tmp_path: Path) -> No
 
     assert code == 0, text
     assert text.count("Próbuję dalej") == 1
-    assert text.rstrip().splitlines()[-2].endswith("czekających zleceń: 0")
+    assert text.rstrip().splitlines()[-2].endswith("czekających zleceń: 0, bot wstrzymany")
 
 
 def test_refused_keys_stop_the_bot_with_a_hint(tmp_path: Path) -> None:
@@ -241,6 +257,7 @@ def published(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 def test_bot_sends_alerts_and_metrics(tmp_path: Path, published: list[str]) -> None:
     rig = Rig(tmp_path, "09:20")
+    rig.consent()
     alerts = write_alert_secrets(tmp_path / "alerts")
 
     code, text = rig.run("--seconds", "1800", "--alerts", str(alerts), "--metrics", "127.0.0.1:0")

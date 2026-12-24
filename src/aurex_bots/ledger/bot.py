@@ -61,6 +61,9 @@ class BotLedger:
     def _append(self, kind: EventKind, key: str, at: datetime, body: Mapping[str, object]) -> bool:
         return self._ledger.append(kind, key=key, bot_id=self._bot_id, occurred_at=at, body=body)
 
+    def now(self) -> datetime:
+        return self._clock.now()
+
     # --- zapis ---------------------------------------------------------------------------
 
     def record_started(self, bot: BotConfig, *, policy_version: str) -> None:
@@ -163,6 +166,10 @@ class BotLedger:
     def kill_switch_events(self) -> tuple[KillSwitchEvent, ...]:
         events = self._ledger.events(EventKind.KILL_SWITCH, bot_id=self._bot_id)
         return tuple(KillSwitchEvent.model_validate(e.body) for e in events)
+
+    def was_started(self) -> bool:
+        """Czy ten dziennik widział już start bota. Pusty oznacza nowego bota albo utratę danych."""
+        return any(True for _ in self._ledger.events(EventKind.BOT_STARTED, bot_id=self._bot_id))
 
     def has_command(self, command_id: str) -> bool:
         return self._ledger.has(EventKind.COMMAND, key=command_id, bot_id=self._bot_id)

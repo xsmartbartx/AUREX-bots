@@ -181,8 +181,9 @@ def test_accepted_drawdown_sets_a_new_peak_and_leaves_a_trace(make) -> None:
     trigger = [e.body for e in rig.bot.ledger.events(EventKind.KILL_SWITCH)]
     released = [b["trigger"] for b in trigger if b["reauthenticated"]]
     assert released == [
+        "zgoda na pierwszy start",
         "potwierdzenie w terminalu, decyzja właściciela, zgoda na spadek 22.0%, "
-        "szczyt 100000.00 zmieniony na 78000.00"
+        "szczyt 100000.00 zmieniony na 78000.00",
     ]
     # Limit liczy się od nowego szczytu, a nie znika.
     rig.alpaca.cash -= Decimal(16_000)

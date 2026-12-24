@@ -1,6 +1,14 @@
 """Strażnik (moduł krytyczny): puls bota, własne limity, awaryjne zamknięcie pozycji."""
 
-from aurex_bots.watchdog.channel import Channel, Command, Pulse, SqliteChannel, obey, send_blocks
+from aurex_bots.watchdog.channel import (
+    UNREADABLE,
+    Channel,
+    Command,
+    Pulse,
+    SqliteChannel,
+    obey,
+    send_blocks,
+)
 from aurex_bots.watchdog.guard import (
     AccountCloser,
     AccountGuard,
@@ -19,6 +27,7 @@ from aurex_bots.watchdog.service import (
 )
 
 __all__ = [
+    "UNREADABLE",
     "WATCHDOG_DRAWDOWN",
     "AccountCloser",
     "AccountGuard",

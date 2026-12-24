@@ -24,6 +24,7 @@ from aurex_bots.core import (
     Clock,
     ConfigurationError,
     Direction,
+    Initiator,
     IntentAction,
     KillSwitchLevel,
     OrderStatus,
@@ -85,6 +86,7 @@ _LOAD_AGAIN = timedelta(minutes=5)
 _SPLITS_FOR = timedelta(minutes=30)
 _CALENDAR = timedelta(days=10)
 _MAX_CLOCK_SKEW = timedelta(seconds=30)
+FIRST_START = "pierwszy start, bot czeka na zgodę właściciela"
 _SPLIT_TYPES = ("forward_split", "reverse_split", "stock_dividend")
 
 
@@ -180,13 +182,18 @@ class StockBot:
         self._load_at = self._pass_at = self._started
         self.account.refresh()
         self.host = self._new_host(())
+        if not self.journal.was_started():
+            # Nowy bot albo utracony dziennik: bez zgody właściciela nie wolno mu kupować.
+            self.host.kill_switch.pause_bot(
+                self._bot_id, trigger=FIRST_START, initiator=Initiator.RISK_ENGINE
+            )
         self.journal.record_started(plan.bot, policy_version=plan.policy.version)
 
     # --- sterowanie ----------------------------------------------------------------------
 
     def tick(self) -> None:
         """Jeden krok pracy. Błąd Alpaki przerywa krok; następny zaczyna od stanu konta."""
-        obey(self._channel, self._bot_id, self.host.kill_switch, self.journal)
+        self._obey()
         clock = self._trading.clock()
         now = self._clock.now()
         if abs(clock.timestamp - now) > _MAX_CLOCK_SKEW:
@@ -296,8 +303,15 @@ class StockBot:
             return
         if self.journal.has_session(session.day) or self.account.working():
             return
+        loaded = self._prepared is not None and self._prepared.day == session.day
         if now < self._pass_at or not self._prepare(session.day, now):
             return
+        if not loaded:
+            # Pobieranie trwa minuty: w tym czasie mogła przyjść blokada albo zadziałać stop.
+            now = self._clock.now()
+            self._obey()
+            self.account.refresh()
+            lots = self._lots(session.day)
         in_window = now < session.opens_at + _ENTRY_WINDOW
         self._pass_at = now + (_NEXT_TRY if in_window else _LATE_TRY)
         self._decide(session, lots, now)
@@ -417,6 +431,7 @@ class StockBot:
             trade_from=self._started,
             journal=self.journal,
             memory=self._memory(),
+            before_order=self._obey,
         )
 
     def _memory(self) -> HostMemory:
@@ -440,6 +455,9 @@ class StockBot:
             kill_switch_events=self.journal.kill_switch_events(),
             order_times=self.journal.order_times(now - timedelta(minutes=1)),
         )
+
+    def _obey(self) -> None:
+        obey(self._channel, self._bot_id, self.host.kill_switch, self.journal)
 
     def _alert(self, name: str, message: str) -> None:
         self.journal.record_alert(name, Severity.WARN, message)

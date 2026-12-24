@@ -32,8 +32,9 @@ cp config/bots/stocks-paper-01.example.yaml config/bots/stocks-paper-01.yaml
 uv run aurex-bots stocks run       # działa, aż go zatrzymasz (Ctrl+C)
 ```
 
-W przykładzie bot jest na etapie `draft` i komenda go nie uruchomi. Na `paper` zmień go dopiero po
-wyniku badania. **Bot działał dotąd tylko na atrapie Alpaki, nigdy na koncie paper.**
+W przykładzie bot jest na etapie `draft` i komenda go nie uruchomi. **Pierwszy start tylko pokazuje
+konto:** bot jest wstrzymany i nic nie kupi, dopóki nie zatrzymasz go i nie potwierdzisz zgody komendą
+`stocks resume`. Tak samo zachowa się, gdy straci swój dziennik. **Bot działał dotąd tylko na atrapie Alpaki, nigdy na koncie paper.**
 
 Przebieg sesji, w czasie nowojorskim:
 
@@ -108,6 +109,9 @@ Po spadku kapitału od szczytu o limit z polityki komenda pokazuje kwoty i wymag
 zdania z procentem spadku. Zgoda ustawia nowy szczyt na obecny kapitał, więc bot może stracić
 kolejne tyle samo. Każde zdjęcie blokady zostaje w dzienniku razem z powodem i starym szczytem.
 Pauza po dziennej stracie mija sama o północy UTC i `resume` jej nie skraca.
+
+Blokadę wysłaną w trakcie pracy bot odbiera przed każdym zleceniem. Kanał poleceń przenosi tylko
+blokady, więc wpis, którego nie da się odczytać, też wstrzymuje bota i daje jeden alarm.
 
 Słowo wpisane w terminalu wystarcza tylko na koncie paper. Przed kontem na prawdziwe pieniądze
 potrzebne jest logowanie drugim składnikiem, tak jak zakłada [opis strażnika](watchdog.md).

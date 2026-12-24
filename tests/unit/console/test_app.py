@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 
 from aurex_bots.console.app import Console, ConsoleSettings
 from aurex_bots.console.reading import EquityPoint
-from aurex_bots.console.render import equity_chart
+from aurex_bots.console.render import equity_chart, reason
 from aurex_bots.control import (
     BOT_VIEW,
     LAB_VIEW,
@@ -512,3 +512,9 @@ def test_chart_labels_fit_on_a_phone(equity: int) -> None:
     # Na telefonie podpis ma 20 px, a cyfra tej czcionki najwyżej 0,57 wysokości.
     assert all(len(text) * 0.57 * 20 <= chart.left - 8 for _, text in chart.ticks)
     assert chart.line.startswith(f"M{chart.left}")
+
+
+def test_reason_explains_its_number() -> None:
+    assert reason("wybicie 0.1559") == "wybicie na nowy szczyt o 0,16 zwykłego dziennego ruchu"
+    assert reason("nowy dołek") == "nowy dołek"
+    assert reason("wybicie bez liczby") == "wybicie bez liczby"

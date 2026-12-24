@@ -53,6 +53,22 @@ def minute(at: datetime) -> str:
     return f"{at.astimezone(WARSAW):%d.%m %H:%M}"
 
 
+#: Dziennik trzyma krótki powód z liczbą, np. ``wybicie 0.1559``. Panel mówi, co ona znaczy.
+_SCORED = {
+    "wybicie": "wybicie na nowy szczyt o {} zwykłego dziennego ruchu",
+    "spadek": "cofnięcie w trendzie o {} zwykłego dziennego ruchu",
+    "momentum": "ranking wzrostu, wynik {}",
+}
+
+
+def reason(rationale: str) -> str:
+    name, _, score = rationale.partition(" ")
+    try:
+        return _SCORED[name].format(number(float(score)))
+    except (KeyError, ValueError):
+        return rationale
+
+
 def ago(delta: timedelta) -> str:
     seconds = max(0, int(delta.total_seconds()))
     if seconds < 120:
@@ -240,6 +256,7 @@ def templates() -> Environment:
         day=day,
         minute=minute,
         ago=ago,
+        reason=reason,
     )
     return env
 

@@ -15,7 +15,7 @@
       {% elif d.outcome.value == "reduced" %}<span class="pill warning"><span aria-hidden="true">!</span> {{ what }} zmniejszone, {{ d.quantity|quantity }} szt.</span>
       {% else %}<span class="pill good"><span aria-hidden="true">✓</span> {{ what }}, {{ d.quantity|quantity }} szt.</span>{% endif %}
     </td>
-    <td data-label="Powód">{{ d.rationale }}{% if d.forced %} (wymuszone przez blokadę){% endif %}
+    <td data-label="Powód">{{ d.rationale|reason }}{% if d.forced %} (wymuszone przez blokadę){% endif %}
       {% for reason in d.reasons %}<br><span class="muted">Ryzyko: {{ reason }}</span>{% endfor %}</td>
   </tr>
   {% endfor %}

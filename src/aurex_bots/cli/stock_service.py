@@ -24,6 +24,7 @@ from aurex_bots.cli.stocks import block_command, key_hint, liquidation_text, rel
 from aurex_bots.control import (
     BOT_LEDGER,
     BOT_VIEW,
+    SAFE_ACTIONS,
     AccountView,
     BenchmarkView,
     BlockView,
@@ -80,18 +81,34 @@ _OPEN_AGAIN_S = 60.0
 #: Tyle bot czeka, aż strażnik odda swój dziennik na czas zdjęcia blokady.
 _HANDOVER_S = 45.0
 _BENCHMARK_S = 3600.0
+#: Odstęp między próbami pauzy, zatrzymania i wyłącznika, które się nie udały.
+_RETRY_S = 30.0
 _UNAUTHORIZED = 401
 _HUNDRED = Decimal(100)
 _CENT = Decimal("0.01")
 SERVICE_FILE = "service.sqlite"
 _WANTED_FILE = "wanted.json"
 _ACTIONS = frozenset(ControlAction) - {ControlAction.BACKTEST}
+_KEEPS_CLOSING = (
+    "Bot i strażnik próbują dalej. Możesz też uruchomić na serwerze /opt/aurex-bots/kill.sh."
+)
 #: Te prośby działają także w środku kilkuminutowego pobierania danych.
 _URGENT = frozenset({ControlAction.PAUSE, ControlAction.KILL, ControlAction.START})
 #: Te zamykają bota, więc przerywają pobieranie. Podpisana prośba nie doczekałaby jego końca.
 _INTERRUPTING = frozenset({ControlAction.STOP, ControlAction.RELEASE})
 #: Błędy, po których program zostaje i próbuje dalej.
 _EXPECTED = (AurexBotsError, OSError, sqlite3.Error)
+
+
+_NAMES = {
+    ControlAction.PAUSE: "pauza",
+    ControlAction.KILL: "wyłącznik",
+    ControlAction.STOP: "zatrzymanie bota",
+}
+
+
+class _Superseded(Exception):  # noqa: N818 - to nie błąd, tylko nowsza decyzja właściciela
+    """W trakcie zdejmowania blokady przyszła nowsza."""
 
 
 class _Interrupted(Exception):  # noqa: N818 - to nie błąd, tylko prośba właściciela
@@ -162,8 +179,10 @@ class BotService:
 
     def step(self) -> str:
         now = self._ctx.monotonic
-        queued, self._queue = self._queue, []
-        self._serve([*queued, *self._desk.take()])
+        # Prośby, które przyszły w trakcie poprzednich, mają pierwszeństwo przed krokiem bota.
+        while requests := [*self._queue, *self._desk.take()]:
+            self._queue = []
+            self._serve(requests)
         if self._wanted and self._session is None and now() >= self._open_at:
             self._reopen()
         if self._session is not None and now() >= self._tick_at:
@@ -180,8 +199,20 @@ class BotService:
             try:
                 self._handlers[request.action](request)
             except _EXPECTED as exc:
-                self._desk.refuse(request, f"nie udało się: {self._explain(exc)}")
+                self._failed(request, exc)
             self._publish_at = self._look_at = self._ctx.monotonic()
+
+    def _failed(self, request: ControlRequest, exc: Exception) -> None:
+        text = self._explain(exc)
+        if request.action not in SAFE_ACTIONS:
+            self._desk.refuse(request, f"nie udało się: {text}")
+            return
+        after_s = _AFTER_REFUSAL_S if _is_refusal(exc) else _RETRY_S
+        if request.action is ControlAction.KILL:
+            text = f"Zamykanie trwa, ale na razie się nie udaje: {text}. {_KEEPS_CLOSING}"
+        else:
+            text = f"Na razie się nie udało: {text}. Bot próbuje dalej."
+        self._desk.retry(request, text, after_s=after_s)
 
     def _between_batches(self) -> None:
         """W trakcie pobierania danych. Bot przeczyta blokadę, zanim podejmie decyzję."""
@@ -296,7 +327,7 @@ class BotService:
         text = " ".join(liquidation_text(result))
         self._tick_at = self._ctx.monotonic()
         if result.status is LiquidationStatus.INCOMPLETE:
-            self._desk.refuse(request, text)
+            self._desk.retry(request, f"Zamykanie trwa. {text} {_KEEPS_CLOSING}", after_s=_RETRY_S)
         elif result.status is LiquidationStatus.QUEUED:
             self._desk.done(request, f"{text} Konto zablokuje potem strażnik.")
         else:
@@ -325,6 +356,16 @@ class BotService:
         self._desk.done(request, text)
 
     def _release(self, request: ControlRequest) -> None:
+        try:
+            self._lift(request)
+        except _Superseded as exc:
+            self._desk.refuse(request, f"Przerwane, bo później przyszła nowsza prośba: {exc}.")
+
+    def _yield_to_newer(self, request: ControlRequest) -> None:
+        if (newer := self._desk.newer_block(request)) is not None:
+            raise _Superseded(_NAMES[newer.action])
+
+    def _lift(self, request: ControlRequest) -> None:
         self._desk.accept(request, "Czekam, aż strażnik odda swój dziennik.")
         self._close_session("zdejmowanie blokady")
         self._open_at = self._ctx.monotonic()
@@ -333,7 +374,7 @@ class BotService:
         limit = effective_limits(self._config.risk, self._policy.limits).bot_max_drawdown_pct
         released = False
         if (self._directory / LEDGER_FILE).is_file():
-            with self._hold_journals() as release:
+            with self._hold_journals(request) as release:
                 blockade = release.blockade(account.equity, max_drawdown_pct=limit)
                 if blockade is not None:
                     if blockade.flattens and (client.positions() or client.open_orders()):
@@ -348,9 +389,17 @@ class BotService:
                         )
                         return
                     source = f"hasło w konsoli, {request.actor}"
-                    release.release(blockade, reason=release_reason(blockade, source))
+                    if (trigger := release.newer_block(request.issued_at)) is not None:
+                        raise _Superseded(trigger)
+                    self._yield_to_newer(request)
+                    release.release(
+                        blockade,
+                        reason=release_reason(blockade, source),
+                        decided_at=request.issued_at,
+                    )
                     released = True
         # Konto na końcu: gdyby coś wcześniej zawiodło, Alpaca dalej odrzuca nowe zlecenia.
+        self._yield_to_newer(request)
         if account.trade_suspended_by_user:
             client.suspend_trading(suspended=False)
         elif not released:
@@ -360,10 +409,11 @@ class BotService:
         after = "Bot wraca do pracy." if self._wanted else "Bot jest zatrzymany, uruchom go osobno."
         self._desk.done(request, f"Blokada zdjęta. {after}")
 
-    def _hold_journals(self) -> BotRelease:
+    def _hold_journals(self, request: ControlRequest) -> BotRelease:
         """Strażnik widzi tę samą prośbę i na chwilę zwalnia swój dziennik."""
         deadline = self._ctx.monotonic() + _HANDOVER_S
         while True:
+            self._yield_to_newer(request)
             try:
                 return BotRelease(self._directory, self._bot_id, self._ctx.clock)
             except ConfigurationError:

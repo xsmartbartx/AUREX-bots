@@ -40,6 +40,8 @@ from aurex_bots.stocks import (
 from aurex_bots.watchdog import Alert, WatchdogLimits
 
 _STEP_S = 30.0
+#: Odstęp między próbami zapisania blokady z konsoli.
+_RETRY_S = 5.0
 #: Najdłuższa przerwa strażnika na zdjęcie blokady przez program bota.
 _HANDOVER_S = 90.0
 _LEVELS = {
@@ -85,7 +87,8 @@ class _Console:
                 self._desk.done(request, "Strażnik zna blokadę i dopilnuje, żeby zadziałała.")
                 hurry = True
             except (AurexBotsError, sqlite3.Error, OSError) as exc:
-                self._desk.refuse(request, f"strażnik nie zapisał blokady: {exc}")
+                text = f"Strażnik jeszcze nie zapisał blokady: {exc}. Próbuje dalej."
+                self._desk.retry(request, text, after_s=_RETRY_S)
         return hurry
 
     def publish(self, message: str) -> None:

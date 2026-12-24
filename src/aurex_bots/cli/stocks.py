@@ -165,6 +165,8 @@ def cmd_stocks_resume(args: argparse.Namespace, ctx: Context) -> int:
     with BotRelease(Path(args.dir) / bot.bot_id, bot.bot_id, ctx.clock) as release:
         client = open_trading(args, ctx)
         account = client.account()
+        # Człowiek zgadza się na zdjęcie blokad, które widzi. Nowsza prośba z konsoli zostaje ważna.
+        seen_at = ctx.clock.now()
         blockade = release.blockade(account.equity, max_drawdown_pct=limits.bot_max_drawdown_pct)
         if blockade is None:
             ctx.echo("Bot nie ma blokady do zdjęcia. Pauza po dziennej stracie mija sama.")
@@ -184,7 +186,7 @@ def cmd_stocks_resume(args: argparse.Namespace, ctx: Context) -> int:
             ctx.echo("Blokada zostaje.")
             return 1
         source = f"potwierdzenie w terminalu, {args.reason}"
-        release.release(blockade, reason=release_reason(blockade, source))
+        release.release(blockade, reason=release_reason(blockade, source), decided_at=seen_at)
     ctx.echo("Blokada zdjęta. Bot zacznie kupować po uruchomieniu: aurex-bots stocks run")
     return 0
 

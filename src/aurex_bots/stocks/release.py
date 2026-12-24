@@ -22,7 +22,7 @@ from aurex_bots.core.money import ZERO
 from aurex_bots.ledger import Baseline, BotLedger, Ledger
 from aurex_bots.risk import DRAWDOWN_REASONS, EXPIRY_REASON, KillSwitch
 from aurex_bots.stocks.lock import BOT_LOCK, WATCHDOG_LOCK, ProcessLock
-from aurex_bots.watchdog import WATCHDOG_DRAWDOWN, SqliteChannel, obey, send_blocks
+from aurex_bots.watchdog import WATCHDOG_DRAWDOWN, Command, SqliteChannel, obey, send_blocks
 
 CHANNEL_FILE = "channel.sqlite"
 LEDGER_FILE = "ledger.sqlite"
@@ -65,13 +65,13 @@ def lasting_blocks(events: Iterable[KillSwitchEvent]) -> list[KillSwitchEvent]:
 
 
 def last_release(directory: Path, bot_id: str, clock: Clock) -> datetime | None:
-    """Kiedy właściciel ostatnio zdjął blokadę, z dziennika bota albo strażnika."""
+    """Kiedy właściciel ostatnio zdecydował o zdjęciu blokady, z dziennika bota albo strażnika."""
     found = []
     for name in (LEDGER_FILE, WATCHDOG_FILE):
         if (directory / name).is_file():
             with Ledger(directory / name, clock) as ledger:
                 events = BotLedger(ledger, bot_id, clock).kill_switch_events()
-            found += [e.occurred_at for e in events if e.reauthenticated]
+            found += [e.decided_at or e.occurred_at for e in events if e.reauthenticated]
     return max(found, default=None)
 
 
@@ -171,6 +171,7 @@ class BotRelease:
         self._bot_id = bot_id
         self._locks: list[ProcessLock] = []
         self._sides: list[_Side] = []
+        self._commands: tuple[Command, ...] = ()
         try:
             for name, program in ((BOT_LOCK, "bota"), (WATCHDOG_LOCK, "strażnika bota")):
                 busy = f"Najpierw zatrzymaj {program} {bot_id}"
@@ -181,6 +182,7 @@ class BotRelease:
             self._sides += [_Side(directory / name, bot_id, clock) for name in files]
             with SqliteChannel(directory / CHANNEL_FILE) as channel:
                 self._catch_up(channel)
+                self._commands = channel.commands(bot_id)
         except BaseException:
             self.close()
             raise
@@ -214,10 +216,25 @@ class BotRelease:
             needs_new_peak=drawdown >= max_drawdown_pct,
         )
 
-    def release(self, blockade: Blockade, *, reason: str) -> None:
+    def newer_block(self, since: datetime) -> str | None:
+        """Powód blokady wysłanej po ``since``, czyli po decyzji o zdjęciu poprzednich.
+
+        Strażnik przesyła botowi także cudze blokady, z własną godziną. Taka kopia starszej blokady
+        nie jest nową.
+        """
+        copies = {e.event_id for side in self._sides for e in side.switch.events}
+        older = {(c.level, c.trigger) for c in self._commands if c.issued_at <= since}
+        for command in self._commands:
+            copy = command.command_id in copies and (command.level, command.trigger) in older
+            if command.issued_at > since and not copy:
+                return command.trigger
+        return None
+
+    def release(self, blockade: Blockade, *, reason: str, decided_at: datetime) -> None:
         """Zdejmuje blokady w obu dziennikach; każde zdjęcie jest w nich osobnym zdarzeniem.
 
-        Najpierw szczyt, potem blokada: po awarii w środku bot zostaje zatrzymany.
+        Najpierw szczyt, potem blokada: po awarii w środku bot zostaje zatrzymany. Prośby
+        o blokadę wysłane po ``decided_at`` pozostają ważne.
         """
         for side in self._sides:
             baseline = side.journal.baseline()
@@ -230,6 +247,7 @@ class BotRelease:
                     initiator=Initiator.USER_CONSOLE,
                     reauthenticated=True,
                     reason=reason,
+                    decided_at=decided_at,
                 )
             if self._bot_id in scopes:
                 side.switch.resume_bot(
@@ -237,6 +255,7 @@ class BotRelease:
                     initiator=Initiator.USER_CONSOLE,
                     reauthenticated=True,
                     reason=reason,
+                    decided_at=decided_at,
                 )
 
     def close(self) -> None:

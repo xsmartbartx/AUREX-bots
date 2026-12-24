@@ -482,6 +482,9 @@ class KillSwitchEvent(DomainModel):
     initiator: Initiator
     reauthenticated: bool = False
     expires_at: UtcDatetime | None = None
+    #: Przy zdjęciu blokady: kiedy właściciel się na nie zdecydował. Późniejsza pauza jest ważna,
+    #: nawet jeśli przyszła, zanim program skończył zdejmować blokadę.
+    decided_at: UtcDatetime | None = None
     occurred_at: UtcDatetime
 
     @model_validator(mode="after")

@@ -255,7 +255,13 @@ class KillSwitch:
     # --- Zwiększanie ryzyka: tylko konsola z ponownym uwierzytelnieniem ---------
 
     def resume_bot(
-        self, bot_id: str, *, initiator: Initiator, reauthenticated: bool, reason: str
+        self,
+        bot_id: str,
+        *,
+        initiator: Initiator,
+        reauthenticated: bool,
+        reason: str,
+        decided_at: datetime | None = None,
     ) -> KillSwitchEvent:
         self._require_console(initiator, reauthenticated)
         self._record_expiries()
@@ -270,6 +276,7 @@ class KillSwitch:
             trigger=reason,
             initiator=initiator,
             reauthenticated=True,
+            decided_at=decided_at,
         )
         self._commit(event)
         self._paused_bots.discard(bot_id)
@@ -283,6 +290,7 @@ class KillSwitch:
         initiator: Initiator,
         reauthenticated: bool,
         reason: str,
+        decided_at: datetime | None = None,
     ) -> KillSwitchEvent:
         self._require_console(initiator, reauthenticated)
         self._record_expiries()
@@ -301,6 +309,7 @@ class KillSwitch:
             trigger=reason,
             initiator=initiator,
             reauthenticated=True,
+            decided_at=decided_at,
         )
         self._commit(event)
         self._drop_account_to(to_level)
@@ -339,6 +348,7 @@ class KillSwitch:
         initiator: Initiator,
         reauthenticated: bool = False,
         expires_at: datetime | None = None,
+        decided_at: datetime | None = None,
     ) -> KillSwitchEvent:
         """Buduje i waliduje zdarzenie. Wywoływane przed jakąkolwiek zmianą stanu."""
         return KillSwitchEvent.model_validate(
@@ -352,6 +362,7 @@ class KillSwitch:
                 "initiator": initiator,
                 "reauthenticated": reauthenticated,
                 "expires_at": expires_at,
+                "decided_at": decided_at,
                 "occurred_at": self._clock.now(),
             }
         )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 from collections.abc import Callable, Collection
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from aurex_bots.control.box import RequestBox, RequestResult, ResultBox, ResultStatus
 from aurex_bots.control.password import Verifier
@@ -49,35 +49,57 @@ class Desk:
         self._clock = clock
         self._released_at = released_at
         self._seen: set[str] = set()
+        #: Prośby, które się nie udały: kiedy spróbować znowu i co już widzi właściciel.
+        self._again: dict[str, tuple[datetime, str]] = {}
 
     def take(self, only: Collection[ControlAction] = tuple(ControlAction)) -> list[ControlRequest]:
-        """Nowe prośby do wykonania. Każda trafia do dziennika, zanim ktokolwiek zacznie działać.
+        """Nowe prośby do wykonania. ``only`` zostawia resztę na później.
 
-        ``only`` zostawia resztę na później. Prośby nieważne dostają odmowę, każda raz.
+        Prośba zwiększająca ryzyko trafia do dziennika przed wykonaniem, więc po awarii się nie
+        powtórzy. Zmniejszająca ryzyko trafia tam dopiero z ostateczną odpowiedzią, więc awaria jej
+        nie zgubi. Prośby nieważne dostają odmowę, każda raz.
         """
         accepted = []
         waiting = self._requests.waiting(self._target)
-        self._seen &= {r.request_id for r in waiting}
+        known = {r.request_id for r in waiting}
+        self._seen &= known
+        self._again = {k: v for k, v in self._again.items() if k in known}
         for request in waiting:
             if request.action not in self._actions or request.action not in only:
                 continue
-            if request.request_id in self._seen:
+            if request.request_id in self._seen and not self._is_due(request):
                 continue
             self._seen.add(request.request_id)
             if self._admit(request):
                 accepted.append(request)
         return accepted
 
+    def newer_block(self, request: ControlRequest) -> ControlRequest | None:
+        """Pauza, zatrzymanie albo wyłącznik, które właściciel wysłał po ``request``."""
+        for other in self._requests.waiting(self._target):
+            if other.action in SAFE_ACTIONS and other.issued_at > request.issued_at:
+                return other
+        return None
+
+    def _is_due(self, request: ControlRequest) -> bool:
+        again = self._again.get(request.request_id)
+        return again is not None and self._clock.now() >= again[0]
+
+    def _key(self, request: ControlRequest) -> str:
+        return f"request-{self._source}-{request.request_id}"
+
+    def _record(self, request: ControlRequest) -> None:
+        body = request.model_dump(mode="json", exclude={"signature"})
+        self._journal.record_command(self._key(request), request.issued_at, body)
+
     def _admit(self, request: ControlRequest) -> bool:
-        key = f"request-{self._source}-{request.request_id}"
         safe = request.action in SAFE_ACTIONS
         try:
-            if self._journal.has_command(key):
+            if self._journal.has_command(self._key(request)):
                 return False
             problem = self._problem(request)
-            if problem is None:
-                body = request.model_dump(mode="json", exclude={"signature"})
-                self._journal.record_command(key, request.issued_at, body)
+            if problem is None and not safe:
+                self._record(request)
         except (AurexBotsError, sqlite3.Error, OSError):
             # Bez śladu w dzienniku wolno tylko zmniejszać ryzyko.
             problem = None if safe else "nie udało się zapisać prośby w dzienniku"
@@ -103,13 +125,30 @@ class Desk:
         return None
 
     def accept(self, request: ControlRequest, message: str) -> None:
-        self._answer(request, ResultStatus.ACCEPTED, message)
+        if request.request_id not in self._again:
+            self._answer(request, ResultStatus.ACCEPTED, message)
+
+    def retry(self, request: ControlRequest, message: str, *, after_s: float) -> None:
+        """Prośba zmniejszająca ryzyko wróci z ``take``, aż się uda albo straci ważność."""
+        _, shown = self._again.get(request.request_id, (None, ""))
+        if message != shown:
+            self._answer(request, ResultStatus.ACCEPTED, message)
+        due = self._clock.now() + timedelta(seconds=after_s)
+        self._again[request.request_id] = (due, message)
 
     def done(self, request: ControlRequest, message: str) -> None:
-        self._answer(request, ResultStatus.DONE, message)
+        self._finish(request, ResultStatus.DONE, message)
 
     def refuse(self, request: ControlRequest, message: str) -> None:
-        self._answer(request, ResultStatus.REFUSED, message)
+        self._finish(request, ResultStatus.REFUSED, message)
+
+    def _finish(self, request: ControlRequest, status: ResultStatus, message: str) -> None:
+        self._again.pop(request.request_id, None)
+        self._answer(request, status, message)
+        if request.action in SAFE_ACTIONS:
+            # Bez tego wpisu program po restarcie zablokuje bota drugi raz, a to nie szkodzi.
+            with contextlib.suppress(AurexBotsError, sqlite3.Error, OSError):
+                self._record(request)
 
     def _answer(self, request: ControlRequest, status: ResultStatus, message: str) -> None:
         result = RequestResult(

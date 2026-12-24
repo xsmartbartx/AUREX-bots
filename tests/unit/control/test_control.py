@@ -189,7 +189,8 @@ def test_request_works_once_also_after_a_restart(office: Office) -> None:
 
 def test_late_start_is_refused_once_and_a_late_kill_still_works(office: Office) -> None:
     office.requests.send(office.signed(request(ControlAction.START)))
-    office.requests.send(request(ControlAction.KILL, "req-2", expires_at=f.NOW + DAY))
+    kill = request(ControlAction.KILL, "req-2", expires_at=f.NOW + DAY)
+    office.requests.send(kill)
     office.clock.set(f.NOW + timedelta(minutes=10))
 
     assert office.taken() == ["kill"]
@@ -197,9 +198,10 @@ def test_late_start_is_refused_once_and_a_late_kill_still_works(office: Office) 
     assert (answer.request_id, answer.status) == ("req-1", ResultStatus.REFUSED)
     assert "po terminie" in answer.message
 
+    office.desk.done(kill, "gotowe")
     office.desk = office.open_desk()
     assert office.taken() == []
-    assert len(office.results.results()) == 1
+    assert len(office.results.results()) == 2
 
 
 def test_kill_older_than_a_day_is_refused(office: Office) -> None:
@@ -297,6 +299,28 @@ def test_broken_journal_stops_a_start_but_not_a_kill(
     assert office.taken() == ["kill"]
     [answer] = office.results.results()
     assert "dzienniku" in answer.message
+
+
+def test_block_waits_in_the_box_until_it_is_finished(office: Office) -> None:
+    kill = request(ControlAction.KILL, expires_at=f.NOW + DAY)
+    office.requests.send(kill)
+    assert office.taken() == ["kill"]
+    assert office.taken() == []
+    office.desk = office.open_desk()  # awaria w trakcie
+    assert office.taken() == ["kill"]
+
+    office.desk.accept(kill, "zamykam")
+    office.desk.retry(kill, "cisza", after_s=30)
+    office.desk.retry(kill, "cisza", after_s=30)
+    office.desk.accept(kill, "zamykam")
+    assert [r.message for r in office.results.results()] == ["cisza"]  # ta sama chwila, jeden plik
+    assert office.taken() == []
+    office.clock.set(f.NOW + timedelta(seconds=30))
+    assert office.taken() == ["kill"]
+
+    office.desk.done(kill, "gotowe")
+    office.desk = office.open_desk()
+    assert office.taken() == []
 
 
 def test_unwritable_answers_do_not_stop_the_program(office: Office, tmp_path: Path) -> None:

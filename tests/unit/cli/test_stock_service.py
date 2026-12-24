@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -32,8 +33,16 @@ from aurex_bots.control import (
     sign,
     valid_for,
 )
-from aurex_bots.core import ConfigurationError, KillSwitchLevel
-from aurex_bots.stocks import BotRelease, StockWatchdog, load_stock_watchdog
+from aurex_bots.core import ConfigurationError, Initiator, KillSwitchLevel
+from aurex_bots.stocks import (
+    CHANNEL_FILE,
+    BotRelease,
+    ProcessLock,
+    StockWatchdog,
+    load_stock_watchdog,
+)
+from aurex_bots.stocks.lock import WATCHDOG_LOCK
+from aurex_bots.watchdog import Command, SqliteChannel
 from tests.unit.cli.test_stock_bot import ROOT, LiveAlpaca, Rig
 
 PHRASE = "przykładowe hasło testowe"
@@ -241,9 +250,19 @@ def test_kill_does_not_depend_on_the_channel_file(
 def test_failed_kill_says_so(site: Site) -> None:
     site.trading_bot()
     site.rig.alpaca.fills = False
-    answer = site.ask(ControlAction.KILL)
-    assert answer.status is ResultStatus.REFUSED
+    name = site.send(ControlAction.KILL)
+    site.run()
+    answer = site.answer(name)
+    assert answer.status is ResultStatus.ACCEPTED
+    assert "Zamykanie trwa" in answer.message
     assert "nie ma pewności" in answer.message
+    assert "kill.sh" in answer.message
+
+    site.rig.alpaca.fills = True
+    site.run(60)
+    assert site.answer(name).status is ResultStatus.DONE
+    assert site.rig.alpaca.positions == {}
+    assert site.rig.alpaca.suspended
 
 
 def slow_download(site: Site, meanwhile: Callable[[], object], *, request_s: float = 60) -> None:
@@ -317,11 +336,18 @@ def test_kill_sent_when_alpaca_is_silent_works_when_it_returns(site: Site) -> No
     for _ in range(12):
         site.run()
     assert list(site.rig.alpaca.positions) == ["AAA"]
-    assert site.answer(name).status is ResultStatus.REFUSED  # panel mówi, że się nie udało
+    answer = site.answer(name)
+    assert answer.status is ResultStatus.ACCEPTED
+    assert "Zamykanie trwa" in answer.message
+    assert "kill.sh" in answer.message
+    answers = [r for r in site.results.results() if (r.request_id, r.source) == (name, "bot")]
+    assert len(answers) == 2  # „zamykam” i „zamykanie trwa”, bez powtórek co próbę
 
     silent.clear()
     site.run(60)
     assert site.rig.alpaca.positions == {}  # blokada z kanału dokończyła to, co przerwała cisza
+    assert site.answer(name).status is ResultStatus.DONE
+    assert site.rig.alpaca.suspended
 
 
 def test_kill_waits_for_a_program_that_was_down(site: Site) -> None:
@@ -343,7 +369,7 @@ def test_old_kill_does_not_undo_a_later_release(site: Site) -> None:
     with BotRelease(directory, BOT, site.rig) as release:
         blockade = release.blockade(Decimal(100_000), max_drawdown_pct=Decimal(20))
         assert blockade is not None
-        release.release(blockade, reason="terminal")
+        release.release(blockade, reason="terminal", decided_at=site.rig.now())
     site.run()
     assert site.answer(name).status is ResultStatus.REFUSED
     assert "zdjęto później" in site.answer(name).message
@@ -419,6 +445,129 @@ def test_release_waits_for_the_watchdog_to_let_go(site: Site) -> None:
     )
     site.rig.after.append((site.rig.time.now - 1000 + 5, dog.close))
     assert site.ask(ControlAction.RELEASE, signed=True).status is ResultStatus.DONE
+
+
+@pytest.mark.parametrize("action", [ControlAction.PAUSE, ControlAction.KILL])
+def test_block_sent_during_a_release_wins(site: Site, action: ControlAction) -> None:
+    site.ask(ControlAction.START, signed=True)
+    site.rig.time.sleep(900)  # po otwarciu giełdy
+    site.rig.alpaca.hold("BBB", "5")
+    names: list[str] = []
+    lock = ProcessLock(site.path / "stocks" / BOT / WATCHDOG_LOCK, busy="strażnik")
+    start = site.rig.time.now - 1000
+    site.rig.after.append((start + 10, lambda: names.append(site.send(action))))
+    site.rig.after.append((start + 20, lock.close))
+    asked_at = site.rig.now()
+
+    released = site.ask(ControlAction.RELEASE, signed=True)
+
+    assert released.status is ResultStatus.REFUSED
+    assert "nowsza prośba" in released.message
+    answer = site.answer(names[0])
+    assert answer.status is ResultStatus.DONE, answer.message
+    assert (answer.at - asked_at).total_seconds() < 20  # od razu, bez czekania na strażnika
+    site.run(65)
+    level = "FLATTEN" if action is ControlAction.KILL else "PAUSE_BOT"
+    assert level in {b.level for b in site.view.blocks}
+    assert (site.rig.alpaca.positions == {}) is (action is ControlAction.KILL)
+    assert site.rig.alpaca.suspended is (action is ControlAction.KILL)
+    watch(site, 5)
+    assert site.answer(names[0], "watchdog").status is ResultStatus.DONE
+
+
+def test_block_that_arrives_just_after_the_last_look_still_counts(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site.ask(ControlAction.START, signed=True)
+    names: list[str] = []
+    release = BotRelease.release
+
+    def slow(self: BotRelease, *args: Any, **kwargs: Any) -> None:
+        site.rig.time.sleep(2)
+        names.append(site.send(ControlAction.KILL))
+        site.rig.time.sleep(2)
+        release(self, *args, **kwargs)
+
+    monkeypatch.setattr(BotRelease, "release", slow)
+    site.ask(ControlAction.RELEASE, signed=True)
+    site.run(35)
+    assert site.answer(names[0]).status is ResultStatus.DONE
+    assert "FLATTEN" in {b.level for b in site.view.blocks}
+    assert site.rig.alpaca.suspended
+
+
+def test_kill_from_the_terminal_during_a_release_wins(site: Site) -> None:
+    site.ask(ControlAction.START, signed=True)
+    directory = site.path / "stocks" / BOT
+    lock = ProcessLock(directory / WATCHDOG_LOCK, busy="strażnik")
+
+    def kill() -> None:
+        with SqliteChannel(directory / CHANNEL_FILE) as channel:
+            command = Command(
+                command_id="cmd-1",
+                bot_id=BOT,
+                level=KillSwitchLevel.FLATTEN,
+                trigger="terminal",
+                initiator=Initiator.USER_CONSOLE,
+                issued_at=site.rig.now(),
+            )
+            channel.send_command(command)
+
+    start = site.rig.time.now - 1000
+    site.rig.after += [(start + 10, kill), (start + 20, lock.close)]
+    answer = site.ask(ControlAction.RELEASE, signed=True)
+    assert answer.status is ResultStatus.REFUSED
+    assert "terminal" in answer.message
+    site.run(35)
+    assert "FLATTEN" in {b.level for b in site.view.blocks}
+
+
+def test_release_works_when_the_watchdog_passed_the_kill_on(site: Site) -> None:
+    """Strażnik przesyła wyłącznik dalej ze swoją godziną. To nie jest nowsza blokada."""
+    site.trading_bot()
+    site.ask(ControlAction.KILL)
+    name = site.send(ControlAction.RELEASE, signed=True)
+    site.service.close()  # strażnik zobaczy wyłącznik dopiero po prośbie o zdjęcie
+    site.opened = None
+    site.rig.time.sleep(3)
+    done = lambda: site.results.answer(  # noqa: E731
+        RequestResult(
+            request_id=name, source="bot", status=ResultStatus.DONE, message="ok", at=site.rig.now()
+        )
+    )
+    site.rig.after.append((site.rig.time.now - 1000 + 5, done))
+    watch(site, 10)
+    site.run()
+    assert "Blokada zdjęta" in site.answer(name).message
+
+
+@pytest.mark.parametrize("action", [ControlAction.PAUSE, ControlAction.KILL, ControlAction.STOP])
+def test_block_survives_a_crash_before_it_is_saved(
+    site: Site, monkeypatch: pytest.MonkeyPatch, action: ControlAction
+) -> None:
+    site.trading_bot()
+    name = site.send(action)
+
+    class PowerCut(BaseException):
+        pass
+
+    def cut(*_: object, **__: object) -> None:
+        raise PowerCut
+
+    with monkeypatch.context() as patch:
+        for method in ("_block", "_set_wanted"):
+            patch.setattr(BotService, method, cut)
+        with pytest.raises(PowerCut):
+            site.run()
+    site.restart()
+    site.run()
+    assert site.answer(name).status is ResultStatus.DONE
+    assert (site.rig.alpaca.positions == {}) is (action is ControlAction.KILL)
+
+    count = len(site.results.results())
+    site.restart()
+    site.run()
+    assert len(site.results.results()) == count  # wykonana prośba już nie wraca
 
 
 # --- awarie -----------------------------------------------------------------------------------

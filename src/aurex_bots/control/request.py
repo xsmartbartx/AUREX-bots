@@ -18,8 +18,6 @@ from pydantic import Field, model_validator
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.types import Identifier, NonNegativeAmount, UtcDatetime
 
-#: Tyle prośba czeka na wykonanie. Dłużej byłaby zaskoczeniem, a nie poleceniem.
-VALID_FOR = timedelta(minutes=2)
 _CLOCK_SKEW = timedelta(seconds=30)
 
 
@@ -34,6 +32,13 @@ class ControlAction(StrEnum):
 
 #: Akcje zwiększające ryzyko: wymagają hasła (zasada asymetrii z docs/risk-policy.md).
 SIGNED_ACTIONS = frozenset({ControlAction.START, ControlAction.RELEASE})
+#: Akcje zmniejszające ryzyko. Czekają na program, który chwilowo nie czyta skrzynki.
+SAFE_ACTIONS = frozenset({ControlAction.PAUSE, ControlAction.KILL, ControlAction.STOP})
+
+
+def valid_for(action: ControlAction) -> timedelta:
+    """Spóźniona pauza jest lepsza niż żadna, a spóźniony start byłby zaskoczeniem."""
+    return timedelta(hours=24) if action in SAFE_ACTIONS else timedelta(minutes=2)
 
 
 class ControlRequest(DomainModel):
@@ -51,8 +56,9 @@ class ControlRequest(DomainModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if not timedelta(0) < self.expires_at - self.issued_at <= VALID_FOR:
-            msg = f"Prośba może być ważna najwyżej {VALID_FOR}"
+        longest = valid_for(self.action)
+        if not timedelta(0) < self.expires_at - self.issued_at <= longest:
+            msg = f"Prośba {self.action.value} może być ważna najwyżej {longest}"
             raise ValueError(msg)
         if (self.study is not None) != (self.action is ControlAction.BACKTEST):
             msg = "Nazwę badania podaje się tylko przy uruchomieniu badania"
@@ -63,8 +69,11 @@ class ControlRequest(DomainModel):
         return self
 
     def expired(self, now: datetime) -> bool:
-        """Także prośba z przyszłości jest nieważna: byłaby ważna dłużej, niż wygląda."""
-        return not self.issued_at - _CLOCK_SKEW <= now < self.expires_at
+        return now >= self.expires_at
+
+    def is_early(self, now: datetime) -> bool:
+        """Prośba z przyszłości byłaby ważna dłużej, niż wygląda."""
+        return now < self.issued_at - _CLOCK_SKEW
 
     def signed_text(self) -> bytes:
         """Wszystko poza podpisem: działanie, bot, identyfikator, czas, zgoda i autor."""
@@ -84,10 +93,11 @@ def is_signed_by(request: ControlRequest, key: Ed25519PublicKey) -> bool:
 
 
 __all__ = [
+    "SAFE_ACTIONS",
     "SIGNED_ACTIONS",
-    "VALID_FOR",
     "ControlAction",
     "ControlRequest",
     "is_signed_by",
     "sign",
+    "valid_for",
 ]

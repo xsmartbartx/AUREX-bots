@@ -139,14 +139,22 @@ class StudyRun(DomainModel):
     report: str | None = None
 
 
+class StudyOption(DomainModel):
+    name: str
+    title: str
+    #: Warianty, które każde nowe uruchomienie dopisuje do rejestru prób.
+    variants: int = Field(ge=0)
+    #: Dlaczego tego badania nie da się uruchomić na serwerze; ``None``, gdy się da.
+    obstacle: str | None = None
+
+
 class LabView(DomainModel):
     at: UtcDatetime
+    studies: tuple[StudyOption, ...] = ()
     #: Trwające badanie; ``None``, gdy program czeka.
     current: StudyRun | None = None
     #: Zakończone, od najnowszego.
     runs: tuple[StudyRun, ...] = ()
-    #: Dlaczego badań nie da się teraz uruchomić, np. brak pliku z historią.
-    unavailable: str | None = None
     #: Liczba prób, które program badań doliczył do tej pory.
     trials: int = 0
 
@@ -229,6 +237,7 @@ __all__ = [
     "OrderView",
     "PositionView",
     "RunState",
+    "StudyOption",
     "StudyRun",
     "WatchdogView",
     "publish",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import timedelta
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 
@@ -30,10 +30,11 @@ from aurex_bots.control import (
     read_view,
     set_password,
     sign,
+    valid_for,
 )
 from aurex_bots.core import ConfigurationError, KillSwitchLevel
-from aurex_bots.stocks import StockWatchdog, load_stock_watchdog
-from tests.unit.cli.test_stock_bot import ROOT, Rig
+from aurex_bots.stocks import BotRelease, StockWatchdog, load_stock_watchdog
+from tests.unit.cli.test_stock_bot import ROOT, LiveAlpaca, Rig
 
 PHRASE = "przykładowe hasło testowe"
 BOT = "stocks-paper-01"
@@ -83,7 +84,7 @@ class Site:
         now = self.rig.now()
         name = f"req-{self.count}"
         fields = {"request_id": name, "target": BOT, "action": action, "actor": "właściciel"}
-        times = {"issued_at": now, "expires_at": now + timedelta(minutes=2)}
+        times = {"issued_at": now, "expires_at": now + valid_for(action)}
         request = ControlRequest.model_validate(fields | times | extra)
         if signed:
             saved = read_password_file(self.path / "console")
@@ -242,6 +243,97 @@ def test_failed_kill_says_so(site: Site) -> None:
     answer = site.ask(ControlAction.KILL)
     assert answer.status is ResultStatus.REFUSED
     assert "nie ma pewności" in answer.message
+
+
+def slow_download(site: Site, meanwhile: Callable[[], object]) -> None:
+    """Pobieranie danych trwa pięć minut, a ``meanwhile`` dzieje się na jego początku."""
+    pending = [meanwhile]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v2/stocks/bars":
+            if pending:
+                pending.pop()()
+            site.rig.time.sleep(60)
+        return LiveAlpaca.handle(site.rig.alpaca, request)
+
+    site.rig.alpaca.handle = handle  # type: ignore[method-assign]
+
+
+def test_kill_works_in_the_middle_of_a_long_download(site: Site) -> None:
+    site.rig.alpaca.hold("BBB", "5")
+    site.rig.time.sleep(900)  # po otwarciu giełdy
+    names: list[str] = []
+    slow_download(site, lambda: names.append(site.send(ControlAction.KILL)))
+    asked_at = site.rig.now()
+    assert site.ask(ControlAction.START, signed=True).status is ResultStatus.DONE
+
+    answer = site.answer(names[0])
+    assert answer.status is ResultStatus.DONE, answer.message
+    assert (answer.at - asked_at).total_seconds() < 150
+    assert (site.rig.now() - asked_at).total_seconds() > 240  # pobieranie trwało dalej
+    assert site.rig.alpaca.positions == {}
+    assert site.rig.alpaca.suspended
+
+
+def test_kill_sent_when_alpaca_is_silent_works_when_it_returns(site: Site) -> None:
+    silent: list[bool] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if not silent:
+            return LiveAlpaca.handle(site.rig.alpaca, request)
+        site.rig.time.sleep(12)
+        raise httpx.ReadTimeout("", request=request)
+
+    site.rig.alpaca.handle = handle  # type: ignore[method-assign]
+    site.trading_bot()
+    silent.append(True)
+    name = site.send(ControlAction.KILL)
+    for _ in range(12):
+        site.run()
+    assert list(site.rig.alpaca.positions) == ["AAA"]
+    assert site.answer(name).status is ResultStatus.REFUSED  # panel mówi, że się nie udało
+
+    silent.clear()
+    site.run(60)
+    assert site.rig.alpaca.positions == {}  # blokada z kanału dokończyła to, co przerwała cisza
+
+
+def test_kill_waits_for_a_program_that_was_down(site: Site) -> None:
+    site.trading_bot()
+    site.restart()
+    name = site.send(ControlAction.KILL)
+    site.rig.time.sleep(600)
+    site.run()
+    assert site.answer(name).status is ResultStatus.DONE
+    assert site.rig.alpaca.positions == {}
+
+
+def test_old_kill_does_not_undo_a_later_release(site: Site) -> None:
+    site.ask(ControlAction.START, signed=True)
+    site.restart()
+    name = site.send(ControlAction.KILL)
+    site.rig.time.sleep(5)
+    directory = site.path / "stocks" / BOT
+    with BotRelease(directory, BOT, site.rig) as release:
+        blockade = release.blockade(Decimal(100_000), max_drawdown_pct=Decimal(20))
+        assert blockade is not None
+        release.release(blockade, reason="terminal")
+    site.run()
+    assert site.answer(name).status is ResultStatus.REFUSED
+    assert "zdjęto później" in site.answer(name).message
+    assert not site.rig.alpaca.suspended
+    watch(site, 5)
+    assert "zdjęto później" in site.answer(name, "watchdog").message
+
+
+def test_late_release_is_answered(site: Site) -> None:
+    site.ask(ControlAction.START, signed=True)
+    site.restart()
+    name = site.send(ControlAction.RELEASE, signed=True)
+    site.rig.time.sleep(200)
+    site.run()
+    assert "po terminie" in site.answer(name).message
+    assert site.view.blocks != ()
 
 
 # --- zdjęcie blokady --------------------------------------------------------------------------

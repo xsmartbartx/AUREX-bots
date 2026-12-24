@@ -20,6 +20,7 @@ from aurex_bots.stocks.release import (
     Blockade,
     BotMemory,
     BotRelease,
+    last_release,
     read_memory,
 )
 from aurex_bots.stocks.watchdog import StockWatchdog, load_stock_watchdog
@@ -40,6 +41,7 @@ __all__ = [
     "StockBotPlan",
     "StockData",
     "StockWatchdog",
+    "last_release",
     "liquidate",
     "load_stock_watchdog",
     "read_memory",

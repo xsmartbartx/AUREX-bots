@@ -31,7 +31,12 @@ from aurex_bots.core import AurexBotsError, KillSwitchLevel, Severity
 from aurex_bots.monitoring import Reading
 from aurex_bots.monitoring.messages import watchdog_messages
 from aurex_bots.risk import load_bot_config
-from aurex_bots.stocks import WATCHDOG_FILE, StockWatchdog, load_stock_watchdog
+from aurex_bots.stocks import (
+    WATCHDOG_FILE,
+    StockWatchdog,
+    last_release,
+    load_stock_watchdog,
+)
 from aurex_bots.watchdog import Alert, WatchdogLimits
 
 _STEP_S = 30.0
@@ -51,6 +56,7 @@ class _Console:
         self._ctx = ctx
         self._dog = dog
         self._view = Path(args.view)
+        directory = Path(args.dir) / dog.bot_id
         self._desk = Desk(
             source="watchdog",
             target=dog.bot_id,
@@ -60,10 +66,9 @@ class _Console:
             journal=dog.journal,
             verifier=Verifier(Path(args.control_key)),
             clock=ctx.clock,
+            released_at=lambda: last_release(directory, dog.bot_id, ctx.clock),
         )
-        self._copy = LedgerCopy(
-            Path(args.dir) / dog.bot_id / WATCHDOG_FILE, self._view / WATCHDOG_LEDGER
-        )
+        self._copy = LedgerCopy(directory / WATCHDOG_FILE, self._view / WATCHDOG_LEDGER)
         self._broken = False
         #: Prośba o zdjęcie blokady, na czas której strażnik oddaje swój dziennik.
         self.handover: ControlRequest | None = None

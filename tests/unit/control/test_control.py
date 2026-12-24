@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -31,6 +31,7 @@ from tests import factories as f
 
 PHRASE = "przykładowe hasło testowe"
 BOT = "stocks-test"
+DAY = timedelta(hours=24)
 
 
 def request(action: ControlAction, name: str = "req-1", **extra: object) -> ControlRequest:
@@ -55,6 +56,7 @@ class Office:
         set_password(self.console, self.control, PHRASE, actor="właściciel")
         self.requests, self.results = RequestBox(path / "in"), ResultBox(path / "out")
         self.ledger = Ledger(path / "service.sqlite", self.clock)
+        self.released_at: datetime | None = None
         self.desk = self.open_desk()
 
     def open_desk(self) -> Desk:
@@ -67,6 +69,7 @@ class Office:
             journal=BotLedger(self.ledger, BOT, self.clock),
             verifier=Verifier(self.control),
             clock=self.clock,
+            released_at=lambda: self.released_at,
         )
 
     def signed(self, item: ControlRequest, password: str = PHRASE) -> ControlRequest:
@@ -184,18 +187,64 @@ def test_request_works_once_also_after_a_restart(office: Office) -> None:
     assert office.taken() == []
 
 
-def test_old_and_future_requests_are_ignored(office: Office) -> None:
-    office.requests.send(request(ControlAction.PAUSE))
-    office.clock.set(f.NOW + timedelta(minutes=2))
+def test_late_start_is_refused_once_and_a_late_kill_still_works(office: Office) -> None:
+    office.requests.send(office.signed(request(ControlAction.START)))
+    office.requests.send(request(ControlAction.KILL, "req-2", expires_at=f.NOW + DAY))
+    office.clock.set(f.NOW + timedelta(minutes=10))
+
+    assert office.taken() == ["kill"]
+    [answer] = office.results.results()
+    assert (answer.request_id, answer.status) == ("req-1", ResultStatus.REFUSED)
+    assert "po terminie" in answer.message
+
+    office.desk = office.open_desk()
+    assert office.taken() == []
+    assert len(office.results.results()) == 1
+
+
+def test_kill_older_than_a_day_is_refused(office: Office) -> None:
+    office.requests.send(request(ControlAction.KILL, expires_at=f.NOW + DAY))
+    office.clock.set(f.NOW + DAY)
+    assert office.taken() == []
+    assert office.results.results()[0].status is ResultStatus.REFUSED
+
+
+@pytest.mark.parametrize("action", [ControlAction.KILL, ControlAction.PAUSE, ControlAction.STOP])
+def test_block_older_than_the_release_does_not_come_back(
+    office: Office, action: ControlAction
+) -> None:
+    office.released_at = f.NOW + timedelta(seconds=1)
+    office.requests.send(request(action, expires_at=f.NOW + DAY))
+    later = f.NOW + timedelta(seconds=2)
+    fresh = {"issued_at": later, "expires_at": later + DAY}
+    office.clock.set(later)
+    office.requests.send(request(action, "req-2", **fresh))
+    assert office.taken() == [action.value]
+    [answer] = office.results.results()
+    assert answer.request_id == "req-1"
+    assert "blokadę zdjęto później" in answer.message
+
+
+def test_start_from_the_future_is_refused_but_a_kill_is_not(office: Office) -> None:
     later = f.NOW + timedelta(minutes=3)
     times = {"issued_at": later, "expires_at": later + timedelta(minutes=2)}
-    office.requests.send(request(ControlAction.PAUSE, "req-2", **times))
-    assert office.taken() == []
+    office.requests.send(office.signed(request(ControlAction.START, **times)))
+    office.requests.send(request(ControlAction.KILL, "req-2", **times))
+    assert office.taken() == ["kill"]
+
+
+def test_program_can_take_only_the_urgent_requests(office: Office) -> None:
+    office.requests.send(request(ControlAction.STOP))
+    office.requests.send(request(ControlAction.KILL, "req-2"))
+    assert [r.action for r in office.desk.take({ControlAction.KILL})] == [ControlAction.KILL]
+    assert office.taken() == ["stop"]
 
 
 def test_request_cannot_be_valid_for_long() -> None:
     with pytest.raises(ValidationError, match="najwyżej"):
-        request(ControlAction.PAUSE, expires_at=f.NOW + timedelta(minutes=3))
+        request(ControlAction.PAUSE, expires_at=f.NOW + DAY + timedelta(seconds=1))
+    with pytest.raises(ValidationError, match="najwyżej"):
+        request(ControlAction.START, expires_at=f.NOW + timedelta(minutes=3))
 
 
 def test_study_belongs_only_to_a_backtest() -> None:
@@ -231,7 +280,7 @@ def test_box_never_grows_without_limit(office: Office, tmp_path: Path) -> None:
 
 
 def test_missing_box_is_like_an_empty_one(tmp_path: Path) -> None:
-    assert RequestBox(tmp_path / "brak").pending(BOT, f.NOW) == []
+    assert RequestBox(tmp_path / "brak").waiting(BOT) == []
     assert ResultBox(tmp_path / "brak").results() == []
 
 

@@ -112,6 +112,11 @@ class AlpacaHttp:
         self._monotonic = monotonic
         self._last_call: float | None = None
 
+    def hurry(self, *, timeout_s: float, max_retries: int) -> None:
+        """Krótsze czekanie na odpowiedź, gdy wywołujący i tak wróci za chwilę."""
+        self._http.timeout = httpx.Timeout(timeout_s)
+        self._max_retries = min(self._max_retries, max_retries)
+
     def close(self) -> None:
         self._http.close()
 

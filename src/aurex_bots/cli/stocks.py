@@ -57,7 +57,7 @@ _EXIT = {
 
 def open_trading(args: argparse.Namespace, ctx: Context) -> AlpacaTradingClient:
     """Klucze z ``--secrets``; bez nich nagłówki może dodawać serwer pośredniczący."""
-    return ctx.trading_factory(read_keys(args.secrets))
+    return ctx.trading_factory(read_keys(args.secrets)).hurry()
 
 
 def key_hint(args: argparse.Namespace, error: Exception) -> str | None:

@@ -18,11 +18,12 @@ from aurex_bots.control.password import (
     set_password,
 )
 from aurex_bots.control.request import (
+    SAFE_ACTIONS,
     SIGNED_ACTIONS,
-    VALID_FOR,
     ControlAction,
     ControlRequest,
     sign,
+    valid_for,
 )
 from aurex_bots.control.view import (
     BOT_LEDGER,
@@ -41,6 +42,7 @@ from aurex_bots.control.view import (
     OrderView,
     PositionView,
     RunState,
+    StudyOption,
     StudyRun,
     WatchdogView,
     publish,
@@ -55,8 +57,8 @@ __all__ = [
     "LAB_VIEW",
     "MAX_LENGTH",
     "MIN_LENGTH",
+    "SAFE_ACTIONS",
     "SIGNED_ACTIONS",
-    "VALID_FOR",
     "WATCHDOG_LEDGER",
     "WATCHDOG_VIEW",
     "AccountView",
@@ -78,6 +80,7 @@ __all__ = [
     "ResultBox",
     "ResultStatus",
     "RunState",
+    "StudyOption",
     "StudyRun",
     "Verifier",
     "WatchdogView",
@@ -89,5 +92,6 @@ __all__ = [
     "save_wanted",
     "set_password",
     "sign",
+    "valid_for",
     "write_atomic",
 ]

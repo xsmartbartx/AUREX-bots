@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import math
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -59,8 +59,11 @@ class DailyStocks:
         trading: AlpacaTradingClient,
         data: AlpacaDataClient,
         ctx: Context,
+        between: Callable[[], None] = lambda: None,
     ) -> None:
+        """``between`` działa po każdej partii: pobieranie trwa minuty, a wyłącznik nie czeka."""
         self._config = config
+        self._between = between
         self._trading = trading
         self._data = data
         self._ctx = ctx
@@ -78,7 +81,9 @@ class DailyStocks:
                 if a.tradable
             )
             last = day - timedelta(days=1)
-            download = StockDownload(_silent, self._data, store, day - self._span, last)
+            download = StockDownload(
+                lambda _text: self._between(), self._data, store, day - self._span, last
+            )
             download.fetch(index, "raw")
             download.fetch(index, "all")
             # Pozycja zostaje w danych, także gdy spółka wypadła z koszyka: trzeba ją sprzedać.
@@ -94,10 +99,6 @@ class DailyStocks:
             panel, _ = assemble(config, store, days, symbols)
         self._ctx.echo(f"Dane do {days[-1]}: sesji {len(days)}, spółek {len(symbols)}")
         return StockData(panel, liquid_universe(panel, config.universe))
-
-
-def _silent(_text: str) -> None:
-    """Postęp partii jest ciekawy przy pobieraniu lat historii, a nie w dzienniku bota."""
 
 
 def bot_plan(
@@ -118,18 +119,25 @@ def bot_plan(
     )
 
 
-def open_bot(args: argparse.Namespace, ctx: Context, *, study: StockStudyConfig) -> StockBot:
+def open_bot(
+    args: argparse.Namespace,
+    ctx: Context,
+    *,
+    study: StockStudyConfig,
+    between: Callable[[], None] = lambda: None,
+) -> StockBot:
     """Bot z plików konfiguracji, gotowy do pracy."""
     plan = bot_plan(
         load_bot_config(args.bot), study, load_policy(args.policy), load_fee_schedule(args.fees)
     )
     keys = read_keys(args.secrets)
-    trading, data = ctx.trading_factory(keys), ctx.data_factory(keys)
+    trading, data = ctx.trading_factory(keys).hurry(), ctx.data_factory(keys)
+    source = DailyStocks(study, plan.strategy, trading=trading, data=data, ctx=ctx, between=between)
     return StockBot(
         plan,
         trading=trading,
         data=data,
-        load=DailyStocks(study, plan.strategy, trading=trading, data=data, ctx=ctx),
+        load=source,
         clock=ctx.clock,
         directory=Path(args.dir) / plan.bot.bot_id,
         sleep=ctx.sleep,

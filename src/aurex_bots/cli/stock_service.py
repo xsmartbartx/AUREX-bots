@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -66,6 +66,7 @@ from aurex_bots.stocks import (
     LiquidationStatus,
     ProcessLock,
     StockBot,
+    last_release,
     liquidate,
     read_memory,
 )
@@ -85,6 +86,8 @@ _CENT = Decimal("0.01")
 SERVICE_FILE = "service.sqlite"
 _WANTED_FILE = "wanted.json"
 _ACTIONS = frozenset(ControlAction) - {ControlAction.BACKTEST}
+#: Te prośby działają także w środku kilkuminutowego pobierania danych.
+_URGENT = frozenset({ControlAction.PAUSE, ControlAction.KILL})
 #: Błędy, po których program zostaje i próbuje dalej.
 _EXPECTED = (AurexBotsError, OSError, sqlite3.Error)
 
@@ -119,13 +122,17 @@ class BotService:
             journal=BotLedger(self._ledger, self._bot_id, ctx.clock),
             verifier=Verifier(Path(args.control_key)),
             clock=ctx.clock,
+            released_at=lambda: last_release(self._directory, self._bot_id, ctx.clock),
         )
         self._copy = LedgerCopy(self._directory / LEDGER_FILE, self._view / BOT_LEDGER)
         self._wanted = read_wanted(self._directory / _WANTED_FILE)
         self._session: _Session | None = None
         self._trouble = ""
+        self._ticking = False
         self._broken: set[str] = set()
         self._tick_at = self._open_at = self._publish_at = self._benchmark_at = ctx.monotonic()
+        #: Najbliższy odczyt konta dla panelu, gdy Alpaca odrzuciła klucze.
+        self._look_at = self._publish_at
         self._last = BotView(
             at=ctx.clock.now(),
             bot_id=self._bot_id,
@@ -147,13 +154,7 @@ class BotService:
 
     def step(self) -> str:
         now = self._ctx.monotonic
-        for request in self._desk.take():
-            self._ctx.echo(f"Prośba z konsoli: {request.action.value}, {request.actor}")
-            try:
-                self._handlers[request.action](request)
-            except _EXPECTED as exc:
-                self._desk.refuse(request, f"nie udało się: {self._explain(exc)}")
-            self._publish_at = now()
+        self._serve(self._desk.take())
         if self._wanted and self._session is None and now() >= self._open_at:
             self._reopen()
         if self._session is not None and now() >= self._tick_at:
@@ -164,13 +165,31 @@ class BotService:
             self._session.observer.tick()
         return self._line()
 
+    def _serve(self, requests: Iterable[ControlRequest]) -> None:
+        for request in requests:
+            self._ctx.echo(f"Prośba z konsoli: {request.action.value}, {request.actor}")
+            try:
+                self._handlers[request.action](request)
+            except _EXPECTED as exc:
+                self._desk.refuse(request, f"nie udało się: {self._explain(exc)}")
+            self._publish_at = self._look_at = self._ctx.monotonic()
+
+    def _between_batches(self) -> None:
+        """W trakcie pobierania danych. Bot przeczyta blokadę, zanim podejmie decyzję."""
+        self._serve(self._desk.take(_URGENT))
+        if self._ctx.monotonic() >= self._publish_at:
+            self._publish()
+
     def _line(self) -> str:
         if self._trouble:
             return f"Błąd: {self._trouble}. Próbuję dalej."
         return "bot zatrzymany" if self._session is None else bot_status(self._session.bot)
 
     def _tick(self, session: _Session) -> None:
+        if self._ticking:
+            return  # prośba przyszła w trakcie kroku, który sam odczyta blokadę
         pause = TICK_S
+        self._ticking = True
         try:
             session.bot.tick()
             self._trouble = ""
@@ -178,12 +197,14 @@ class BotService:
             self._trouble = self._explain(exc)
             if _is_refusal(exc):
                 pause = _AFTER_REFUSAL_S
+        finally:
+            self._ticking = False
         self._tick_at = self._ctx.monotonic() + pause
 
     def _open(self) -> _Session:
         ctx, args = self._ctx, self._args
         started = ctx.clock.now()
-        bot = open_bot(args, ctx, study=self._study)
+        bot = open_bot(args, ctx, study=self._study, between=self._between_batches)
         try:
             observer = bot_observer(args, ctx, bot, since=started)
         except BaseException:
@@ -342,7 +363,10 @@ class BotService:
         now = self._ctx.monotonic()
         self._publish_at = now + _PUBLISH_S
         try:
-            self._last = self._look()
+            if now >= self._look_at:
+                self._last = self._look()
+            else:
+                self._last = self._last.model_copy(update={"at": self._ctx.clock.now()})
         except (AlpacaError, ConfigurationError) as exc:
             # Stare dane zostają razem z godziną odczytu, więc panel pokaże, że są stare.
             self._last = self._last.model_copy(
@@ -353,7 +377,7 @@ class BotService:
                 }
             )
             if _is_refusal(exc):
-                self._publish_at = now + _AFTER_REFUSAL_S
+                self._look_at = now + _AFTER_REFUSAL_S
         self._guarded("Stan dla panelu", lambda: publish(self._view, BOT_VIEW, self._last))
         self._guarded("Kopia dziennika", self._copy.refresh)
 
@@ -499,7 +523,7 @@ class BotService:
 
     def _trading(self) -> AlpacaTradingClient:
         """Za każdym razem z plików, więc nowe klucze działają bez restartu programu."""
-        return self._ctx.trading_factory(read_keys(self._args.secrets))
+        return self._ctx.trading_factory(read_keys(self._args.secrets)).hurry()
 
     def _data(self) -> AlpacaDataClient:
         return self._ctx.data_factory(read_keys(self._args.secrets))

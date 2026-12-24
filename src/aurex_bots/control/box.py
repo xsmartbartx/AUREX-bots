@@ -116,8 +116,8 @@ class RequestBox(_Box):
     def send(self, request: ControlRequest) -> None:
         self._write(request.issued_at, request.request_id, request)
 
-    def pending(self, target: str, now: datetime) -> list[ControlRequest]:
-        """Ważne jeszcze prośby, od najstarszej."""
+    def waiting(self, target: str) -> list[ControlRequest]:
+        """Wszystkie czytelne prośby do ``target``, od najstarszej, także przeterminowane."""
         found = []
         for name in self._names():
             content = read_small(self.directory / name, _MAX_BYTES)
@@ -127,7 +127,7 @@ class RequestBox(_Box):
                 request = ControlRequest.model_validate_json(content)
             except ValidationError:
                 continue
-            if request.target == target and not request.expired(now):
+            if request.target == target:
                 found.append(request)
         return found
 
@@ -137,6 +137,12 @@ class ResultBox(_Box):
 
     def answer(self, result: RequestResult) -> None:
         self._write(result.at, f"{result.source}-{result.request_id}", result)
+
+    def has_final(self, source: str, request_id: str) -> bool:
+        """Czy program odpowiedział już ostatecznie, także przed swoim restartem."""
+        return any(
+            r.is_final and (r.source, r.request_id) == (source, request_id) for r in self.results()
+        )
 
     def results(self) -> list[RequestResult]:
         found = []

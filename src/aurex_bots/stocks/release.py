@@ -64,6 +64,17 @@ def lasting_blocks(events: Iterable[KillSwitchEvent]) -> list[KillSwitchEvent]:
     return active
 
 
+def last_release(directory: Path, bot_id: str, clock: Clock) -> datetime | None:
+    """Kiedy właściciel ostatnio zdjął blokadę, z dziennika bota albo strażnika."""
+    found = []
+    for name in (LEDGER_FILE, WATCHDOG_FILE):
+        if (directory / name).is_file():
+            with Ledger(directory / name, clock) as ledger:
+                events = BotLedger(ledger, bot_id, clock).kill_switch_events()
+            found += [e.occurred_at for e in events if e.reauthenticated]
+    return max(found, default=None)
+
+
 def _timed_blocks(events: Iterable[KillSwitchEvent], now: datetime) -> list[KillSwitchEvent]:
     """Trwające pauzy z terminem, np. do końca dnia po limicie strat."""
     return [e for e in events if e.expires_at is not None and e.expires_at > now]
@@ -249,6 +260,7 @@ __all__ = [
     "Blockade",
     "BotMemory",
     "BotRelease",
+    "last_release",
     "lasting_blocks",
     "read_memory",
 ]

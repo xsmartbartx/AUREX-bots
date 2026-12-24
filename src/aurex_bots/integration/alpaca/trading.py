@@ -93,6 +93,15 @@ class AlpacaTradingClient:
     def close(self) -> None:
         self._http.close()
 
+    def hurry(self) -> Self:
+        """Po najwyżej pół minuty błąd zamiast kolejnych prób.
+
+        Dla programów, które co chwilę pytają od nowa: długie czekanie na jedną odpowiedź
+        wstrzymałoby w nich wyłącznik.
+        """
+        self._http.hurry(timeout_s=12.0, max_retries=1)
+        return self
+
     # --- stan --------------------------------------------------------------------------
 
     def account(self) -> AlpacaAccount:

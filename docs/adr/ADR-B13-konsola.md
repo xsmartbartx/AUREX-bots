@@ -18,14 +18,20 @@ więc przejęcie jej nie może oznaczać przejęcia bota.
    strażnik albo program badań. Start i stop to stan bota w działającym kontenerze, nie operacja na
    kontenerach.
 3. **Asymetria pilnowana po stronie bota.** Pauza, wyłącznik i stop działają po jednym
-   potwierdzeniu. Start i zdjęcie blokady muszą mieć podpis kluczem, który powstaje z hasła
-   właściciela. Konsola tego klucza nie przechowuje, wylicza go w chwili podania hasła. Kto przejmie
+   potwierdzeniu. Start i zdjęcie blokady muszą mieć podpis Ed25519 kluczem, który powstaje z hasła
+   właściciela (scrypt, hasło od 14 znaków). Bot i strażnik mają tylko klucz publiczny. Konsola tego klucza nie przechowuje, wylicza go w chwili podania hasła. Kto przejmie
    konsolę albo skrzynkę, może bota zatrzymać, ale nie może zwiększyć ryzyka bez hasła.
-4. **Podpis jest jednorazowy.** Prośba ma identyfikator i ważność 2 minut, a wykonana trafia do
-   dziennika bota, do którego konsola nie ma zapisu.
+4. **Prośba działa raz.** To mały plik JSON w skrzynce w pamięci serwera (wolumen tmpfs, 2 MB).
+   - Start, zdjęcie blokady i badanie są ważne 2 minuty. Program zapisuje je w dzienniku, do którego
+     konsola nie ma zapisu, **przed** wykonaniem, więc po awarii się nie powtórzą.
+   - Pauza, zatrzymanie i wyłącznik czekają do 24 godzin na program, który chwilowo nie działa.
+     Program zapisuje je dopiero **po** ostatecznej odpowiedzi, więc awaria ich nie zgubi, a
+     nieudane ponawia.
+   - Późniejsza blokada wygrywa ze zdejmowaniem poprzedniej, także w trakcie. Wcześniejsza nie
+     cofa zdjęcia.
 5. **Kanał blokad się nie zmienia.** `watchdog.Channel` dalej przenosi tylko blokady. Zdjęcie
    blokady idzie tą samą drogą co `stocks resume`, razem z osobną zgodą po spadku od szczytu.
-6. **Wyłącznik wykonuje bot, a po 30 sekundach strażnik.** Gdy bot nie działa, strażnik zamyka
+6. **Wyłącznik wykonuje bot, a po 60 sekundach bez skutku strażnik.** Gdy bot nie działa, strażnik zamyka
    pozycje od razu. Potem strażnik blokuje nowe zlecenia na koncie w Alpace. `stocks kill` w
    terminalu działa bez konsoli, bota i strażnika.
 7. **Logowanie hasłem.** W pliku jest tylko skrót scrypt. Sesja jest w pamięci, wygasa po 30
@@ -40,6 +46,10 @@ więc przejęcie jej nie może oznaczać przejęcia bota.
 10. **Badania w osobnym kontenerze** bez sieci, jedno naraz, tylko z zapisanych kart. Przed startem
     program dopisuje warianty do rejestru prób, a rejestr podnosi liczbę prób w ocenie. Zakres dat
     pochodzi z karty, więc okres zamrożony jest niedostępny także stąd.
+11. **Sieci i prawa kontenerów.** Konsola ma własną sieć bez wyjścia do internetu, a bot i strażnik
+    nie mają żadnych portów. Każdy katalog ma jednego piszącego: skrzynkę konsola, stan bot i
+    strażnik, raporty program badań. Plik logowania konsola tylko czyta, a klucza publicznego nie
+    widzi wcale.
 
 ## Konsekwencje
 

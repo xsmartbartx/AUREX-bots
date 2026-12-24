@@ -37,7 +37,7 @@ flowchart TB
 11. **F2.** `ledger`: dziennik zdarzeń, wynik, raport dzienny. — _✓ zrobione: dziennik tylko do dopisywania z łańcuchem skrótów, pamięć bota po restarcie (blokady, limity strat, stop-lossy), raport dzienny i eksport CSV; opis: [`ledger.md`](ledger.md)_
 12. **F2.** `watchdog` i kill switch na osobnym serwerze oraz pierwsze ćwiczenie trzech poziomów. — _◐ strażnik działa jako osobny program, a ćwiczenie trzech poziomów na żywych cenach zaliczone 22.12.2026; opis: [`watchdog.md`](watchdog.md). Osobny serwer czeka na decyzję o budżecie_
 13. **F2.** Monitoring i alerty: Grafana, Telegram, telefon. — _◐ alerty, wskaźniki i panel gotowe, sprawdzone w próbie 22.12.2026; do odhaczenia brakuje testu na Twoim telefonie; opis: [`monitoring.md`](monitoring.md)_
-14. **F2.** `api` i `console-web` w wersji MVP: boty, pozycje, wynik, limity, kill switch, kolejka zatwierdzeń L1. — _○ do zrobienia_
+14. **F2.** `api` i `console-web` w wersji MVP: boty, pozycje, wynik, limity, kill switch, kolejka zatwierdzeń L1. — _◐ panel i konsola bota na akcje gotowe, sprawdzone na atrapie; opis: [`stocks.md`](stocks.md#panel-i-konsola). Brakuje kolejki zatwierdzeń L1 i API dla widżetu w AUREX_
 15. **F2.** Paper trading 2–3 strategii bazowych przez co najmniej 2 tygodnie. — _○ do zrobienia; program bota jest gotowy (`aurex-bots paper run`), brakuje strategii, która przeszła B2, i serwera, na którym bot będzie działał bez przerwy_
 16. **F3.** Adapter live, sejf kluczy, subkonto i pilot techniczny na minimalnych pozycjach. — _○ do zrobienia_
 17. **F3.** Przegląd tygodniowy: live kontra paper kontra backtest; kalibracja kosztów. — _○ do zrobienia_

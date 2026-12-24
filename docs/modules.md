@@ -21,7 +21,10 @@
 | `processing` | Platforma | Deterministyczne obliczenia: wskaźniki, cechy, wynik, miary ryzyka | Czytać i pisać zasobów zewnętrznych |
 | `validation`, `logging` | Platforma | Schematy na każdej granicy; logi w schemacie repozytorium; dziennik audytu | Zapisywać kluczy, tokenów i danych osobowych |
 | `security` | Security | Tożsamość (OIDC onenexora), role, ponowne uwierzytelnienie, dostęp do sejfu kluczy | Zmieniać logiki biznesowej |
-| `api`, `console-web` | Interfejs | REST i WebSocket dla konsoli i widżetu w AUREX | Udostępnić akcji zwiększającej ryzyko bez ponownego uwierzytelnienia |
+| `stocks` | Moduły | Bot na akcje w Alpace: sesja, wejścia, stop-lossy, strażnik i wyłącznik ([opis](stocks.md)) | Dotknąć konta na prawdziwe pieniądze |
+| `control` | Moduły | Skrzynka próśb właściciela, podpis z hasła, stan bota dla panelu ([ADR-B13](adr/ADR-B13-konsola.md)) | Wykonać start albo zdjęcie blokady bez ważnego podpisu |
+| `console` | Interfejs | Panel i konsola bota na akcje w przeglądarce ([opis](stocks.md#panel-i-konsola)) | Mieć kluczy giełdy; pisać w dziennikach bota |
+| `api` | Interfejs | REST i WebSocket dla widżetu w AUREX | Udostępnić akcji zwiększającej ryzyko bez ponownego uwierzytelnienia |
 | `pipeline` | Pipeline | CI/CD; harmonogram: dane historyczne, retrening, raporty nocne | Zawierać logiki biznesowej |
 
 ## Model danych

@@ -15,7 +15,7 @@ backtest, paper trading, pilot z minimalnym kapitałem, skalowanie.
 | --- | --- | --- |
 | F0 | Decyzje, repozytorium, CI, ADR-y, polityka ryzyka | W toku: giełda wybrana (Kraken, ADR-B05) |
 | F1 | `core`, dane rynkowe, historia, model kosztów | `core`, dane Krakena, narzędzia historii i model kosztów gotowe; 2 lata świec 1 h, 4 h i dziennych BTC i ETH pobrane i sprawdzone |
-| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk`, silnik backtestu, `execution` na niby, `ledger`, strażnik (`watchdog`) i alerty gotowe; dziesięć zbadanych strategii nie przeszło bramki B2 ([pierwsza](docs/strategies/time-series-momentum.md#wynik-badania-21122026), [trzy na koszyku par](docs/strategies/basket-study-2026-12.md#wynik-badania-22122026), [finansowanie](docs/strategies/funding-carry.md#wynik-badania-22122026), [dwie na perpetualach](docs/strategies/perpetual-study-2026-12.md#wynik-badania-22122026), [trzy na akcjach z USA](docs/strategies/stock-study-2026-12.md#wynik-badania-24122026)) |
+| F2 | Silnik (NautilusTrader), `risk`, `execution` (paper), `ledger`, `watchdog`, konsola | `risk`, silnik backtestu, `execution` na niby, `ledger`, strażnik (`watchdog`), alerty oraz [panel i konsola](docs/stocks.md#panel-i-konsola) bota na akcje gotowe; dziesięć zbadanych strategii nie przeszło bramki B2 ([pierwsza](docs/strategies/time-series-momentum.md#wynik-badania-21122026), [trzy na koszyku par](docs/strategies/basket-study-2026-12.md#wynik-badania-22122026), [finansowanie](docs/strategies/funding-carry.md#wynik-badania-22122026), [dwie na perpetualach](docs/strategies/perpetual-study-2026-12.md#wynik-badania-22122026), [trzy na akcjach z USA](docs/strategies/stock-study-2026-12.md#wynik-badania-24122026)) |
 | F3 | Pilot techniczny na żywo | Nie rozpoczęty, wymaga Twojej zgody |
 | F4–F6 | Sygnały, modele ML, skalowanie | Nie rozpoczęte |
 
@@ -56,11 +56,15 @@ src/aurex_bots/
   monitoring/   alerty na Telegram i telefon, wskaźniki dla Prometheusa
   paper/        cały bot na niby: giełda paper + execution + risk + strategia + dziennik
   quant_lab/    backtest jednej pary i koszyka, miary (Deflated Sharpe, PBO), badanie według karty
+  stocks/       bot na akcje w Alpace (paper): sesja, stop-lossy, strażnik, wyłącznik
+  control/      prośby właściciela podpisane hasłem i stan bota dla panelu
+  console/      panel i konsola w przeglądarce, bez kluczy giełdy
   cli/          komendy aurex-bots (składa moduły w całość)
 config/
   risk-policy.yaml          polityka ryzyka v1
   watchdog.yaml             progi strażnika
-  bots/*.example.yaml       przykładowe konfiguracje botów
+  bots/*.yaml               konfiguracje botów (przykładowe mają w nazwie example)
+  console/*.yaml            wyniki strategii i lista badań w panelu
   costs/*.yaml              założenia kosztowe do kalibracji
   research/*.yaml           zakres badań: daty, warianty i progi zapisane przed testem
 docs/                       architektura, polityka ryzyka, ADR-y, runbooki, plan

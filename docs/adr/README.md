@@ -18,4 +18,4 @@ decyzja czeka na akceptację właściciela; kod może już ją realizować, jeś
 | ADR-B10 | Weryfikacja źródeł sygnałów i progi statusów | F4 | Planowana |
 | ADR-B11 | Usługa dla użytkowników onenexora: odłożona do opinii prawnej | F6 | Planowana |
 | [ADR-B12](ADR-B12-alpaca-paper.md) | Alpaca paper dla akcji z USA; adres konta na prawdziwe pieniądze poza kodem | F2 | Zaakceptowany |
-| [ADR-B13](ADR-B13-konsola.md) | Konsola bota na akcje: bez kluczy, prośby podpisane hasłem, wejście przez tunel | F2 | Proponowana; w budowie |
+| [ADR-B13](ADR-B13-konsola.md) | Konsola bota na akcje: bez kluczy, prośby podpisane hasłem, wejście przez tunel | F2 | Proponowana; wdrożona w kodzie |

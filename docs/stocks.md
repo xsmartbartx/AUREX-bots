@@ -28,13 +28,21 @@ czekają na otwarcie; wtedy trzeba uruchomić go jeszcze raz po otwarciu, żeby 
 ## Bot
 
 ```bash
-cp config/bots/stocks-paper-01.example.yaml config/bots/stocks-paper-01.yaml
 uv run aurex-bots stocks run       # działa, aż go zatrzymasz (Ctrl+C)
 ```
 
-W przykładzie bot jest na etapie `draft` i komenda go nie uruchomi. **Pierwszy start tylko pokazuje
-konto:** bot jest wstrzymany i nic nie kupi, dopóki nie zatrzymasz go i nie potwierdzisz zgody komendą
-`stocks resume`. Tak samo zachowa się, gdy straci swój dziennik. **Bot działał dotąd tylko na atrapie Alpaki, nigdy na koncie paper.**
+**Pierwszy start tylko pokazuje konto:** bot jest wstrzymany i nic nie kupi, dopóki nie zatrzymasz go
+i nie potwierdzisz zgody komendą `stocks resume`. Tak samo zachowa się, gdy straci swój dziennik.
+**Bot działał dotąd tylko na atrapie Alpaki, nigdy na koncie paper.**
+
+### Próba techniczna
+
+Żadna strategia nie przeszła bramki B2, więc żadna nie zasłużyła na konto paper. Plik
+[`config/bots/stocks-paper-01.yaml`](../config/bots/stocks-paper-01.yaml) zawiera wyjątek z datą
+24.12.2026: bot używa strategii `stock_breakout` w wariancie bazowym, żeby sprawdzić program, a nie
+żeby zarabiać. Bez pola `technical_trial` bot z taką strategią nie ruszy, a wyjątek działa tylko na
+koncie `paper` i nigdy nie liczy się do bramki B3. Panel pisze przy strategii „próba techniczna, nie
+przeszła backtestu" i pokazuje obok wynik trzymania SPY.
 
 Przebieg sesji, w czasie nowojorskim:
 
@@ -116,45 +124,100 @@ blokady, więc wpis, którego nie da się odczytać, też wstrzymuje bota i daje
 Słowo wpisane w terminalu wystarcza tylko na koncie paper. Przed kontem na prawdziwe pieniądze
 potrzebne jest logowanie drugim składnikiem, tak jak zakłada [opis strażnika](watchdog.md).
 
-### Obraz na serwer
+## Panel i konsola
 
-Pliki są w [`ops/stocks`](../ops/stocks). **Na serwerze nic jeszcze nie stoi**, wdrożenie wymaga
-osobnej zgody właściciela. Obraz powstaje na Macu, bo ma ten sam procesor (arm64) co serwer:
+Strona w przeglądarce, decyzja: [ADR-B13](adr/ADR-B13-konsola.md). Działa tylko na adresie
+`127.0.0.1`, więc na serwer wchodzi się przez tunel SSH.
+
+| Strona | Co pokazuje |
+| --- | --- |
+| Panel | napis „konto paper", stan bota i strażnika, kapitał, limity, pozycje ze stop-lossami, zlecenia, ostatnie decyzje |
+| Sterowanie | pauza, wyłącznik, zatrzymanie, start, zdjęcie blokady i odpowiedzi programów |
+| Historia | transakcje, decyzje z powodem, także odrzucone, i alarmy strażnika |
+| Strategie | wyniki wszystkich badań; żadna strategia nie przeszła |
+| Badania | backtesty z listy [`config/console/studies.yaml`](../config/console/studies.yaml) i raporty |
+| Audyt | kto, kiedy i co zrobił, z kontrolą, czy nikt nie zmienił wpisów |
+
+- Pauza, zatrzymanie i wyłącznik działają od razu po jednym potwierdzeniu, bez hasła. Start i zdjęcie
+  blokady wymagają hasła za każdym razem.
+- „Zamykanie trwa" oznacza, że wyłącznik jeszcze nie zamknął wszystkiego i program próbuje dalej.
+  Wyłącznik z terminala działa niezależnie od konsoli.
+- Dane starsze niż 2 minuty są oznaczone jako stare, a milczący program jako milczący.
+- Zapomnianego hasła nie da się odzyskać, ustawia się nowe.
+
+Badanie z listy działa w osobnym kontenerze bez sieci, jedno naraz. Każdy wariant dopisuje się do
+rejestru prób i podnosi próg oceny. Program odmawia, gdy po starcie zostałoby mniej niż 1 GB wolnej
+pamięci serwera.
+
+## Serwer
+
+Pliki są w [`ops/stocks`](../ops/stocks). Obraz powstaje na Macu z commitu i idzie na serwer przez
+SSH, z numerem commitu w nazwie. Serwer niczego nie pobiera z GitHuba ani z rejestru obrazów.
+
+```bash
+ops/stocks/deploy.sh --dry-run     # sprawdza serwer i wypisuje, co powstanie; niczego nie zmienia
+ops/stocks/deploy.sh --history     # pierwsze wdrożenie, razem z historią cen do badań
+ops/stocks/deploy.sh               # następne wersje
+```
+
+Skrypt nie ruszy, gdy brakuje pamięci, dysku albo wolnego portu 8090, gdy Docker wymusza SELinux albo
+gdy w ostatnich 10 minutach wystartował jakiś kontener platformy. Stan platformy porównuje przed
+wdrożeniem i po nim.
+
+**Co powstaje na serwerze:**
+
+| Rodzaj | Nazwy |
+| --- | --- |
+| Katalog | `/opt/aurex-bots`: `compose.yaml`, 8 skryptów, `releases`, `secrets`, `history`, `backups` |
+| Kontenery | `aurex-bots-bot-1`, `aurex-bots-watchdog-1`, `aurex-bots-console-1`, `aurex-bots-lab-1` |
+| Sieci | `aurex-bots_alpaca`, `aurex-bots_console` |
+| Wolumeny | `aurex-bots_data`, `_view`, `_console`, `_lab` na dysku i `_inbox` w pamięci |
+| Port | `127.0.0.1:8090` |
+
+Wszystkie kontenery działają bez roota i dodatkowych uprawnień, a system plików mają tylko do odczytu.
+
+**Pierwsze uruchomienie** robi właściciel w swoim Terminalu, bo tylko on wpisuje klucze i hasło:
+
+```bash
+ssh -t nexora /opt/aurex-bots/setup.sh keys        # klucze konta paper, na ekranie ich nie widać
+ssh -t nexora /opt/aurex-bots/setup.sh password    # hasło konsoli, co najmniej 14 znaków
+ssh nexora /opt/aurex-bots/start.sh
+ssh -N -L 8090:127.0.0.1:8090 nexora               # tunel; potem http://127.0.0.1:8090
+```
+
+**Później, na serwerze, w `/opt/aurex-bots`:**
+
+| Skrypt | Co robi |
+| --- | --- |
+| `kill.sh` | wyłącznik; działa też bez konsoli i przy zatrzymanym bocie |
+| `rollback.sh` | wraca do poprzedniej wersji, także gdy kopia dzienników się nie uda |
+| `backup.sh` | kopia dzienników, audytu i raportów, bez kluczy; programy muszą stać |
+| `remove.sh` | usuwa wszystko z tabeli wyżej poza kopiami, po wpisaniu słowa; z `--dry-run` tylko wypisuje |
+
+- Zmiana limitu albo bota wymaga nowego obrazu, bo konfiguracja jest jego częścią.
+- Bez `--alerts` alarmy na serwerze widać tylko w panelu i w logach. Kanał na telefon trzeba dopisać
+  do `compose.yaml`, zanim bot zacznie handlować.
+
+### Próba na atrapie
+
+`ops/stocks/trial` uruchamia te same kontenery z tymi samymi limitami, ale ze zmyśloną giełdą i
+przesuniętym zegarem. Panel ma wtedy napis „dane przykładowe".
 
 ```bash
 docker build --platform linux/arm64 -f ops/stocks/Dockerfile -t aurex-bots:local .
+ops/stocks/trial/prepare.sh KATALOG 2027-01-11T09:24   # czas nowojorski
 ```
 
-`compose.yaml` uruchamia dwa kontenery, bota i strażnika. Oba działają bez roota i bez dodatkowych
-uprawnień, mają system plików tylko do odczytu, żadnych portów i jeden wspólny wolumen na dziennik.
-Bot dostaje najwyżej 768 MB i 0,5 rdzenia, strażnik 256 MB i 0,25 rdzenia.
+Atrapa nie pamięta pozycji po restarcie, więc bot zobaczy wtedy rozbieżność i wstrzyma zakupy.
 
-- Konfiguracja, razem z `config/bots/stocks-paper-01.yaml`, jest częścią obrazu. Zmiana limitu
-  wymaga więc nowego obrazu, a bez tego pliku bot nie ruszy.
-- Kluczy w obrazie nie ma. Właściciel zapisuje je na serwerze w `secrets/alpaca`, obok
-  `compose.yaml`; pliki muszą należeć do użytkownika 10001 i mieć prawa `600`.
-- Alerty wymagają dopisania `--alerts` i drugiego katalogu z sekretami do `compose.yaml`.
+Pomiar 24.12.2026 na Macu, 8 tys. zmyślonych spółek:
 
-Pomiar na atrapie, 23.12.2026, w kontenerze z tymi samymi ograniczeniami i dwoma rdzeniami, ale z
-limitem 512 MB dla bota. Po nim podniosłem limit do 768 MB. Atrapa działa w tym samym procesie, więc
-jej dane wliczają się w zużycie:
-
-| Co działało | Najwięcej pamięci | W tym dane atrapy | Limit |
+| Kontener | Limit | Zwykle | Najwięcej |
 | --- | --- | --- | --- |
-| bot, 8 tys. spółek, 100 godzin czasu giełdy | 436 MB | 101 MB | 512 MB |
-| bot, 12 tys. spółek, 3 godziny | 512 MB: dotknął limitu, ale działał dalej | 103 MB | 512 MB |
-| strażnik, 100 godzin | 59 MB | 5 MB | 256 MB |
-
-Szczyt trwa tylko podczas pobierania danych przed sesją i nie rośnie z dnia na dzień. Liczba 8 tys.
-spółek to moje założenie; prawdziwą pokaże pierwsze pobranie listy z Alpaki. Pomiar powtarza
-`ops/stocks/measure_memory.py`:
-
-```bash
-docker run --rm --user 10001:10001 --read-only --network none --cpus 0.5 --cpuset-cpus 0,1 \
-  --memory 512m --memory-swap 512m --tmpfs /app/data:uid=10001,gid=10001,mode=700 \
-  -v "$PWD/tests:/app/tests:ro" -v "$PWD/ops/stocks/measure_memory.py:/app/measure_memory.py:ro" \
-  -e PYTHONPATH=/app --entrypoint python aurex-bots:local measure_memory.py run --hours 100
-```
+| bot | 768 MB, 0,5 rdzenia | 114 MB | 183 MB przy pobieraniu danych |
+| strażnik | 256 MB, 0,25 rdzenia | 56 MB | 56 MB |
+| konsola | 256 MB, 0,25 rdzenia | 63 MB | 64 MB |
+| badania | 2 GB, 1 rdzeń | 52 MB | 1,6 GB przez około minutę backtestu |
 
 ## Historia do badania
 
@@ -209,7 +272,7 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
    0,5% na transakcję, bez dźwigni, najwyżej 10% kapitału w jednej spółce, 5% straty dziennie, 20%
    obsunięcia. Zatwierdzona przez właściciela 23.12.2026; limity całego konta (6% i 25%) to nadal
    propozycja.
-4. Bot na koncie paper: kod i komenda `stocks run` gotowe, sprawdzone na atrapie Alpaki. Pierwsze
-   uruchomienie na koncie po decyzji właściciela, i tylko jako próba programu: sprawdzonej strategii
-   nie ma.
-5. Próba wyłącznika na koncie paper, potem praca bez przerwy na serwerze.
+4. Bot, panel i konsola: gotowe, sprawdzone na atrapie Alpaki.
+5. Wdrożenie na serwer po niezależnym przeglądzie i potwierdzeniu właściciela. Bot rusza wstrzymany.
+6. Próba wyłącznika na koncie paper, alarmy na telefon, a potem zdjęcie blokady przez właściciela.
+   To próba programu: sprawdzonej strategii nadal nie ma.

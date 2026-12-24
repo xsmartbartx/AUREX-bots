@@ -62,6 +62,11 @@ Przejścia B1–B4 to awanse. Przejście do stanu „Wstrzymany” to degradacja
 | Skalowanie | Live → więcej kapitału | Najwyżej dwukrotnie co 4 tygodnie, gdy wynik mieści się w paśmie |
 | Degradacja | Dowolny etap → Wstrzymany | Limit obsunięcia, dryf lub wynik poza pasmem; powrót przez B3; druga degradacja w ciągu 90 dni oznacza wycofanie |
 
+**Wyjątek od B2: próba techniczna.** Bot ze strategią, która nie przeszła B2, może ruszyć na koncie
+paper tylko po to, żeby sprawdzić program. Wymaga pola `technical_trial` z datą i powodem w pliku
+bota, a kod przyjmuje je wyłącznie dla konta `paper`. Wynik takiej próby nie liczy się do B3 i nie
+otwiera drogi do prawdziwych pieniędzy. Jedyny wyjątek: `stocks-paper-01`, 24.12.2026.
+
 ## Mierniki sukcesu
 
 **Mierniki sukcesu.** Progi są propozycją do zatwierdzenia w polityce ryzyka.

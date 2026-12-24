@@ -25,7 +25,7 @@
     <li>
       <strong>{{ e.action }}</strong> <span class="muted">{{ e.at|local }}{{ ", " ~ e.detail if e.detail }}</span>
       <ul>
-      {% for a in answers.get(e.request_id, []) %}
+      {% for a in answers.get(e.request_id, {}).values() %}
         <li>{{ pill({"done": "good", "accepted": "neutral", "refused": "critical"}[a.status.value], {"done": "wykonane", "accepted": "w toku", "refused": "odmowa"}[a.status.value]) }}
         {{ {"bot": "Bot", "watchdog": "Strażnik", "lab": "Badania"}.get(a.source, a.source) }}: {{ a.message }}</li>
       {% else %}

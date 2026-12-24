@@ -88,7 +88,13 @@ class LiquidityRule:
 class StockStore:
     """Dostęp do bazy. ``path=":memory:"`` daje bazę tymczasową (testy)."""
 
-    def __init__(self, path: str | Path = ":memory:") -> None:
+    def __init__(self, path: str | Path = ":memory:", *, read_only: bool = False) -> None:
+        """``read_only``: badanie na serwerze ma historię na dysku, na którym nie wolno pisać."""
+        if read_only:
+            self._con = duckdb.connect(str(path), read_only=True)
+            # Domyślnie baza bierze 80% pamięci serwera, a nie kontenera z badaniem.
+            self._con.execute("SET memory_limit = '1GB'")
+            return
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._con = duckdb.connect(str(path))

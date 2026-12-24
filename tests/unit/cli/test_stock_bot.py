@@ -22,7 +22,12 @@ from prometheus_client import generate_latest
 
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.main import main
+from aurex_bots.cli.stock_bot import bot_plan
+from aurex_bots.core import BotConfig, load_fee_schedule
+from aurex_bots.core.config import load_yaml
 from aurex_bots.monitoring import MetricsServer, Reading
+from aurex_bots.quant_lab.stock_study import load_stock_study
+from aurex_bots.risk import load_bot_config, load_policy
 from tests.unit.cli.alerts import AlertServer, write_alert_secrets
 from tests.unit.stock_panels import sessions
 from tests.unit.stocks.fake_alpaca import FakeAlpaca, FakeTime
@@ -86,6 +91,7 @@ class Rig:
         self.start = datetime.fromisoformat(f"{TODAY}T{start}").replace(tzinfo=NEW_YORK)
         self.after: list[tuple[float, Callable[[], object]]] = []
         self.alerts = AlertServer()
+        self.trial = True
         for symbol, price in (("AAA", "103"), ("BBB", "100"), ("HALT", "103")):
             self.alpaca.quote(symbol, price)
         self._follow()
@@ -105,6 +111,7 @@ class Rig:
         argv += ["--bot", str(self._bot(lifecycle)), "--study", str(self._study())]
         argv += ["--policy", str(ROOT / "config/risk-policy-stocks.yaml")]
         argv += ["--fees", str(ROOT / "config/fees/alpaca-stocks.yaml")]
+        argv += ["--catalog", str(ROOT / "config/console/strategies.yaml")]
         return self._main([*argv, "--secrets", "brak-kluczy", *extra])
 
     def watch(self, *extra: str) -> tuple[int, str]:
@@ -146,6 +153,8 @@ class Rig:
         example = ROOT / "config/bots/stocks-paper-01.example.yaml"
         data = yaml.safe_load(example.read_text(encoding="utf-8"))
         data |= {"strategy": "stock_breakout", "lifecycle": lifecycle}
+        if self.trial and lifecycle == "paper":
+            data["technical_trial"] = {"decided_on": "2026-12-24", "reason": "test"}
         return self._write("bot.yaml", data)
 
     def _study(self) -> Path:
@@ -200,6 +209,36 @@ def test_draft_bot_never_reaches_the_account(tmp_path: Path) -> None:
     assert code == 1
     assert "a nie paper" in text
     assert rig.alpaca.requests == []
+
+
+def test_strategy_that_failed_the_study_needs_a_written_exception(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "09:00")
+    rig.trial = False
+
+    code, text = rig.run()
+
+    assert code == 1
+    assert "nie przeszła bramki B2" in text
+    assert rig.alpaca.requests == []
+
+
+@pytest.mark.parametrize("change", [{"account": "live"}, {"lifecycle": "live"}])
+def test_technical_trial_is_only_for_the_paper_account(change: dict[str, str]) -> None:
+    path = ROOT / "config/bots/stocks-paper-01.yaml"
+    data = load_yaml(path, what="bota")
+    assert BotConfig.model_validate(data).technical_trial is not None
+    with pytest.raises(ValueError, match="tylko na koncie paper"):
+        BotConfig.model_validate(data | change)
+
+
+def test_server_bot_uses_the_base_variant_and_approved_limits() -> None:
+    bot = load_bot_config(ROOT / "config/bots/stocks-paper-01.yaml")
+    study = load_stock_study(ROOT / "config/research/stocks-2026-12.yaml")
+    policy = load_policy(ROOT / "config/risk-policy-stocks.yaml")
+    plan = bot_plan(bot, study, policy, load_fee_schedule(ROOT / "config/fees/alpaca-stocks.yaml"))
+    assert (plan.strategy.name, plan.strategy.version) == ("stock_breakout", "0.1.0")
+    assert (bot.risk.risk_per_trade_pct, bot.risk.daily_loss_limit_pct) == (0.5, 5)
+    assert (bot.risk.max_drawdown_pct, bot.risk.max_effective_leverage) == (20, 1)
 
 
 @pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])

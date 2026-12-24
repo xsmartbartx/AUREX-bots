@@ -364,10 +364,11 @@ class Console:
     # --- prośby ----------------------------------------------------------------------------
 
     def _control(self, _request: Request, session: Session) -> Response:
-        answers: dict[str, list[RequestResult]] = {}
+        # Od każdego programu ostatnia odpowiedź: „w toku" znika, gdy prośba jest wykonana.
+        answers: dict[str, dict[str, RequestResult]] = {}
         for box in self._results:
             for result in box.results():
-                answers.setdefault(result.request_id, []).append(result)
+                answers.setdefault(result.request_id, {})[result.source] = result
         sent = [e for e in self._audit.entries(100) if e.request_id is not None][:10]
         return self._html(
             "control.html",

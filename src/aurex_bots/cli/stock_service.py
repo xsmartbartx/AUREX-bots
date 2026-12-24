@@ -87,9 +87,15 @@ SERVICE_FILE = "service.sqlite"
 _WANTED_FILE = "wanted.json"
 _ACTIONS = frozenset(ControlAction) - {ControlAction.BACKTEST}
 #: Te prośby działają także w środku kilkuminutowego pobierania danych.
-_URGENT = frozenset({ControlAction.PAUSE, ControlAction.KILL})
+_URGENT = frozenset({ControlAction.PAUSE, ControlAction.KILL, ControlAction.START})
+#: Te zamykają bota, więc przerywają pobieranie. Podpisana prośba nie doczekałaby jego końca.
+_INTERRUPTING = frozenset({ControlAction.STOP, ControlAction.RELEASE})
 #: Błędy, po których program zostaje i próbuje dalej.
 _EXPECTED = (AurexBotsError, OSError, sqlite3.Error)
+
+
+class _Interrupted(Exception):  # noqa: N818 - to nie błąd, tylko prośba właściciela
+    """Pobieranie danych przerwane, bo bot i tak zaraz się zamknie."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +135,8 @@ class BotService:
         self._session: _Session | None = None
         self._trouble = ""
         self._ticking = False
+        #: Prośby odebrane w trakcie pobierania danych, do wykonania po jego przerwaniu.
+        self._queue: list[ControlRequest] = []
         self._broken: set[str] = set()
         self._tick_at = self._open_at = self._publish_at = self._benchmark_at = ctx.monotonic()
         #: Najbliższy odczyt konta dla panelu, gdy Alpaca odrzuciła klucze.
@@ -154,7 +162,8 @@ class BotService:
 
     def step(self) -> str:
         now = self._ctx.monotonic
-        self._serve(self._desk.take())
+        queued, self._queue = self._queue, []
+        self._serve([*queued, *self._desk.take()])
         if self._wanted and self._session is None and now() >= self._open_at:
             self._reopen()
         if self._session is not None and now() >= self._tick_at:
@@ -177,6 +186,9 @@ class BotService:
     def _between_batches(self) -> None:
         """W trakcie pobierania danych. Bot przeczyta blokadę, zanim podejmie decyzję."""
         self._serve(self._desk.take(_URGENT))
+        self._queue += self._desk.take(_INTERRUPTING)
+        if self._queue:
+            raise _Interrupted
         if self._ctx.monotonic() >= self._publish_at:
             self._publish()
 
@@ -193,6 +205,8 @@ class BotService:
         try:
             session.bot.tick()
             self._trouble = ""
+        except _Interrupted:
+            pause = 0.0
         except (AlpacaError, ConfigurationError) as exc:
             self._trouble = self._explain(exc)
             if _is_refusal(exc):
@@ -400,7 +414,7 @@ class BotService:
         elif session is None:
             state, message = RunState.STOPPED, "bot jest zatrzymany"
         else:
-            state, message = RunState.RUNNING, bot_status(session.bot)
+            state, message = RunState.RUNNING, _panel_message(session.bot)
         return BotView(
             at=ctx.clock.now(),
             bot_id=self._bot_id,
@@ -590,6 +604,13 @@ def _stop(symbol: str, orders: list[AlpacaOrder]) -> tuple[Decimal | None, Decim
     ]
     prices = [o.stop_price for o in stops if o.stop_price is not None]
     return min(prices, default=None), sum((o.remaining for o in stops), start=ZERO)
+
+
+def _panel_message(bot: StockBot) -> str:
+    """Pozycje, zlecenia i blokady panel pokazuje osobno, świeżo odczytane z konta."""
+    if bot.account.mismatches:
+        return f"konto różni się od dziennika bota: {'; '.join(bot.account.mismatches)}"
+    return "prowadzi konto według reguł strategii"
 
 
 def _position(position: AlpacaPosition, orders: list[AlpacaOrder]) -> PositionView:

@@ -5,6 +5,7 @@
 !README.md
 !src/aurex_bots
 !config
+!docs/strategies/results
 **/__pycache__
 **/.DS_Store
 **/.env*

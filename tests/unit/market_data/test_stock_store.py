@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pytest
 
@@ -50,6 +51,17 @@ def flat(
 
 
 class TestBatches:
+    def test_study_opens_the_history_without_writing(self, tmp_path: Path) -> None:
+        path = tmp_path / "history.duckdb"
+        with StockStore(path) as store:
+            save(store, flat("AAA"))
+        before = path.read_bytes()
+        with StockStore(path, read_only=True) as store:
+            assert store.missing(["AAA"], "raw", first=FIRST, last=LAST) == []
+            with pytest.raises(duckdb.InvalidInputException, match="read-only"):
+                save(store, flat("BBB"))
+        assert path.read_bytes() == before
+
     def test_saved_batch_is_not_fetched_again(self, tmp_path: Path) -> None:
         path = tmp_path / "sub" / "history.duckdb"
         with StockStore(path) as store:

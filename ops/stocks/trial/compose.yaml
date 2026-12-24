@@ -1,0 +1,59 @@
+# Próba na atrapie Alpaki, na Macu. Dokłada się do ops/stocks/compose.yaml; opis: docs/stocks.md.
+#
+# Kontenery, limity, wolumeny i prawa są takie jak na serwerze. Inne są tylko: nazwa projektu,
+# adres Alpaki (atrapa w sieci bez wyjścia), zegar i napis „dane przykładowe" w panelu.
+# TRIAL_REPO i SHIFT_SECONDS podstawia prepare.sh.
+name: aurex-bots-trial
+
+x-trial: &trial
+  entrypoint: [python, /trial/run/launch.py]
+  environment: &environment
+    TRIAL_EXCHANGE: http://exchange:8000
+    TRIAL_SHIFT: "SHIFT_SECONDS"
+    TRIAL_COMPANIES: "8000"
+    PYTHONPATH: /trial
+
+services:
+  exchange:
+    image: aurex-bots:local
+    pull_policy: never
+    init: true
+    entrypoint: [python, /trial/run/exchange.py]
+    environment: *environment
+    networks: [alpaca]
+    volumes: &code
+      - TRIAL_REPO/tests:/trial/tests:ro
+      - TRIAL_REPO/ops/stocks/trial:/trial/run:ro
+
+  bot:
+    <<: *trial
+    volumes: *code
+  watchdog:
+    <<: *trial
+    volumes: *code
+  lab:
+    <<: *trial
+    volumes: *code
+  setup:
+    <<: *trial
+    volumes: *code
+  console:
+    <<: *trial
+    volumes: *code
+    command:
+      - console
+      - run
+      - --host=0.0.0.0
+      - --url=http://127.0.0.1:8090
+      - --login=/run/aurex/login
+      - --home=/var/lib/aurex/console
+      - --requests=/var/lib/aurex/inbox
+      - --view=/var/lib/aurex/view
+      - --lab=/var/lib/aurex/lab
+      - --kill-command=/opt/aurex-bots/kill.sh
+      - --password-command=/opt/aurex-bots/setup.sh password
+      - --sample
+
+networks:
+  alpaca:
+    internal: true

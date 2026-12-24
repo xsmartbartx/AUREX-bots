@@ -16,6 +16,7 @@ from aurex_bots.cli.context import Context
 from aurex_bots.cli.loop import run_loop
 from aurex_bots.cli.observe import Observer, loss_pct
 from aurex_bots.cli.stock_history import StockDownload, assemble, candidates, companies
+from aurex_bots.console.catalog import Catalog, load_catalog
 from aurex_bots.core import (
     BotConfig,
     ConfigurationError,
@@ -119,6 +120,18 @@ def bot_plan(
     )
 
 
+def require_gate(bot: BotConfig, catalog: Catalog) -> None:
+    """Bramka B2 przed kontem paper. Jedyny wyjątek to próba techniczna zapisana w pliku bota."""
+    studied = catalog.find(bot.strategy)
+    if (studied is not None and studied.passed) or bot.technical_trial is not None:
+        return
+    msg = (
+        f"Strategia {bot.strategy} nie przeszła bramki B2, więc bot {bot.bot_id} nie ruszy na "
+        "koncie paper. Wyjątek to `technical_trial` z datą i powodem w pliku bota"
+    )
+    raise ConfigurationError(msg)
+
+
 def open_bot(
     args: argparse.Namespace,
     ctx: Context,
@@ -127,9 +140,9 @@ def open_bot(
     between: Callable[[], None] = lambda: None,
 ) -> StockBot:
     """Bot z plików konfiguracji, gotowy do pracy."""
-    plan = bot_plan(
-        load_bot_config(args.bot), study, load_policy(args.policy), load_fee_schedule(args.fees)
-    )
+    config = load_bot_config(args.bot)
+    plan = bot_plan(config, study, load_policy(args.policy), load_fee_schedule(args.fees))
+    require_gate(config, load_catalog(args.catalog))
     keys = read_keys(args.secrets)
     trading, data = ctx.trading_factory(keys).hurry(), ctx.data_factory(keys)
     source = DailyStocks(study, plan.strategy, trading=trading, data=data, ctx=ctx, between=between)

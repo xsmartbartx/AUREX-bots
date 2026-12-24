@@ -53,6 +53,11 @@ _KEY_ID_FILE = "alpaca_key_id"
 _SECRET_KEY_FILE = "alpaca_secret_key"  # noqa: S105 - nazwa pliku, nie klucz
 
 
+def is_paper_key(key_id: SecretStr) -> bool:
+    """Alpaca zaczyna klucze konta paper od PK, a konta na prawdziwe pieniądze od AK."""
+    return key_id.get_secret_value().startswith("PK")
+
+
 def save_keys(directory: Path, keys: AlpacaKeys) -> None:
     write_secret(directory, _KEY_ID_FILE, keys.key_id)
     write_secret(directory, _SECRET_KEY_FILE, keys.secret_key)
@@ -69,6 +74,9 @@ def read_keys(directory: Path) -> AlpacaKeys | None:
         return None
     if key_id is None or secret_key is None:
         msg = f"W katalogu {directory} jest tylko jeden z plików {_KEY_ID_FILE}, {_SECRET_KEY_FILE}"
+        raise ConfigurationError(msg)
+    if not is_paper_key(key_id):
+        msg = f"Klucz w katalogu {directory} nie jest kluczem konta paper: nie zaczyna się od PK"
         raise ConfigurationError(msg)
     return AlpacaKeys(key_id, secret_key)
 

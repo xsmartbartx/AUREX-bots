@@ -14,6 +14,7 @@
   {% else %}
   <form method="post" action="/login">
     <label for="password">Hasło konsoli</label>
+    <input type="text" name="username" value="właściciel" autocomplete="username" hidden>
     <input id="password" name="password" type="password" autocomplete="current-password" required autofocus maxlength="256">
     <button class="button primary">Zaloguj</button>
   </form>

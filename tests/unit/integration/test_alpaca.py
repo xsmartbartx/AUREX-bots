@@ -129,14 +129,23 @@ def test_keys_from_files(tmp_path: Path) -> None:
     assert read_keys(tmp_path) is None
     for name in ("alpaca_key_id", "alpaca_secret_key"):
         path = tmp_path / name
-        path.write_text(f"{name}-value\n")
+        path.write_text("PK-value\n")
         path.chmod(0o600)
         if name == "alpaca_key_id":
             with pytest.raises(ConfigurationError, match="tylko jeden"):
                 read_keys(tmp_path)
     keys = read_keys(tmp_path)
     assert keys is not None
-    assert keys.key_id.get_secret_value() == "alpaca_key_id-value"
+    assert keys.key_id.get_secret_value() == "PK-value"
+
+
+def test_key_of_a_real_money_account_is_refused(tmp_path: Path) -> None:
+    for name in ("alpaca_key_id", "alpaca_secret_key"):
+        (tmp_path / name).write_text("AK-value\n")
+        (tmp_path / name).chmod(0o600)
+    with pytest.raises(ConfigurationError, match="nie jest kluczem konta paper") as error:
+        read_keys(tmp_path)
+    assert "AK-value" not in str(error.value)
 
 
 def test_reads_are_retried_after_errors_and_spaced() -> None:

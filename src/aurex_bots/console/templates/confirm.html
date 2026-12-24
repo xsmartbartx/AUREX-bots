@@ -20,6 +20,7 @@
     {% endif %}
     {% if signed %}
     <label for="password">Hasło konsoli</label>
+    <input type="text" name="username" value="właściciel" autocomplete="username" hidden>
     <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
     {% endif %}
     <button class="button {{ page.tone if page.tone != 'neutral' else 'primary' }}">{{ page.button }}</button>

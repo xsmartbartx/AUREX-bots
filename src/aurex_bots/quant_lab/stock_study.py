@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import ClassVar, Self
@@ -207,7 +207,8 @@ def run_variant(
     equity = [float(p.equity) for p in result.equity]
     return StudyVariant(
         label=plan.label(params),
-        result=result,
+        # Decyzje liczy raport, ale tylko w wariancie bazowym, a zajmują po kilkadziesiąt MB.
+        result=result if params == plan.base_params() else replace(result, decisions=()),
         performance=Performance.of(equity, days_per_year=SESSIONS_PER_YEAR),
         returns=returns_from_equity(equity),
     )

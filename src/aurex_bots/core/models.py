@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Annotated, Literal, Self
@@ -146,6 +146,16 @@ class BotSignalsConfig(DomainModel):
     min_source_status: SourceStatus = SourceStatus.APPROVED
 
 
+_TRIAL_STAGES = frozenset({Lifecycle.DRAFT, Lifecycle.PAPER})
+
+
+class TechnicalTrial(DomainModel):
+    """Zgoda na konto paper bez bramki B2: sprawdza program, a nie strategię."""
+
+    decided_on: date
+    reason: str = Field(min_length=1)
+
+
 class BotConfig(DomainModel):
     """Konfiguracja bota (załącznik E)."""
 
@@ -160,9 +170,14 @@ class BotConfig(DomainModel):
     risk: BotRiskConfig
     signals: BotSignalsConfig = BotSignalsConfig()
     models: FrozenStrMap = Field(default_factory=lambda: MappingProxyType({}))
+    technical_trial: TechnicalTrial | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        paper_only = self.account == "paper" and self.lifecycle in _TRIAL_STAGES
+        if self.technical_trial is not None and not paper_only:
+            msg = "Próba techniczna jest możliwa tylko na koncie paper i na etapie paper"
+            raise ValueError(msg)
         if len(set(self.instruments)) != len(self.instruments):
             msg = "Instrumenty bota nie mogą się powtarzać"
             raise ValueError(msg)

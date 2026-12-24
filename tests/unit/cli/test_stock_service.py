@@ -67,6 +67,7 @@ class Site:
         argv = ["stocks", "service", *self.shared(), "--study", str(self.rig._study())]
         argv += ["--policy", str(ROOT / "config/risk-policy-stocks.yaml")]
         argv += ["--fees", str(ROOT / "config/fees/alpaca-stocks.yaml")]
+        argv += ["--catalog", str(ROOT / "config/console/strategies.yaml")]
         self.rig._bot(lifecycle)
         return BotService(build_parser().parse_args(argv), self.rig.context())
 
@@ -245,15 +246,15 @@ def test_failed_kill_says_so(site: Site) -> None:
     assert "nie ma pewności" in answer.message
 
 
-def slow_download(site: Site, meanwhile: Callable[[], object]) -> None:
-    """Pobieranie danych trwa pięć minut, a ``meanwhile`` dzieje się na jego początku."""
+def slow_download(site: Site, meanwhile: Callable[[], object], *, request_s: float = 60) -> None:
+    """Pobieranie danych trwa kilka minut, a ``meanwhile`` dzieje się na jego początku."""
     pending = [meanwhile]
 
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v2/stocks/bars":
             if pending:
                 pending.pop()()
-            site.rig.time.sleep(60)
+            site.rig.time.sleep(request_s)
         return LiveAlpaca.handle(site.rig.alpaca, request)
 
     site.rig.alpaca.handle = handle  # type: ignore[method-assign]
@@ -273,6 +274,31 @@ def test_kill_works_in_the_middle_of_a_long_download(site: Site) -> None:
     assert (site.rig.now() - asked_at).total_seconds() > 240  # pobieranie trwało dalej
     assert site.rig.alpaca.positions == {}
     assert site.rig.alpaca.suspended
+
+
+def test_release_interrupts_the_download_instead_of_expiring(site: Site) -> None:
+    names: list[str] = []
+    ask = lambda: names.append(site.send(ControlAction.RELEASE, signed=True))  # noqa: E731
+    slow_download(site, ask, request_s=30)
+    assert site.ask(ControlAction.START, signed=True).status is ResultStatus.DONE
+    site.run()
+
+    answer = site.answer(names[0])
+    assert answer.status is ResultStatus.DONE, answer.message
+    assert "Bot wraca do pracy" in answer.message
+    site.run(60)
+    assert site.view.state is RunState.RUNNING
+    assert site.view.blocks == ()
+
+
+def test_stop_interrupts_the_download(site: Site) -> None:
+    names: list[str] = []
+    slow_download(site, lambda: names.append(site.send(ControlAction.STOP)))
+    site.ask(ControlAction.START, signed=True)
+    site.run()
+
+    assert site.answer(names[0]).status is ResultStatus.DONE
+    assert site.view.state is RunState.STOPPED
 
 
 def test_kill_sent_when_alpaca_is_silent_works_when_it_returns(site: Site) -> None:

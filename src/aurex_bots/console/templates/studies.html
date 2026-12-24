@@ -34,7 +34,7 @@
     {% for r in lab.runs %}
     <li>
       <div><strong>{{ r.study }}</strong> {{ pill("good", "zakończone") if r.ok else pill("critical", "nie udało się") }}<br>
-      <span class="muted">{{ r.started_at|local }}</span><br>{{ r.message }}</div>
+      <span class="muted">{{ r.started_at|day if r.started_at == r.finished_at else r.started_at|local }}</span><br>{{ r.message }}</div>
       {% if r.report %}<a class="button" href="/reports/{{ r.report }}">Raport</a>{% endif %}
     </li>
     {% endfor %}

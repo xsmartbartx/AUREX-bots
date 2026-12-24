@@ -71,7 +71,7 @@ def cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
     diagnostic = args.diagnostic_risk_pct is not None
     if diagnostic:
         config = config.model_copy(update={"risk_per_trade_pct": args.diagnostic_risk_pct})
-    with StockStore(args.history) as store:
+    with StockStore(args.history, read_only=True) as store:
         panel, notes = load_panel(config, store)
         unlisted = {a.symbol for a in store.assets() if not a.active}
     market = stock_market(config, panel, load_fee_schedule(args.fees))

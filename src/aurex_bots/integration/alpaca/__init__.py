@@ -12,6 +12,7 @@ from aurex_bots.integration.alpaca.http import (
     PAPER_URL,
     AlpacaHttp,
     AlpacaKeys,
+    is_paper_key,
     read_keys,
     save_keys,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "CorporateAction",
     "OrderTicket",
     "StockBar",
+    "is_paper_key",
     "read_keys",
     "save_keys",
 ]

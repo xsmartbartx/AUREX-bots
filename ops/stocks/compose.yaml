@@ -1,14 +1,19 @@
-# Bot na akcje i jego strażnik na serwerze aarch64, konto paper. Opis: docs/stocks.md.
+# Bot na akcje, strażnik, konsola i program badań na serwerze aarch64. Opis: docs/stocks.md.
 #
-# Żaden port nie jest otwarty, bot i strażnik tylko pytają Alpakę. Zapisują wyłącznie w wolumenie
-# "data": dziennik, zlecenia i kanał między nimi.
+# Tylko konto paper. Na zewnątrz kontenera wychodzi jeden port, konsoli, i tylko na 127.0.0.1.
+# Kto ma do czego dostęp:
 #
-# Kluczy Alpaki i sekretów alertów nie ma w obrazie ani w zmiennych. Katalogi secrets/* tworzy
-# właściciel na serwerze, z plikami o prawach 600 należącymi do użytkownika 10001.
+#                     klucze  skrót hasła  klucz publ.  data  view    inbox   console  lab    sieć
+#   bot, watchdog     odczyt  -            odczyt       zapis zapis   odczyt  -        -      Alpaca
+#   console           -       odczyt       -            -     odczyt  zapis   zapis    odczyt bez wyjścia
+#   lab               -       -            -            -     -       odczyt  -        zapis  brak
+#
+# Kluczy i hasła nie ma w obrazie ani w zmiennych. Właściciel wpisuje je przez setup.sh.
 name: aurex-bots
 
 x-program: &program
   image: aurex-bots:local
+  pull_policy: never
   platform: linux/arm64
   init: true
   restart: unless-stopped
@@ -17,13 +22,15 @@ x-program: &program
   stop_grace_period: 2m
   user: "10001:10001"
   read_only: true
+  tmpfs: ["/tmp:size=16m,mode=1777"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   pids_limit: 64
-  cpus: 0.5
-  # Zapas na pełną listę spółek z Alpaki: przy 12 tys. bot dotknął 512 MB (docs/stocks.md).
-  mem_limit: 768m
-  memswap_limit: 768m
+  cpus: 0.25
+  mem_limit: 256m
+  memswap_limit: 256m
+  # Gdy serwerowi zabraknie pamięci, system zamyka najpierw te programy, a nie platformę.
+  oom_score_adj: 500
   logging:
     driver: json-file
     options: { max-size: 10m, max-file: "5" }
@@ -31,20 +38,122 @@ x-program: &program
 services:
   bot:
     <<: *program
-    command: [stocks, run, --secrets, /run/aurex/alpaca]
-    volumes:
+    command:
+      - stocks
+      - service
+      - --secrets=/run/aurex/alpaca
+      - --requests=/var/lib/aurex/inbox
+      - --view=/var/lib/aurex/view
+      - --control-key=/run/aurex/control
+    cpus: 0.5
+    # Zapas na pełną listę spółek z Alpaki: przy 12 tys. bot dotknął 512 MB (docs/stocks.md).
+    mem_limit: 768m
+    memswap_limit: 768m
+    networks: [alpaca]
+    volumes: &trading
       - data:/app/data
+      - view:/var/lib/aurex/view
+      - inbox:/var/lib/aurex/inbox:ro
       - ./secrets/alpaca:/run/aurex/alpaca:ro
+      - ./secrets/control:/run/aurex/control:ro
 
   watchdog:
     <<: *program
-    command: [stocks, watchdog, --secrets, /run/aurex/alpaca]
-    cpus: 0.25
-    mem_limit: 256m
-    memswap_limit: 256m
+    command:
+      - stocks
+      - watchdog
+      - --secrets=/run/aurex/alpaca
+      - --requests=/var/lib/aurex/inbox
+      - --view=/var/lib/aurex/view
+      - --control-key=/run/aurex/control
+    networks: [alpaca]
+    volumes: *trading
+
+  console:
+    <<: *program
+    command:
+      - console
+      - run
+      - --host=0.0.0.0
+      - --url=http://127.0.0.1:8090
+      - --login=/run/aurex/login
+      - --home=/var/lib/aurex/console
+      - --requests=/var/lib/aurex/inbox
+      - --view=/var/lib/aurex/view
+      - --lab=/var/lib/aurex/lab
+      - --kill-command=/opt/aurex-bots/kill.sh
+      - --password-command=/opt/aurex-bots/setup.sh password
+    stop_grace_period: 10s
+    networks: [console]
+    ports: ["127.0.0.1:8090:8090"]
     volumes:
-      - data:/app/data
-      - ./secrets/alpaca:/run/aurex/alpaca:ro
+      - view:/var/lib/aurex/view:ro
+      - inbox:/var/lib/aurex/inbox
+      - console:/var/lib/aurex/console
+      - lab:/var/lib/aurex/lab:ro
+      - ./secrets/login:/run/aurex/login:ro
+
+  lab:
+    <<: *program
+    command:
+      - stocks
+      - lab
+      - --requests=/var/lib/aurex/inbox
+      - --lab=/var/lib/aurex/lab
+      - --history=/var/lib/aurex/history/history.duckdb
+      - --memory-mb=2048
+    stop_grace_period: 30s
+    cpus: 1
+    # Badanie oddaje procesor każdemu innemu programowi, który go potrzebuje.
+    cpu_shares: 64
+    mem_limit: 2048m
+    memswap_limit: 2048m
+    oom_score_adj: 1000
+    network_mode: none
+    volumes:
+      - lab:/var/lib/aurex/lab
+      - inbox:/var/lib/aurex/inbox:ro
+      - ./history:/var/lib/aurex/history:ro
+
+  # Jednorazowo, przez setup.sh: klucze i hasło wpisuje właściciel.
+  setup:
+    <<: *program
+    profiles: [setup]
+    restart: "no"
+    networks: [alpaca]
+    volumes:
+      - ./secrets/alpaca:/run/aurex/alpaca
+      - ./secrets/login:/run/aurex/login
+      - ./secrets/control:/run/aurex/control
+
+  # Jednorazowo, przez backup.sh: kopia dzienników na wyjście, bez kluczy i bez sieci.
+  backup:
+    <<: *program
+    profiles: [setup]
+    restart: "no"
+    network_mode: none
+    entrypoint: [tar, --create, --gzip, --file=-, --directory=/copy, .]
+    command: []
+    volumes:
+      - data:/copy/data:ro
+      - console:/copy/console:ro
+      - lab:/copy/lab:ro
+
+networks:
+  alpaca:
+  console:
+    # Bez tłumaczenia adresów odpowiedzi z internetu nie wracają, więc konsola nic nie wyśle.
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
 
 volumes:
   data:
+  view:
+  console:
+  lab:
+  # Skrzynka próśb w pamięci, wspólna dla kontenerów: zapełniona nie zajmie dysku serwera.
+  inbox:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=2m,nr_inodes=1000,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec

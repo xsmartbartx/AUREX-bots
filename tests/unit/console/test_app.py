@@ -375,8 +375,11 @@ def test_answers_are_shown_next_to_the_request(owner: Browser) -> None:
         message="Konto jest puste <b>",
         at=f.NOW,
     )
-    ResultBox(owner.path / "view" / "results").answer(answer)
+    box = ResultBox(owner.path / "view" / "results")
+    box.answer(answer.model_copy(update={"status": ResultStatus.ACCEPTED, "message": "w drodze"}))
+    box.answer(answer)
     page = owner.get("/control")
+    assert "w drodze" not in page  # zostaje tylko ostatnia odpowiedź programu
     assert "Konto jest puste &lt;b&gt;" in page
     owner.submit("/control/pause")
     owner.wait(minutes=3)

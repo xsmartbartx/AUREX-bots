@@ -805,6 +805,7 @@ def _add_stocks(groups: Any) -> None:
         command.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
         command.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
         command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY, help="reguły")
+        command.add_argument("--catalog", type=Path, default=Path("config/console/strategies.yaml"))
         command.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
         command.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
         command.add_argument("--seconds", type=float, help="domyślnie bez końca")

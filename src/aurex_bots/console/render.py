@@ -45,6 +45,10 @@ def local(at: datetime) -> str:
     return f"{at.astimezone(WARSAW):%d.%m.%Y %H:%M:%S}"
 
 
+def day(at: datetime) -> str:
+    return f"{at.astimezone(WARSAW):%d.%m.%Y}"
+
+
 def minute(at: datetime) -> str:
     return f"{at.astimezone(WARSAW):%d.%m %H:%M}"
 
@@ -224,7 +228,13 @@ def templates() -> Environment:
         lstrip_blocks=True,
     )
     env.filters.update(
-        number=number, signed=signed, quantity=quantity, local=local, minute=minute, ago=ago
+        number=number,
+        signed=signed,
+        quantity=quantity,
+        local=local,
+        day=day,
+        minute=minute,
+        ago=ago,
     )
     return env
 

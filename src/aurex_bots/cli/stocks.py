@@ -20,6 +20,7 @@ from aurex_bots.integration.alpaca import (
     AlpacaError,
     AlpacaKeys,
     AlpacaTradingClient,
+    is_paper_key,
     read_keys,
     save_keys,
 )
@@ -43,7 +44,6 @@ _LEVEL = {
     KillSwitchLevel.FLATTEN: "pozycje zamknięte, konto wstrzymane",
 }
 #: Klucze konta na prawdziwe pieniądze zaczynają się inaczej.
-_PAPER_KEY_PREFIX = "PK"
 _UNAUTHORIZED = 401
 #: Wyłącznik nie czeka na zajęty plik bota dłużej niż tyle.
 _TELL_BOT_S = 1.0
@@ -76,15 +76,15 @@ def key_hint(args: argparse.Namespace, error: Exception) -> str | None:
 def cmd_stocks_keys(args: argparse.Namespace, ctx: Context) -> int:
     """Pyta o klucze konta paper, sprawdza je i dopiero wtedy zapisuje na dysku."""
     ctx.echo("Wklej klucze z ramki API Keys na koncie Paper. Na ekranie nic się nie pokaże.")
-    key_id = ctx.ask_secret("Key ID, zaczyna się od PK: ").strip()
-    if not key_id.startswith(_PAPER_KEY_PREFIX):
+    key_id = SecretStr(ctx.ask_secret("Key ID, zaczyna się od PK: ").strip())
+    if not is_paper_key(key_id):
         ctx.echo("To nie jest Key ID konta paper, bo nie zaczyna się od PK. Nic nie zapisano.")
         return 1
     secret_key = ctx.ask_secret("Secret: ").strip()
     if not secret_key:
         ctx.echo("Secret jest pusty. Nic nie zapisano.")
         return 1
-    keys = AlpacaKeys(SecretStr(key_id), SecretStr(secret_key))
+    keys = AlpacaKeys(key_id, SecretStr(secret_key))
     try:
         account = ctx.trading_factory(keys).account()
     except AlpacaApiError as exc:

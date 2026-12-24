@@ -48,6 +48,11 @@ bad=0
 docker=$(docker version --format '{{.Server.Version}}')
 [ "${docker%%.*}" -ge 28 ] && fine "Docker $docker" || problem "Docker $docker, potrzebny co najmniej 28"
 [ "$(uname -m)" = aarch64 ] && fine "procesor aarch64" || problem "procesor $(uname -m)"
+# Z SELinuksem w Dockerze kontenery nie odczytałyby katalogów secrets i history.
+case "$(docker info --format '{{.SecurityOptions}}')" in
+*name=selinux*) problem "Docker wymusza SELinux" ;;
+*) fine "Docker nie wymusza SELinuksa" ;;
+esac
 memory=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
 [ "$memory" -ge 2560 ] && fine "wolna pamięć $memory MB" || problem "wolna pamięć $memory MB, potrzeba 2560"
 disk=$(df --output=avail -m /var/lib | tail -1 | tr -d ' ')

@@ -10,6 +10,7 @@ if [ -n "$(docker compose ps --quiet --status running --status restarting)" ]; t
 fi
 mkdir -p backups
 file="backups/$(date -u +%Y%m%d-%H%M%S).tar.gz"
+trap 'rm -f "$file.part"' EXIT
 docker compose run --rm --no-deps -T backup </dev/null >"$file.part"
 gzip --test "$file.part"
 tar --list --gzip --file "$file.part" >/dev/null

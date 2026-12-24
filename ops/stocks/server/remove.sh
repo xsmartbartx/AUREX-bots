@@ -31,5 +31,5 @@ done
 run sudo rm -rf /opt/aurex-bots/secrets
 run rm -rf /opt/aurex-bots/releases /opt/aurex-bots/history
 run rm -f release release.previous compose.yaml \
-    kill.sh setup.sh start.sh activate.sh rollback.sh backup.sh
+    kill.sh setup.sh start.sh activate.sh rollback.sh backup.sh platform.sh
 echo "Zostały kopie: /opt/aurex-bots/backups"

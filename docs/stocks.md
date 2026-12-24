@@ -197,9 +197,9 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 
 ## Co dalej
 
-1. Pobranie historii od 2016 r. do DuckDB komendą `stocks history` (kod gotowy, czeka na klucze) i
-   przegląd nazw kandydatów. Potem kontrola kilku znanych splitów i dywidend.
-2. Badanie komendą `stocks backtest`, dopiero po przeglądzie nazw kandydatów. Karta, ocena i raport
+1. Historia od 2016 r. w DuckDB (`stocks history`): pobrana 23.12.2026, 7963 symbole. Przegląd
+   nazw i kontrola znanych splitów i dywidend zrobione przed pierwszym wynikiem.
+2. Badanie komendą `stocks backtest`. Karta, ocena i raport
    są gotowe. Do progów doszło porównanie z trzymaniem SPY, bo na rosnącym rynku zarabia prawie
    wszystko.
 3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):

@@ -42,7 +42,9 @@ universe:
     - '\bLeverage Shares\b'
     - '\b(Bitcoin|Ethereum|Ether|Gold|Silver) (Mini )?Trust\b'
     - '(^|\s)-?[123](\.\d+)?X\b'
-  excluded_symbols: []         # uzupełniane po przeglądzie nazw, zawsze przed pierwszym wynikiem
+  # Przegląd 662 nazw bez cen, 24.12.2026, przed pierwszym wynikiem. AABA to Altaba: po sprzedaży
+  # Yahoo w czerwcu 2017 fundusz zamknięty z akcjami Alibaby, w danych bez nazwy.
+  excluded_symbols: [AABA]
 execution:
   entry_limit_pct: 1
   stop_extra_bps: 20

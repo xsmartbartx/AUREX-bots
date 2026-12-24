@@ -30,7 +30,12 @@ Liczby, które czyta program: [`config/research/stocks-2026-12.yaml`](../../conf
   tej spółki w badaniu zabraknie; raport poda, ile spółek z koszyka jest dziś nienotowanych.
 - **Bez ETF-ów, not i funduszy.** Alpaca nie oznacza ich osobnym polem, więc rozpoznaje je lista
   wzorców nazw z pliku badania. Po pobraniu danych przejrzę nazwy kandydatów, bez cen i zwrotów, i
-  dopiszę przeoczone symbole do pliku przed pierwszym backtestem.
+  dopiszę przeoczone symbole do pliku przed pierwszym backtestem. Przegląd z 24.12.2026: z 662 nazw
+  odpada tylko AABA (Altaba, od 2017 fundusz zamknięty). Wzorce odrzuciły też trzy małe spółki
+  z „Vanguard” i „WisdomTree” w nazwie (AVD, VGES, WT); nie poprawiam tego, bo na 200
+  najpłynniejszych nie mają szans.
+- **Kontrola danych, 24.12.2026:** dziesięć znanych splitów (m.in. NVDA 10:1, AMZN 20:1, GE 1:8) i
+  sześć znanych dywidend zgadza się z korektami w danych. Ostatni dzień w bazie to 19.12.2025.
 - Zmiana symbolu nie przerywa historii (FB i META to jedna spółka). Gdy ta sama historia przyjdzie
   pod dwoma symbolami, zostaje dłuższa.
 - Splity i dywidendy odczytuję z porównania cen surowych ze skorygowanymi. Wydzielenie spółki

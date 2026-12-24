@@ -32,5 +32,6 @@ correlation_groups:
   liberty-global: ["LBTYA.ALPACA", "LBTYK.ALPACA"]
   news-corp: ["NWS.ALPACA", "NWSA.ALPACA"]
   paramount: ["VIAC.ALPACA", "VIACA.ALPACA"]
+  shell: ["RDS/A.ALPACA", "RDS/B.ALPACA"]
   under-armour: ["UA.ALPACA", "UAA.ALPACA"]
   zillow: ["Z.ALPACA", "ZG.ALPACA"]

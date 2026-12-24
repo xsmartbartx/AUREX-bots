@@ -30,6 +30,12 @@ class AuditLog:
         self._path = path
         self._bot_id = bot_id
         self._clock = clock
+        self._write_error = self._read_error = ""
+
+    @property
+    def trouble(self) -> str:
+        """Dlaczego ostatni zapis albo odczyt się nie udał."""
+        return self._write_error or self._read_error
 
     def record(
         self, action: str, detail: str = "", *, actor: str = ACTOR, request_id: str | None = None
@@ -46,15 +52,23 @@ class AuditLog:
                     occurred_at=self._clock.now(),
                     body=body,
                 )
-        except (AurexBotsError, sqlite3.Error, OSError):
+        except (AurexBotsError, sqlite3.Error, OSError) as exc:
+            self._write_error = str(exc)
             return False
+        self._write_error = ""
         return True
 
     def entries(self, limit: int) -> list[AuditEntry]:
+        """Od najnowszego; pusta lista, gdy pliku nie da się odczytać."""
+        self._read_error = ""
         if not self._path.is_file():
             return []
-        with Ledger(self._path, self._clock) as ledger:
-            events = ledger.latest(EventKind.AUDIT, bot_id=self._bot_id, limit=limit)
+        try:
+            with Ledger(self._path, self._clock) as ledger:
+                events = ledger.latest(EventKind.AUDIT, bot_id=self._bot_id, limit=limit)
+        except (AurexBotsError, sqlite3.Error, OSError) as exc:
+            self._read_error = str(exc)
+            return []
         return [
             AuditEntry(
                 e.occurred_at,

@@ -95,7 +95,7 @@
       <span class="name">{{ limit.name }}</span>
       <span class="value">{{ limit.used|quantity }} z {{ limit.limit|quantity }}{{ limit.unit }}</span>
       <svg class="meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6"/><rect class="fill" width="{{ [share, 100]|min|round(1) }}" height="6"/></svg>
-      {% if share >= 60 %}<strong class="state">{{ "przekroczony" if share > 100 else "blisko limitu" }}</strong>{% endif %}
+      {% if share >= 80 %}<strong class="state">{{ "przekroczony" if share > 100 else "blisko limitu" }}</strong>{% endif %}
     </li>
     {% endfor %}
   </ul>

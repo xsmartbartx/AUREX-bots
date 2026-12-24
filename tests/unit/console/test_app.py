@@ -12,6 +12,8 @@ import pytest
 from starlette.testclient import TestClient
 
 from aurex_bots.console.app import Console, ConsoleSettings
+from aurex_bots.console.reading import EquityPoint
+from aurex_bots.console.render import equity_chart
 from aurex_bots.control import (
     BOT_VIEW,
     LAB_VIEW,
@@ -354,6 +356,25 @@ def test_broken_audit_stops_a_start_but_not_a_kill(
     assert "dzienniku audytu" in owner.submit("/control/start", 503, password=PHRASE)
     owner.submit("/control/kill")
     assert [r.action for r in owner.sent] == [ControlAction.KILL]
+    page = owner.get("/control")
+    assert "czekam na odpowiedź" in page  # wyłącznik jest na liście mimo braku wpisu
+    assert "Dziennik audytu nie działa: disk full" in page
+
+
+def test_damaged_audit_does_not_hide_the_requests(owner: Browser) -> None:
+    owner.submit("/control/kill")
+    (owner.path / "home" / "audit.sqlite").write_bytes(b"to nie jest baza" * 100)
+    page = owner.get("/control")
+    assert "czekam na odpowiedź" in page
+    assert "Dziennik audytu nie działa" in page
+    assert 'class="notice critical"' in owner.get("/audit")
+
+
+def test_requests_from_before_a_restart_come_from_the_audit(owner: Browser) -> None:
+    owner.submit("/control/pause")
+    for file in (owner.path / "inbox").iterdir():
+        file.unlink()
+    assert owner.get("/control").count("czekam na odpowiedź") == 1
 
 
 def test_failed_kill_points_to_the_terminal(browser: Browser) -> None:
@@ -479,3 +500,15 @@ def test_report_is_shown_safely(owner: Browser) -> None:
     assert "&lt;script&gt;x" in page
     for name in ("brak.md", "..%2Fsecret.md", ".md", "stocks.txt"):
         owner.get(f"/reports/{name}", 404)
+
+
+@pytest.mark.parametrize("equity", [99_000, 1_000_000, 12_345_678])
+def test_chart_labels_fit_on_a_phone(equity: int) -> None:
+    points = [
+        EquityPoint(f.NOW + timedelta(days=i), Decimal(equity) * (100 + i) / 100) for i in range(3)
+    ]
+    chart = equity_chart(points)
+    assert chart is not None
+    # Na telefonie podpis ma 20 px, a cyfra tej czcionki najwyżej 0,57 wysokości.
+    assert all(len(text) * 0.57 * 20 <= chart.left - 8 for _, text in chart.ticks)
+    assert chart.line.startswith(f"M{chart.left}")

@@ -67,7 +67,9 @@ def ago(delta: timedelta) -> str:
 # --- wykres kapitału ----------------------------------------------------------------------------
 
 _WIDTH, _HEIGHT = 720, 220
-_LEFT, _RIGHT, _TOP, _BOTTOM = 64, 12, 12, 26
+_RIGHT, _TOP, _BOTTOM = 12, 14, 26
+#: Na telefonie podpisy mają 20 px, a cyfra jest szeroka na nieco ponad pół wysokości.
+_DIGIT, _GAP_LEFT = 11.5, 12
 _TICKS = 4
 
 
@@ -82,9 +84,9 @@ class Chart:
     end: tuple[float, float]
     #: Punkty dla podpowiedzi pod kursorem.
     points: str
+    left: int
     width: int = _WIDTH
     height: int = _HEIGHT
-    left: int = _LEFT
     right: int = _WIDTH - _RIGHT
     bottom: int = _HEIGHT - _BOTTOM
     top: int = _TOP
@@ -99,10 +101,12 @@ def equity_chart(points: Sequence[EquityPoint]) -> Chart | None:
     low, high = min(ticks[0], *values), max(ticks[-1], *values)
     start, span = points[0].at, (points[-1].at - points[0].at).total_seconds()
     floor = _HEIGHT - _BOTTOM
+    labels = [number(t, 0) for t in ticks]
+    left = int(max(map(len, labels)) * _DIGIT) + _GAP_LEFT
 
     def x(at: datetime) -> float:
         share = (at - start).total_seconds() / span
-        return round(_LEFT + share * (_WIDTH - _LEFT - _RIGHT), 1)
+        return round(left + share * (_WIDTH - left - _RIGHT), 1)
 
     def y(value: float) -> float:
         return round(floor - (value - low) / (high - low) * (floor - _TOP), 1)
@@ -116,11 +120,12 @@ def equity_chart(points: Sequence[EquityPoint]) -> Chart | None:
     return Chart(
         line=line,
         area=f"{line} L{spots[-1][0]} {floor} L{spots[0][0]} {floor} Z",
-        ticks=tuple((y(t), number(t, 0)) for t in ticks),
+        ticks=tuple((y(t), text) for t, text in zip(ticks, labels, strict=True)),
         first=minute(points[0].at),
         last=minute(points[-1].at),
         end=spots[-1],
         points=json.dumps(rows, ensure_ascii=False, separators=(",", ":")),
+        left=left,
     )
 
 

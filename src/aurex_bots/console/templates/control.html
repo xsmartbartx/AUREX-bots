@@ -19,6 +19,7 @@
 </ul>
 <section class="card">
   <h2>Ostatnie prośby</h2>
+  {% if audit_trouble %}<p class="notice critical" role="alert">Dziennik audytu nie działa: {{ audit_trouble }}. Pauza, zatrzymanie i wyłącznik działają dalej, a start, zdjęcie blokady i badania nie.</p>{% endif %}
   {% if sent %}
   <ul class="log">
     {% for e in sent %}

@@ -27,7 +27,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from aurex_bots.console.audit import ACTOR, AuditLog
+from aurex_bots.console.audit import ACTOR, AuditEntry, AuditLog
 from aurex_bots.console.catalog import load_catalog
 from aurex_bots.console.reading import History
 from aurex_bots.console.render import STATIC, equity_chart, markdown, templates
@@ -358,7 +358,7 @@ class Console:
         return self._html("report.html", session, report=text)
 
     def _audit_page(self, _request: Request, session: Session) -> Response:
-        entries, problem = self._audit.entries(300), self._audit.problem()
+        entries, problem = self._audit.entries(300), self._audit.problem() or self._audit.trouble
         return self._html("audit.html", session, entries=entries, problem=problem)
 
     # --- prośby ----------------------------------------------------------------------------
@@ -369,17 +369,30 @@ class Console:
         for box in self._results:
             for result in box.results():
                 answers.setdefault(result.request_id, {})[result.source] = result
-        sent = [e for e in self._audit.entries(100) if e.request_id is not None][:10]
         return self._html(
             "control.html",
             session,
             bot=self._bot_view(),
             actions=ACTIONS,
-            sent=sent,
+            sent=self._sent()[:10],
             answers=answers,
+            audit_trouble=self._audit.trouble,
             late_before=self._clock.now() - _LATE_ANSWER,
             RunState=RunState,
         )
+
+    def _sent(self) -> list[AuditEntry]:
+        """Prośby od najnowszej. Lista nie zależy od audytu, bo wyłącznik działa także bez niego.
+
+        Audyt dodaje tylko te starsze, które zniknęły ze skrzynki po restarcie serwera.
+        """
+        found = {e.request_id: e for e in self._audit.entries(100) if e.request_id is not None}
+        for target in (self._settings.bot_id, LAB_TARGET):
+            for request in self._requests.waiting(target):
+                found[request.request_id] = AuditEntry(
+                    request.issued_at, request.actor, *_described(request), request.request_id
+                )
+        return sorted(found.values(), key=lambda e: e.at, reverse=True)
 
     def _confirm(self, request: Request, session: Session) -> Response:
         return self._confirm_page(_asked(request), session, "")
@@ -445,10 +458,7 @@ class Console:
 
     def _send(self, request: ControlRequest, *, needs_audit: bool = False) -> bool:
         """Bez wpisu w audycie przechodzi tylko to, co zmniejsza ryzyko."""
-        title = "Badanie" if request.study else ACTIONS[request.action].title
-        detail = request.study or ""
-        if request.drawdown_consent is not None:
-            detail = f"zgoda na spadek {request.drawdown_consent}%"
+        title, detail = _described(request)
         saved = self._audit.record(title, detail, request_id=request.request_id)
         if not saved and needs_audit:
             return False
@@ -522,6 +532,15 @@ async def _read_form(request: Request) -> Form:
         return dict(parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=10))
     except (ValueError, ClientDisconnect) as exc:
         raise HTTPException(HTTPStatus.BAD_REQUEST, "Nieczytelny formularz.") from exc
+
+
+def _described(request: ControlRequest) -> tuple[str, str]:
+    """Nazwa i szczegóły prośby, takie same na liście próśb i w audycie."""
+    if request.study:
+        return "Badanie", request.study
+    consent = request.drawdown_consent
+    detail = "" if consent is None else f"zgoda na spadek {consent}%"
+    return ACTIONS[request.action].title, detail
 
 
 def _asked(request: Request) -> ControlAction:

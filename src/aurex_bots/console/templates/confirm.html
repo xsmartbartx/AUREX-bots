@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "parts.html" import blocks_list %}
+{% block title %}{{ page.title }}{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{{ page.title }}</h1>
+  {% if error %}<p class="notice critical" role="alert">{{ error }}</p>{% endif %}
+  <p>{{ page.effect }}</p>
+  {% if action.value == "release" and blocks %}{{ blocks_list(blocks) }}{% endif %}
+  {% if signed and locked_until %}
+  <p class="notice warning">Za dużo błędnych haseł. Akcje z hasłem wrócą {{ locked_until|local }}. Pauza i wyłącznik działają bez hasła.</p>
+  <p><a class="button" href="/control">Wróć</a></p>
+  {% else %}
+  <form method="post" action="/control/{{ action.value }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    {% if consent %}
+    <input type="hidden" name="consent" value="{{ consent }}">
+    <label class="check"><input type="checkbox" name="agreed" value="yes" required>
+      Kapitał jest o {{ consent|replace(".", ",") }}% niższy niż szczyt. Zgadzam się handlować dalej i liczyć limit spadku od dzisiejszego kapitału.</label>
+    {% endif %}
+    {% if signed %}
+    <label for="password">Hasło konsoli</label>
+    <input type="text" name="username" value="właściciel" autocomplete="username" hidden>
+    <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+    {% endif %}
+    <button class="button {{ page.tone if page.tone != 'neutral' else 'primary' }}">{{ page.button }}</button>
+    <a class="button" href="/control">Wróć</a>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

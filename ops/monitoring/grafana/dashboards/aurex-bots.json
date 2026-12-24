@@ -1,0 +1,885 @@
+{
+  "uid": "aurex-bots",
+  "title": "AUREX Bots",
+  "tags": [
+    "aurex"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "refresh": "10s",
+  "schemaVersion": 41,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "bot",
+        "label": "Bot",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "aurex-prometheus"
+        },
+        "query": {
+          "query": "label_values(aurex_updated_timestamp_seconds, bot)",
+          "refId": "bot"
+        },
+        "refresh": 2,
+        "sort": 1
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Bot",
+      "description": "Czy bot podał wskaźniki w ostatnich 30 sekundach",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "(time() - max(aurex_updated_timestamp_seconds{bot=\"$bot\",role=\"bot\"}) < bool 30) or vector(0)",
+          "legendFormat": "",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NIE DZIAŁA",
+                  "color": "#c4314b",
+                  "index": 0
+                },
+                "1": {
+                  "text": "działa",
+                  "color": "#1a7f4b",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Strażnik",
+      "description": "Czy strażnik podał wskaźniki w ostatnich 30 sekundach",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "(time() - max(aurex_updated_timestamp_seconds{bot=\"$bot\",role=\"watchdog\"}) < bool 30) or vector(0)",
+          "legendFormat": "",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NIE DZIAŁA",
+                  "color": "#c4314b",
+                  "index": 0
+                },
+                "1": {
+                  "text": "działa",
+                  "color": "#1a7f4b",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Blokada",
+      "description": "Najwyższy poziom kill switcha według bota i strażnika",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "max(aurex_kill_switch_level{bot=\"$bot\"})",
+          "legendFormat": "",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "brak",
+                  "color": "#1a7f4b",
+                  "index": 0
+                },
+                "1": {
+                  "text": "bot wstrzymany",
+                  "color": "#c77700",
+                  "index": 1
+                },
+                "2": {
+                  "text": "konto wstrzymane",
+                  "color": "#c4314b",
+                  "index": 2
+                },
+                "3": {
+                  "text": "zamknięcie pozycji",
+                  "color": "#c4314b",
+                  "index": 3
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Kapitał",
+      "description": "Gotówka i pozycja po bieżącej cenie",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 11,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_equity{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: USD",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Wynik dnia",
+      "description": "Zmiana kapitału od północy UTC, razem z opłatami",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_equity{bot=\"$bot\",role=\"bot\"} - aurex_day_start_equity{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: USD",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#c4314b",
+                "value": null
+              },
+              {
+                "color": "#1a7f4b",
+                "value": 0
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Pozycja",
+      "description": "Wartość pozycji po bieżącej cenie",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_exposure{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: USD",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Kapitał",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 16,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_equity{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "kapitał",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "suffix: USD",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Wykorzystanie limitów",
+      "description": "100% oznacza, że zadziała limit z polityki ryzyka",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_limit_used_ratio{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "{{limit}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1a7f4b",
+                "value": null
+              },
+              {
+                "color": "#c77700",
+                "value": 0.6
+              },
+              {
+                "color": "#c4314b",
+                "value": 0.9
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Pozycja",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_exposure{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "wartość pozycji",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "suffix: USD",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Koszty od startu bota",
+      "description": "Poślizg liczony od środka rynku w chwili złożenia zlecenia, a dla stop-lossa od jego progu",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_fees_total{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "opłaty",
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_slippage_cost{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "poślizg",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "suffix: USD",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Średni poślizg od startu",
+      "description": "W punktach bazowych obrotu; 1 pb = 0,01%",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_slippage_cost{bot=\"$bot\",role=\"bot\"} / (aurex_traded_notional_total{bot=\"$bot\",role=\"bot\"} > 0) * 10000",
+          "legendFormat": "poślizg",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "suffix: pb",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Świeżość cen i puls",
+      "description": "Strażnik wstrzymuje konto po 60 s ciszy",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 19,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_quote_age_seconds{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "wiek ceny u bota",
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_bot_silence_seconds{bot=\"$bot\",role=\"watchdog\"}",
+          "legendFormat": "cisza bota u strażnika",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Kłopoty w ostatniej godzinie",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 19,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "sum(increase(aurex_stream_disconnects_total{bot=\"$bot\"}[1h]))",
+          "legendFormat": "zerwane połączenia",
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "sum(increase(aurex_api_errors_total{bot=\"$bot\",role=\"bot\"}[1h]))",
+          "legendFormat": "błędy API",
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_order_rejections_in_row{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "odrzucone z rzędu",
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "max(aurex_mismatch{bot=\"$bot\",role=\"bot\"})",
+          "legendFormat": "rozbieżność z giełdą",
+          "instant": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "sum(aurex_alert_channel_failing{bot=\"$bot\"})",
+          "legendFormat": "niedziałające kanały alertów",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Akcje: pozycje i brak stop-lossa",
+      "description": "Liczba otwartych pozycji i tych, które w czasie sesji nie mają pełnego stop-lossa",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "aurex-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_open_positions{bot=\"$bot\",role=\"bot\"}",
+          "legendFormat": "pozycje",
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "aurex-prometheus"
+          },
+          "expr": "aurex_unprotected_positions{bot=\"$bot\",role=\"watchdog\"}",
+          "legendFormat": "bez stop-lossa",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    }
+  ]
+}

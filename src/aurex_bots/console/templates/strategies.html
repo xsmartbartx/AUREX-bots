@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "parts.html" import pill %}
+{% block title %}Strategie{% endblock %}
+{% block content %}
+<h1>Strategie</h1>
+{% if catalog.none_passed %}
+<p class="notice warning">Żadna strategia nie przeszła jeszcze badania. Nie ma więc podstaw, żeby oczekiwać zysku.</p>
+{% endif %}
+<ul class="cards">
+  {% for s in catalog.strategies %}
+  <li class="card">
+    <h2>{{ s.title }}</h2>
+    <p class="muted">{{ s.name }}, {{ s.market }}, badanie z {{ s.studied_on.strftime("%d.%m.%Y") }}</p>
+    <p>{% if s.passed %}{{ pill("good", "przeszła badanie") }}{% else %}{{ pill("critical", "nie przeszła badania") }}{% endif %}
+    {% if s.name == used %}{{ pill("warning", "używana przez bota jako próba techniczna" if not s.passed else "używana przez bota") }}{% endif %}</p>
+    <p>{{ s.verdict }}</p>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

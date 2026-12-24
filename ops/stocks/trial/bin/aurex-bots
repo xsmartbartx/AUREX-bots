@@ -1,0 +1,3 @@
+#!/bin/sh
+# kill.sh woła w działającym kontenerze `aurex-bots`; w próbie też ma to trafić do atrapy.
+exec python /trial/run/launch.py "$@"

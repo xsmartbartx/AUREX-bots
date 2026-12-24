@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}Konsola{% endblock %} · AUREX Bots</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+{% if settings.sample %}
+<p class="sample">DANE PRZYKŁADOWE. To atrapa giełdy, a nie prawdziwe konto.</p>
+{% endif %}
+<header>
+  <div class="brand">
+    <strong>AUREX Bots</strong>
+    <span class="paper">konto paper</span>
+  </div>
+  {% if session %}
+  <a class="button critical" href="/control/kill">Wyłącznik</a>
+  <nav aria-label="Strony">
+    {% for name, path, text in [("panel", "/", "Panel"), ("history", "/history", "Historia"), ("strategies", "/strategies", "Strategie"), ("studies", "/studies", "Badania"), ("control", "/control", "Sterowanie"), ("audit", "/audit", "Audyt")] %}
+    <a href="{{ path }}"{% if page_name == name %} aria-current="page"{% endif %}>{{ text }}</a>
+    {% endfor %}
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <button class="link">Wyloguj</button>
+    </form>
+  </nav>
+  {% endif %}
+</header>
+<main{% block main_attributes %}{% endblock %}>
+{% block content %}{% endblock %}
+</main>
+<footer>
+  <p>Konto paper w Alpace: zlecenia na niby, bez prawdziwych pieniędzy. Wyniki z przeszłości nie gwarantują zysku.</p>
+</footer>
+</body>
+</html>

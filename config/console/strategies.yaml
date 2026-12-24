@@ -1,0 +1,72 @@
+# Strategie, które panel pokazuje właścicielowi, razem z wynikiem badania.
+#
+# `passed` wolno zmienić na true dopiero po bramce B2 (docs/validation-methodology.md). Panel sam
+# niczego tu nie ocenia.
+strategies:
+  - name: stock_momentum
+    title: Trend akcji z USA
+    market: akcje z USA
+    studied_on: 2026-12-24
+    passed: false
+    verdict: >-
+      Limit obsunięcia zatrzymał bota 10.12.2018. Kapitał 105 584 USD ze 100 000 przez prawie 9 lat,
+      a trzymanie SPY dało 343 992 USD.
+  - name: stock_pullback
+    title: Kupowanie spadków w trendzie
+    market: akcje z USA
+    studied_on: 2026-12-24
+    passed: false
+    verdict: >-
+      Strata: 82 618 USD ze 100 000. Limit obsunięcia zatrzymał bota 12.11.2018.
+  - name: stock_breakout
+    title: Wybicie na nowy szczyt
+    market: akcje z USA
+    studied_on: 2026-12-24
+    passed: false
+    verdict: >-
+      Limit obsunięcia zatrzymał bota 19.01.2023. Kapitał 120 153 USD ze 100 000 przez prawie 9 lat,
+      a trzymanie SPY dało 343 992 USD.
+  - name: time_series_momentum
+    title: Trend na BTC i ETH
+    market: krypto, spot
+    studied_on: 2026-12-21
+    passed: false
+    verdict: >-
+      Za mało transakcji (22 na BTC, 1 na ETH), żeby odróżnić przewagę od szczęścia. Trzymanie monety
+      miało lepszy stosunek zysku do ryzyka.
+  - name: donchian_trend
+    title: Trend na koszyku par
+    market: krypto, spot
+    studied_on: 2026-12-22
+    passed: false
+    verdict: Limit obsunięcia zatrzymał bota 17.01.2018. Tylko 20 transakcji.
+  - name: squeeze_breakout
+    title: Wybicie po ciszy na koszyku par
+    market: krypto, spot
+    studied_on: 2026-12-22
+    passed: false
+    verdict: Limit obsunięcia zatrzymał bota 11.05.2018. Tylko 23 transakcje.
+  - name: range_reversion
+    title: Powrót do średniej na koszyku par
+    market: krypto, spot
+    studied_on: 2026-12-22
+    passed: false
+    verdict: Wszystkie dziewięć wariantów skończyło ze stratą po kosztach.
+  - name: funding_carry
+    title: Zarobek na finansowaniu perpetuali
+    market: krypto, spot i perpetuale
+    studied_on: 2026-12-22
+    passed: false
+    verdict: Około 4% rocznie po kosztach, czyli mniej niż bony skarbowe USA w tym samym czasie.
+  - name: donchian_long_short
+    title: Trend w obie strony
+    market: krypto, perpetuale
+    studied_on: 2026-12-22
+    passed: false
+    verdict: 0,9% rocznie. Wynik wisi na kilku transakcjach, a finansowanie zjadło większość zysku.
+  - name: reversion_long_short
+    title: Powrót do średniej w obie strony
+    market: krypto, perpetuale
+    studied_on: 2026-12-22
+    passed: false
+    verdict: Brak przewagi nawet przed kosztami, 23 USD na 357 transakcjach.

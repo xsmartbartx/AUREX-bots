@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Badanie{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{{ study.title }}</h1>
+  <p>Badanie sprawdzi {{ study.variants }} wariantów na zapisanej historii i dopisze do rejestru prób te, których jeszcze w nim nie ma. Niczego nie zmieni w bocie.</p>
+  <form method="post" action="/studies/{{ study.name }}/run">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <button class="button primary">Uruchom badanie</button>
+    <a class="button" href="/studies">Wróć</a>
+  </form>
+</section>
+{% endblock %}

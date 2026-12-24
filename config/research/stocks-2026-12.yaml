@@ -1,0 +1,86 @@
+# Badanie trzech strategii na akcjach z USA.
+#
+# Odpowiada karcie docs/strategies/stock-study-2026-12.md, zapisanej przed pierwszym
+# backtestem i przed pobraniem danych. Zmiana dat, wariantów, reguł koszyka lub progów po
+# obejrzeniu wyniku to nowe badanie: nowe wersje strategii i kolejne próby.
+card: docs/strategies/stock-study-2026-12.md
+capital: 100000                # USD, tyle ma nowe konto paper
+risk_per_trade_pct: 0.5
+history_start: 2016-01-01      # sam rozbieg wskaźników
+research: { start: 2017-02-01, end: 2025-12-22 }   # dzień `end` już nie należy do okresu
+frozen: { start: 2025-12-22, end: 2026-12-22 }     # nie pobieramy go i nie oglądamy
+second_half_from: 2021-07-01
+market_symbol: SPY             # filtr rynku i punkt odniesienia; bot go nie kupuje
+universe:
+  size: 200
+  min_price: 5                 # USD, cena surowa z danego dnia
+  turnover_days: 63
+  min_history_days: 252
+  # Fundusze i noty rozpoznajemy po nazwie, bo Alpaca nie oznacza ich osobnym polem.
+  excluded_names:
+    - '\bETFs?\b'
+    - '\bETNs?\b'
+    - '\bfunds?\b'
+    - '\bindex\b'
+    - '\biShares\b'
+    - '\bSPDR\b'
+    - '\bProShares\b'
+    - '\bDirexion\b'
+    - '\bInvesco (QQQ|DB|S&P|Currency)'
+    - '\bVanguard\b'
+    - '\bVanEck\b'
+    - '\bWisdomTree\b'
+    - '\bGlobal X\b'
+    - '\bGrayscale\b'
+    - '\bGraniteShares\b'
+    - '\bYieldMax\b'
+    - '\bMicroSectors\b'
+    - '\bVelocityShares\b'
+    - '\biPath\b'
+    - '\bT-Rex\b'
+    - '\bTradr\b'
+    - '\bLeverage Shares\b'
+    - '\b(Bitcoin|Ethereum|Ether|Gold|Silver) (Mini )?Trust\b'
+    - '(^|\s)-?[123](\.\d+)?X\b'
+  # Przegląd 662 nazw bez cen, 24.12.2026, przed pierwszym wynikiem. AABA to Altaba: po sprzedaży
+  # Yahoo w czerwcu 2017 fundusz zamknięty z akcjami Alibaby, w danych bez nazwy.
+  excluded_symbols: [AABA]
+execution:
+  entry_limit_pct: 1
+  stop_extra_bps: 20
+  dividend_tax_pct: 15
+  delisting:
+    after_sessions: 5
+    haircut_pct: 1
+    failure_drop_pct: 50
+    failure_window: 63
+    failure_haircut_pct: 95
+costs:
+  half_spread_bps: 3
+  slippage: { base_bps: 5, impact_bps: 50 }
+  latency_ms: 0                # wykonanie po cenie otwarcia; opóźnienie mieści się w poślizgu
+  source: "Założenia startowe z 23.12.2026, do kalibracji na własnych wykonaniach z konta paper"
+strategies:
+  - name: stock_momentum
+    version: "0.1.0"
+    card: docs/strategies/stock-study-2026-12.md
+    base: { slots: 20, trend_days: 200, atr_days: 20, stop_atr: 4, cooldown_days: 10, lookback_days: 252, skip_days: 21, keep_multiple: 2 }
+    grid: { lookback_days: [126, 189, 252], stop_atr: [3, 4, 5] }
+  - name: stock_pullback
+    version: "0.1.0"
+    card: docs/strategies/stock-study-2026-12.md
+    base: { slots: 20, trend_days: 200, atr_days: 20, stop_atr: 3, cooldown_days: 5, rsi_days: 2, entry_rsi: 10, exit_mean_days: 5, max_holding_days: 10 }
+    grid: { entry_rsi: [5, 10, 15], stop_atr: [2, 3, 4] }
+  - name: stock_breakout
+    version: "0.1.0"
+    card: docs/strategies/stock-study-2026-12.md
+    base: { slots: 20, trend_days: 200, atr_days: 20, stop_atr: 4, cooldown_days: 10, entry_days: 126, exit_days: 50 }
+    grid: { entry_days: [63, 126, 252], stop_atr: [3, 4, 5] }
+earlier_trials: 64             # 46 prób ze spotu i finansowania, 18 z perpetuali
+cscv_blocks: 16
+bootstrap_samples: 10000
+bootstrap_seed: 20261223
+criteria:
+  min_dsr: 0.95
+  max_pbo: 0.25
+  min_trades: 200

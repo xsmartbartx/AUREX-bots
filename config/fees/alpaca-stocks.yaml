@@ -1,0 +1,13 @@
+# Opłaty od akcji z USA w Alpace. Prowizji nie ma, są opłaty regulacyjne: TAF (tylko sprzedaż)
+# i CAT (kupno i sprzedaż), a w niektórych latach także opłata SEC od sprzedaży.
+#
+# Alpaca zmienia stawki w trakcie roku i podaje je w osobnym dokumencie, dlatego w badaniu
+# liczymy jedną, zaokrągloną w górę stawkę od każdej transakcji: 0,3 punktu bazowego wartości.
+# To założenie, a nie cennik; przed kontem na prawdziwe pieniądze trzeba je sprawdzić.
+#
+# Stawki jako ułamek: 0.00003 = 0,3 bps.
+source: "https://docs.alpaca.markets/us/docs/regulatory-fees (rodzaje opłat); stawka 0,3 bps to założenie"
+checked_on: 2026-12-23
+volume_currency: USD
+tiers:
+  - { min_volume: 0, maker_rate: 0.00003, taker_rate: 0.00003 }

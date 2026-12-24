@@ -1,0 +1,22 @@
+# Przykładowa konfiguracja bota na akcje z USA (docs/stocks.md). Tylko konto paper w Alpace.
+#
+# Skopiuj do config/bots/stocks-paper-01.yaml. Etap `draft` nie pozwala uruchomić bota; na `paper`
+# zmień go dopiero po wyniku badania i po decyzji, którą strategię uruchomić.
+bot_id: stocks-paper-01
+strategy: stock_momentum      # parametry: wariant bazowy z config/research/stocks-2026-12.yaml
+strategy_version: 0.1.0
+mode: L2
+lifecycle: draft
+venue: ALPACA
+account: paper
+instruments: [SPY]            # nieużywane: listę spółek bot układa sam przed każdą sesją
+risk:
+  risk_per_trade_pct: 0.5
+  daily_loss_limit_pct: 5.0
+  max_drawdown_pct: 20.0
+  max_effective_leverage: 1.0
+  max_orders_per_minute: 10
+signals:
+  sources: []
+  min_source_status: approved
+models: {}

@@ -1,0 +1,37 @@
+# Polityka ryzyka dla akcji z USA na koncie paper (docs/stocks.md, ADR-B12).
+#
+# Zatwierdzone przez właściciela 23.12.2026 o 17:22 UTC, przed pierwszym wynikiem badania:
+# 0,5% na transakcję, 10% na spółkę, bez dźwigni, 5% straty dziennie, 20% od szczytu.
+# Pozostałe wartości, w tym limity całego konta (6% i 25%), to nadal propozycja.
+# To nie jest rekomendacja inwestycyjna. Twarde pułapy kodu: aurex_bots.risk.policy.HARD_CEILINGS.
+version: "stocks-1.0.0"
+effective_from: "2026-12-23T00:00:00Z"
+limits:
+  risk_per_trade_pct: 0.5
+  max_risk_per_trade_pct: 0.5
+  bot_daily_loss_pct: 5.0          # portfel samych akcji traci tyle w pojedyncze złe sesje
+  account_daily_loss_pct: 6.0
+  bot_max_drawdown_pct: 20.0       # po tylu bot przestaje handlować na stałe
+  account_max_drawdown_pct: 25.0   # po tylu wyłącznik zamyka całe konto
+  max_effective_leverage: 1.0
+  max_instrument_exposure_pct: 10.0
+  correlation_threshold: 0.7
+  price_band_pct: 2.0
+  max_order_notional: 50000        # ochrona przed pomyłką; przy 100 000 USD wcześniej działa limit 10%
+  max_orders_per_minute: 10
+  max_data_age_seconds: 5
+  reconciliation_tolerance_seconds: 60
+  limit_increase_delay_hours: 24
+correlation_groups:
+  # Dwie klasy akcji tej samej spółki liczą się razem do limitu 10%.
+  alphabet: ["GOOG.ALPACA", "GOOGL.ALPACA"]
+  berkshire: ["BRK/A.ALPACA", "BRK/B.ALPACA"]
+  comcast: ["CMCSA.ALPACA", "CMCSK.ALPACA"]
+  discovery: ["DISCA.ALPACA", "DISCK.ALPACA"]
+  fox: ["FOX.ALPACA", "FOXA.ALPACA"]
+  liberty-global: ["LBTYA.ALPACA", "LBTYK.ALPACA"]
+  news-corp: ["NWS.ALPACA", "NWSA.ALPACA"]
+  paramount: ["VIAC.ALPACA", "VIACA.ALPACA"]
+  shell: ["RDS/A.ALPACA", "RDS/B.ALPACA"]
+  under-armour: ["UA.ALPACA", "UAA.ALPACA"]
+  zillow: ["Z.ALPACA", "ZG.ALPACA"]

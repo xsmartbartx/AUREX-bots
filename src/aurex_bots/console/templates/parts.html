@@ -1,0 +1,34 @@
+{% macro pill(tone, text) -%}
+<span class="pill {{ tone }}"><span aria-hidden="true">{{ {"good": "✓", "warning": "!", "critical": "×", "neutral": "–"}[tone] }}</span> {{ text }}</span>
+{%- endmacro %}
+{% macro decisions_table(decisions) %}
+<div class="scroll"><table class="stack">
+  <thead><tr><th>Kiedy</th><th>Spółka</th><th>Decyzja</th><th>Powód</th></tr></thead>
+  <tbody>
+  {% for d in decisions %}
+  <tr>
+    <td data-label="Kiedy">{{ d.at|minute }}</td>
+    <td data-label="Spółka"><strong>{{ d.symbol }}</strong></td>
+    <td data-label="Decyzja">
+      {% set what = "kupno" if d.action == "open" else "sprzedaż" %}
+      {% if d.outcome.value == "rejected" %}<span class="pill critical"><span aria-hidden="true">×</span> {{ what }} odrzucone</span>
+      {% elif d.outcome.value == "reduced" %}<span class="pill warning"><span aria-hidden="true">!</span> {{ what }} zmniejszone, {{ d.quantity|quantity }} szt.</span>
+      {% else %}<span class="pill good"><span aria-hidden="true">✓</span> {{ what }}, {{ d.quantity|quantity }} szt.</span>{% endif %}
+    </td>
+    <td data-label="Powód">{{ d.rationale }}{% if d.forced %} (wymuszone przez blokadę){% endif %}
+      {% for reason in d.reasons %}<br><span class="muted">Ryzyko: {{ reason }}</span>{% endfor %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+{% macro blocks_list(blocks) %}
+<ul class="blocks">
+  {% for b in blocks %}
+  <li><span class="pill {{ 'critical' if b.level == 'FLATTEN' else 'warning' }}"><span aria-hidden="true">!</span>
+    {{ {"PAUSE_BOT": "bot nie kupuje", "PAUSE_ACCOUNT": "konto nie kupuje", "FLATTEN": "zamknięcie wszystkiego"}.get(b.level, b.level) }}</span>
+    {{ b.trigger }}
+    <span class="muted">od {{ b.since|minute }}{{ ", do " ~ b.until|minute if b.until else ", aż ją zdejmiesz" }}</span></li>
+  {% endfor %}
+</ul>
+{% endmacro %}

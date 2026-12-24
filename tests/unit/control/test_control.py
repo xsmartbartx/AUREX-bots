@@ -260,11 +260,11 @@ def test_study_belongs_only_to_a_backtest() -> None:
 def test_garbage_in_the_box_does_not_hide_a_kill(office: Office, tmp_path: Path) -> None:
     box = tmp_path / "in"
     office.requests.send(request(ControlAction.KILL))
-    (box / "20260101000000-zly.json").write_text("{", encoding="utf-8")
-    (box / "20260101000001-duzy.json").write_bytes(b"[" * 100_000)
-    (box / "20260101000002-link.json").symlink_to("/etc/hosts")
-    (box / "20260101000003-katalog.json").mkdir()
-    os.mkfifo(box / "20260101000004-kolejka.json")
+    (box / "20260101000000000000-zly.json").write_text("{", encoding="utf-8")
+    (box / "20260101000001000000-duzy.json").write_bytes(b"[" * 100_000)
+    (box / "20260101000002000000-link.json").symlink_to("/etc/hosts")
+    (box / "20260101000003000000-katalog.json").mkdir()
+    os.mkfifo(box / "20260101000004000000-kolejka.json")
     (box / "obcy plik").write_text("x", encoding="utf-8")
     opened = len(os.listdir("/dev/fd"))
     assert office.taken() == ["kill"]

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "parts.html" import pill %}
+{% block title %}Audyt{% endblock %}
+{% block content %}
+<h1>Dziennik audytu</h1>
+{% if problem %}<p class="notice critical" role="alert">{{ problem }}</p>
+{% else %}<p>{{ pill("good", "nikt nie zmienił wpisów") }}</p>{% endif %}
+<section class="card">
+  {% if entries %}
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Kiedy</th><th>Kto</th><th>Co</th><th>Szczegóły</th></tr></thead>
+    <tbody>
+    {% for e in entries %}
+    <tr><td data-label="Kiedy">{{ e.at|local }}</td><td data-label="Kto">{{ e.actor }}</td><td data-label="Co">{{ e.action }}</td><td data-label="Szczegóły">{{ e.detail or "–" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="muted">Dziennik jest pusty.</p>{% endif %}
+</section>
+{% endblock %}

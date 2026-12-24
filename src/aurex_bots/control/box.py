@@ -24,7 +24,7 @@ from aurex_bots.core.types import Identifier, UtcDatetime
 _MAX_BYTES = 4096
 _MAX_FILES = 200
 _KEEP_FOR = timedelta(days=30)
-_NAME = re.compile(r"[0-9]{14}-[a-z0-9][a-z0-9_.\-]{0,90}\.json")
+_NAME = re.compile(r"[0-9]{20}-[a-z0-9][a-z0-9_.\-]{0,90}\.json")
 
 
 class ResultStatus(StrEnum):
@@ -89,7 +89,7 @@ class _Box:
     def _write(self, at: datetime, name: str, model: DomainModel) -> None:
         self._prune(at)
         content = model.model_dump_json().encode()
-        write_atomic(self.directory / f"{at:%Y%m%d%H%M%S}-{name}.json", content)
+        write_atomic(self.directory / f"{at:%Y%m%d%H%M%S%f}-{name}.json", content)
 
     def _names(self) -> list[str]:
         """Najnowsze pliki, od najstarszego z nich."""
@@ -103,7 +103,7 @@ class _Box:
     def _prune(self, now: datetime) -> None:
         """Robi miejsce na następny wpis, więc wyłącznik nigdy nie odbije się od limitu."""
         names = self._names()
-        oldest = f"{now - _KEEP_FOR:%Y%m%d%H%M%S}"
+        oldest = f"{now - _KEEP_FOR:%Y%m%d%H%M%S%f}"
         surplus = names[: max(0, len(names) - _MAX_FILES + 1)]
         for name in {*surplus, *(n for n in names if n < oldest)}:
             with contextlib.suppress(OSError):

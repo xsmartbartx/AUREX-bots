@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "parts.html" import pill %}
+{% block title %}Badania{% endblock %}
+{% block main_attributes %} data-refresh="15"{% endblock %}
+{% block content %}
+<h1>Badania</h1>
+{% if silent %}
+<p class="notice warning">Program badań nie odpowiada{% if lab %} od {{ (now - lab.at)|ago }}{% endif %}. Bot i strażnik działają niezależnie od niego.</p>
+{% endif %}
+{% if lab %}
+<p>Do rejestru wpisano dotąd {{ lab.trials }} prób. Każdy nowy wariant podnosi próg, który musi przejść strategia. Okres zamrożony jest niedostępny.</p>
+{% if lab.current %}
+<section class="card">
+  <h2>Trwa: {{ lab.current.study }}</h2>
+  <p>{{ pill("neutral", "od " ~ (now - lab.current.started_at)|ago) }} {{ lab.current.message }}</p>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Zapisane badania</h2>
+  <ul class="rows">
+    {% for s in lab.studies %}
+    <li>
+      <div><strong>{{ s.title }}</strong><br><span class="muted">{{ s.name }}, warianty: {{ s.variants }}</span>
+      {% if s.obstacle %}<br><span class="muted">{{ s.obstacle }}</span>{% endif %}</div>
+      {% if not s.obstacle and not lab.current and not silent %}<a class="button" href="/studies/{{ s.name }}/run">Uruchom</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="card">
+  <h2>Zakończone</h2>
+  {% if lab.runs %}
+  <ul class="rows">
+    {% for r in lab.runs %}
+    <li>
+      <div><strong>{{ r.study }}</strong> {{ pill("good", "zakończone") if r.ok else pill("critical", "nie udało się") }}<br>
+      <span class="muted">{{ r.started_at|local }}</span><br>{{ r.message }}</div>
+      {% if r.report %}<a class="button" href="/reports/{{ r.report }}">Raport</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Na tym serwerze nie uruchomiono jeszcze żadnego badania.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

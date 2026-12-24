@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Logowanie{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Logowanie</h1>
+  {% if error %}<p class="notice critical" role="alert">{{ error }}</p>{% endif %}
+  {% if not has_password %}
+  <p>Hasło nie jest jeszcze ustawione. Ustaw je w terminalu:</p>
+  <pre>{{ settings.password_command }}</pre>
+  {% elif locked_until %}
+  <p class="notice warning">Za dużo błędnych haseł. Logowanie wróci {{ locked_until|local }}.</p>
+  <p>Wyłącznik działa bez logowania, z terminala serwera:</p>
+  <pre>{{ settings.kill_command }}</pre>
+  {% else %}
+  <form method="post" action="/login">
+    <label for="password">Hasło konsoli</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus maxlength="256">
+    <button class="button primary">Zaloguj</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

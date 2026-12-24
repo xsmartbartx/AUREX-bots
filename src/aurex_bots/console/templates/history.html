@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "parts.html" import decisions_table %}
+{% block title %}Historia{% endblock %}
+{% block content %}
+<h1>Historia</h1>
+<section class="card">
+  <h2>Transakcje</h2>
+  {% if trades %}
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Kiedy</th><th>Spółka</th><th>Co</th><th class="n">Akcje</th><th class="n">Cena</th><th class="n">Opłata</th><th class="n">Wynik, USD</th></tr></thead>
+    <tbody>
+    {% for t in trades %}
+    <tr>
+      <td data-label="Kiedy">{{ t.at|local }}</td>
+      <td data-label="Spółka"><strong>{{ t.symbol }}</strong></td>
+      <td data-label="Co">{{ t.side }}, {{ t.purpose }}</td>
+      <td class="n" data-label="Akcje">{{ t.quantity|quantity }}</td>
+      <td class="n" data-label="Cena">{{ t.price|number }}</td>
+      <td class="n" data-label="Opłata">{{ t.fee|number }}</td>
+      <td class="n" data-label="Wynik, USD">{{ t.result|signed if t.result is not none else "–" }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted">Wynik sprzedaży liczę wobec średniej ceny zakupu, przed opłatami.</p>
+  {% else %}<p class="muted">Nie było jeszcze żadnej transakcji.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Decyzje, także odrzucone</h2>
+  {% if decisions %}{{ decisions_table(decisions) }}
+  {% else %}<p class="muted">Bot nie podjął jeszcze żadnej decyzji.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Alarmy strażnika</h2>
+  {% if alarms %}
+  <ul class="log">{% for a in alarms %}<li><span class="muted">{{ a.at|local }}</span> {{ a.message }}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">Brak.</p>{% endif %}
+</section>
+{% endblock %}

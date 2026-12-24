@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "parts.html" import blocks_list, pill %}
+{% block title %}Sterowanie{% endblock %}
+{% block main_attributes %} data-refresh="3"{% endblock %}
+{% block content %}
+<h1>Sterowanie</h1>
+{% if bot and bot.blocks %}
+<section class="card notice-card"><h2>Blokady</h2>{{ blocks_list(bot.blocks) }}</section>
+{% endif %}
+<ul class="cards">
+  {% for action, page in actions.items() %}
+  <li class="card">
+    <h2>{{ page.title }}</h2>
+    <p>{{ page.effect }}</p>
+    <a class="button {{ page.tone }}" href="/control/{{ action.value }}">{{ page.button }}</a>
+    <p class="muted">{{ "Wymaga hasła." if action.value in ["start", "release"] else "Działa od razu po potwierdzeniu, bez hasła." }}</p>
+  </li>
+  {% endfor %}
+</ul>
+<section class="card">
+  <h2>Ostatnie prośby</h2>
+  {% if sent %}
+  <ul class="log">
+    {% for e in sent %}
+    <li>
+      <strong>{{ e.action }}</strong> <span class="muted">{{ e.at|local }}{{ ", " ~ e.detail if e.detail }}</span>
+      <ul>
+      {% for a in answers.get(e.request_id, []) %}
+        <li>{{ pill({"done": "good", "accepted": "neutral", "refused": "critical"}[a.status.value], {"done": "wykonane", "accepted": "w toku", "refused": "odmowa"}[a.status.value]) }}
+        {{ {"bot": "Bot", "watchdog": "Strażnik", "lab": "Badania"}.get(a.source, a.source) }}: {{ a.message }}</li>
+      {% else %}
+        <li>{% if e.at < late_before %}{{ pill("critical", "bez odpowiedzi") }} Żaden program nie odpowiedział. Jeśli to wyłącznik, użyj komendy na dole strony.{% else %}{{ pill("neutral", "czekam na odpowiedź") }}{% endif %}</li>
+      {% endfor %}
+      </ul>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Nie było jeszcze żadnej prośby.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Gdy konsola nie działa</h2>
+  <p>Wyłącznik działa także z terminala serwera, bez konsoli, bota i strażnika:</p>
+  <pre>{{ settings.kill_command }}</pre>
+</section>
+{% endblock %}

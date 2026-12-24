@@ -850,6 +850,40 @@ def _add_stock_study(commands: Any) -> argparse.ArgumentParser:
     return history
 
 
+def _cmd_console(name: str) -> Callable[[argparse.Namespace, Context], int]:
+    def run(args: argparse.Namespace, ctx: Context) -> int:
+        from aurex_bots.cli import console  # noqa: PLC0415 - serwera nie potrzebują inne komendy
+
+        command: Callable[[argparse.Namespace, Context], int] = getattr(console, name)
+        return command(args, ctx)
+
+    return run
+
+
+def _add_console(groups: Any) -> None:
+    console = groups.add_parser("console", help="panel i konsola właściciela w przeglądarce")
+    commands = console.add_subparsers(dest="command", required=True)
+    password = commands.add_parser("password", help="ustaw hasło konsoli")
+    password.set_defaults(func=_cmd_console("cmd_console_password"))
+    password.add_argument("--control-key", type=Path, default=Path("data/control"))
+    run = commands.add_parser("run", help="uruchom konsolę")
+    run.set_defaults(func=_cmd_console("cmd_console_run"))
+    run.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
+    run.add_argument("--url", default="http://127.0.0.1:8090", help="adres w przeglądarce")
+    run.add_argument("--host", default="127.0.0.1", help="w kontenerze 0.0.0.0")
+    run.add_argument("--port", type=int, default=8090)
+    run.add_argument("--home", type=Path, default=Path("data/console"), help="audyt konsoli")
+    run.add_argument("--requests", type=Path, default=Path("data/inbox"), help="prośby")
+    run.add_argument("--view", type=Path, default=Path("data/view"), help="stan bota i strażnika")
+    run.add_argument("--lab", type=Path, default=Path("data/lab"), help="stan i raporty badań")
+    run.add_argument("--catalog", type=Path, default=Path("config/console/strategies.yaml"))
+    run.add_argument("--kill-command", default="uv run aurex-bots stocks kill")
+    run.add_argument("--password-command", default="uv run aurex-bots console password")
+    run.add_argument("--sample", action="store_true", help="napis, że dane są przykładowe")
+    for command in (password, run):
+        command.add_argument("--login", type=Path, default=Path("data/login"), help="skrót hasła")
+
+
 def _add_alerts(groups: Any) -> None:
     alerts = groups.add_parser("alerts", help="alerty na Telegram i telefon")
     commands = alerts.add_subparsers(dest="command", required=True)
@@ -875,6 +909,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ledger(groups)
     _add_paper(groups)
     _add_stocks(groups)
+    _add_console(groups)
     _add_alerts(groups)
     return parser
 

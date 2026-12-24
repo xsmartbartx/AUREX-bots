@@ -20,7 +20,7 @@ from aurex_bots.monitoring import (
     load_channels,
 )
 
-TOKEN = "123:sekretny-token"  # noqa: S105 - wartość testowa
+TOKEN = "123:sekretny-token"
 
 
 class Server:
@@ -138,7 +138,7 @@ def secrets(directory: Path, **files: str) -> Path:
 def test_channels_follow_the_secrets_that_exist(tmp_path: Path) -> None:
     secrets(tmp_path, telegram_token=TOKEN, telegram_chat_id="42")
     assert [c.name for c in load_channels(tmp_path)] == ["telegram"]
-    secrets(tmp_path, pushover_token="a", pushover_user="b")  # noqa: S106 - wartość testowa
+    secrets(tmp_path, pushover_token="a", pushover_user="b")
     assert [c.name for c in load_channels(tmp_path)] == ["telegram", "telefon"]
 
 

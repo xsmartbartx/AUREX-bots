@@ -71,6 +71,8 @@ class EventKind(StrEnum):
     #: Decyzje sesji giełdowej są wykonane; bot na akcje nie podejmuje ich drugi raz.
     SESSION = "session"
     ALERT = "alert"
+    #: Logowanie albo prośba w konsoli właściciela.
+    AUDIT = "audit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +98,20 @@ def _digest(previous: str, fields: list[str | int]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _event(row: tuple[Any, ...]) -> LedgerEvent:
+    return LedgerEvent(
+        seq=row[0],
+        kind=EventKind(row[1]),
+        key=row[2],
+        bot_id=row[3],
+        occurred_at=datetime.fromisoformat(row[4]),
+        recorded_at=datetime.fromisoformat(row[5]),
+        body=json.loads(row[6]),
+        previous=row[7],
+        digest=row[8],
+    )
+
+
 class Ledger:
     def __init__(self, path: str | Path, clock: Clock) -> None:
         self._clock = clock
@@ -106,6 +122,18 @@ class Ledger:
             self._db.close()
             msg = f"Nie można otworzyć dziennika {path}: {exc}"
             raise LedgerError(msg) from exc
+
+    @classmethod
+    def open_copy(cls, path: Path, clock: Clock) -> Self:
+        """Kopia dziennika tylko do odczytu, także z dysku bez prawa zapisu."""
+        if not path.is_file():
+            msg = f"Nie ma dziennika {path}"
+            raise LedgerError(msg)
+        opened = cls.__new__(cls)
+        opened._clock = clock
+        address = f"{path.resolve().as_uri()}?mode=ro&immutable=1"
+        opened._db = sqlite3.connect(address, uri=True, isolation_level=None)
+        return opened
 
     def close(self) -> None:
         self._db.close()
@@ -197,17 +225,15 @@ class Ledger:
             params,
         )
         for row in rows:
-            yield LedgerEvent(
-                seq=row[0],
-                kind=EventKind(row[1]),
-                key=row[2],
-                bot_id=row[3],
-                occurred_at=datetime.fromisoformat(row[4]),
-                recorded_at=datetime.fromisoformat(row[5]),
-                body=json.loads(row[6]),
-                previous=row[7],
-                digest=row[8],
-            )
+            yield _event(row)
+
+    def latest(self, kind: EventKind, *, bot_id: str, limit: int) -> list[LedgerEvent]:
+        """Ostatnie zdarzenia jednego rodzaju, od najnowszego."""
+        rows = self._db.execute(
+            "SELECT * FROM events WHERE bot_id = ? AND kind = ? ORDER BY seq DESC LIMIT ?",
+            [bot_id, kind.value, limit],
+        )
+        return [_event(row) for row in rows]
 
     def last_seq(self, *, before: datetime) -> int:
         """Numer ostatniego zdarzenia zapisanego przed podaną chwilą; 0, gdy takiego nie ma."""

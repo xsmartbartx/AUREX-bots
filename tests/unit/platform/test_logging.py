@@ -38,7 +38,7 @@ def test_log_line_follows_repository_schema() -> None:
         quantity=Decimal("0.01784"),
         at=datetime(2026, 12, 21, tzinfo=UTC),
         level=KillSwitchLevel.NONE,
-        password="hunter2",  # noqa: S106
+        password="hunter2",
     )
     log.event("webhook.bad_secret", Severity.SECURITY, source="tradingview")
 
@@ -77,7 +77,7 @@ def test_objects_are_normalized_before_redaction() -> None:
         "kraken.config",
         Severity.WARN,
         config=_Config(venue="KRAKEN", api_key="k"),
-        creds=_Creds(user="u", secret="s"),  # noqa: S106 - wartość testowa
+        creds=_Creds(user="u", secret="s"),
         error=RuntimeError("api_key=leaked"),
         other=_Opaque(),
     )

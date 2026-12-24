@@ -74,7 +74,7 @@ Alpaki nic jeszcze nie liczyłem.
 [`config/risk-policy-stocks.yaml`](../../config/risk-policy-stocks.yaml): kapitał 100 000 USD,
 0,5% na transakcję, bez dźwigni, najwyżej 10% kapitału w jednej spółce (dwie klasy akcji liczą się
 razem). Dzienna strata 5% zatrzymuje bota do następnego dnia, a obsunięcie 20% na stałe; w symulacji
-nikt go nie wznawia. Te dwa limity to propozycja, którą właściciel ma zatwierdzić przed pierwszym
+nikt go nie wznawia. Właściciel zatwierdził te limity 23.12.2026 o 17:22 UTC, przed pierwszym
 wynikiem.
 
 W badaniach na Krakenie limit obsunięcia 10% zatrzymywał bota na początku okresu i raport nie

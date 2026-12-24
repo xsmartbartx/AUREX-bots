@@ -199,12 +199,13 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 
 1. Pobranie historii od 2016 r. do DuckDB komendą `stocks history` (kod gotowy, czeka na klucze) i
    przegląd nazw kandydatów. Potem kontrola kilku znanych splitów i dywidend.
-2. Badanie komendą `stocks backtest`, dopiero po zatwierdzeniu limitów strat i po przeglądzie nazw
-   kandydatów. Karta, ocena i raport są gotowe. Do progów doszło porównanie z trzymaniem SPY, bo na
-   rosnącym rynku zarabia prawie wszystko.
+2. Badanie komendą `stocks backtest`, dopiero po przeglądzie nazw kandydatów. Karta, ocena i raport
+   są gotowe. Do progów doszło porównanie z trzymaniem SPY, bo na rosnącym rynku zarabia prawie
+   wszystko.
 3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):
-   bez dźwigni, najwyżej 10% kapitału w jednej spółce. Zapisana; limity strat (5% dziennie, 20%
-   obsunięcia) czekają na zatwierdzenie przez właściciela.
+   0,5% na transakcję, bez dźwigni, najwyżej 10% kapitału w jednej spółce, 5% straty dziennie, 20%
+   obsunięcia. Zatwierdzona przez właściciela 23.12.2026; limity całego konta (6% i 25%) to nadal
+   propozycja.
 4. Bot na koncie paper: kod i komenda `stocks run` gotowe, sprawdzone na atrapie Alpaki. Pierwsze
    uruchomienie na koncie po wyniku badania i po decyzji właściciela.
 5. Próba wyłącznika na koncie paper, potem praca bez przerwy na serwerze.

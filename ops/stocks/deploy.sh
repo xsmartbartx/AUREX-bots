@@ -58,6 +58,7 @@ memory=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
 disk=$(df --output=avail -m /var/lib | tail -1 | tr -d ' ')
 [ "$disk" -ge 5120 ] && fine "wolny dysk $disk MB" || problem "wolny dysk $disk MB, potrzeba 5120"
 owner=$(docker ps --filter publish=8090 --format '{{.Names}}')
+command -v ss >/dev/null || owner="nie wiadomo co, brak programu ss"
 if [ -z "$owner" ] && ss -ltnH | awk '{print $4}' | grep -q ':8090$'; then owner="inny program"; fi
 case "$owner" in "" | aurex-bots-console-1) fine "port 8090" ;; *) problem "port 8090 zajmuje $owner" ;; esac
 # Trwające wdrożenie platformy przeczekujemy.
@@ -155,5 +156,7 @@ else
 fi
 [ "$health" = 200 ]
 REMOTE
+    say "Porty serwera widoczne z kontenerów"
+    remote "$root/network.sh" || echo "  UWAGA: sprawdzenie się nie udało, powtórz: ssh $host $root/network.sh"
 fi
 exit "$code"

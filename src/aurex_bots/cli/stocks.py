@@ -131,13 +131,15 @@ def cmd_stocks_kill(args: argparse.Namespace, ctx: Context) -> int:
     result = liquidate(client, sleep=ctx.sleep, monotonic=ctx.monotonic)
     for line in liquidation_text(result):
         ctx.echo(line)
+    if result.status is LiquidationStatus.QUEUED:
+        ctx.echo("Po otwarciu uruchom wyłącznik jeszcze raz, żeby to potwierdzić.")
     if result.status is LiquidationStatus.FLAT:
         try:
             client.suspend_trading(suspended=True)
         except AlpacaError as exc:
             ctx.echo(f"Pozycje są zamknięte, ale Alpaca nie przyjęła blokady nowych zleceń: {exc}")
             return 1
-        ctx.echo("Nowe zlecenia są zablokowane. Zdjęcie blokady: aurex-bots stocks unlock")
+        ctx.echo(f"Nowe zlecenia są zablokowane. Zdjęcie blokady: {args.unlock}")
     return _EXIT[result.status]
 
 
@@ -263,7 +265,6 @@ def liquidation_text(result: Liquidation) -> list[str]:
             when = "" if result.next_open is None else f" ({_local(result.next_open)})"
             symbols = ", ".join(p.symbol for p in result.remaining)
             lines.append(f"Giełda jest zamknięta. Pozycje {symbols} zamkną się po otwarciu{when}.")
-            lines.append("Po otwarciu uruchom wyłącznik jeszcze raz, żeby to potwierdzić.")
         case LiquidationStatus.INCOMPLETE:
             lines.append("UWAGA: nie ma pewności, że wszystkie pozycje są zamknięte.")
             for p in result.remaining:

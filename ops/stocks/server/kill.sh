@@ -1,7 +1,31 @@
 #!/bin/sh
 # Wyłącznik z terminala serwera: zamyka wszystkie pozycje na koncie paper i blokuje nowe zlecenia.
-# Działa bez konsoli, także gdy kontener bota stoi albo ciągle się restartuje.
-set -eu
-cd /opt/aurex-bots
-exec docker compose run --rm --no-deps -T bot \
-    stocks kill --secrets /run/aurex/alpaca "$@" </dev/null
+# Działa bez konsoli, także gdy kontener bota stoi albo ciągle się restartuje. Nowy kontener nie
+# powstanie przy pełnym dysku, więc potem próbuje w tych, które już działają.
+set -u
+cd /opt/aurex-bots || exit 1
+
+attempt() {
+    where=$1
+    shift
+    echo "Wyłącznik, $where:"
+    "$@" </dev/null
+    code=$?
+    # 3: giełda jest zamknięta, a sprzedaż czeka na otwarcie.
+    if [ "$code" = 0 ] || [ "$code" = 3 ]; then
+        echo "Wyłącznik zadziałał, $where."
+        exit "$code"
+    fi
+    echo "Nie udało się, $where (kod $code)." >&2
+}
+
+set -- stocks kill --secrets /run/aurex/alpaca \
+    --unlock "w konsoli, strona Sterowanie, Zdejmij blokadę" "$@"
+attempt "nowy kontener" docker compose run --rm --no-deps -T bot "$@"
+attempt "działający kontener bota" docker compose exec -T bot aurex-bots "$@"
+attempt "działający kontener strażnika" docker compose exec -T watchdog aurex-bots "$@"
+cat >&2 <<'TEXT'
+UWAGA: żadna próba się nie udała. Pozycje mogą być nadal otwarte.
+Zamknij je w panelu Alpaki: https://app.alpaca.markets/paper/dashboard/overview
+TEXT
+exit "$code"

@@ -85,6 +85,7 @@ def test_kill_with_closed_market_says_that_positions_are_still_open() -> None:
     code, text = run(alpaca, "kill")
     assert code == 3
     assert "zamkną się po otwarciu" in text
+    assert "Po otwarciu uruchom wyłącznik jeszcze raz" in text
     # Blokada zatrzymałaby także czekające zamknięcia, więc zapada dopiero na pustym koncie.
     assert not alpaca.suspended
 

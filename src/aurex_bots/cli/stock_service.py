@@ -329,7 +329,9 @@ class BotService:
         if result.status is LiquidationStatus.INCOMPLETE:
             self._desk.retry(request, f"Zamykanie trwa. {text} {_KEEPS_CLOSING}", after_s=_RETRY_S)
         elif result.status is LiquidationStatus.QUEUED:
-            self._desk.done(request, f"{text} Konto zablokuje potem strażnik.")
+            self._desk.done(
+                request, f"{text} Strażnik sprawdzi to po otwarciu i zablokuje nowe zlecenia."
+            )
         else:
             client.suspend_trading(suspended=True)
             self._desk.done(request, f"{text} Nowe zlecenia są zablokowane.")

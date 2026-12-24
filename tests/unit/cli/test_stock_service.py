@@ -350,6 +350,18 @@ def test_kill_sent_when_alpaca_is_silent_works_when_it_returns(site: Site) -> No
     assert site.rig.alpaca.suspended
 
 
+def test_kill_before_the_opening_leaves_the_rest_to_the_watchdog(site: Site) -> None:
+    site.rig.alpaca.hold("BBB", "5")  # 9:22, giełda otworzy się za osiem minut
+    answer = site.ask(ControlAction.KILL)
+    assert answer.status is ResultStatus.DONE
+    assert "zamkną się po otwarciu" in answer.message
+    assert "Strażnik sprawdzi to po otwarciu" in answer.message
+    assert "jeszcze raz" not in answer.message
+    watch(site, 700)
+    assert site.rig.alpaca.positions == {}
+    assert site.rig.alpaca.suspended
+
+
 def test_kill_waits_for_a_program_that_was_down(site: Site) -> None:
     site.trading_bot()
     site.restart()

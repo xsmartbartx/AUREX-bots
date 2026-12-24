@@ -796,6 +796,11 @@ def _add_stocks(groups: Any) -> None:
     kill.add_argument("--reason", default="decyzja właściciela")
     kill.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
     kill.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
+    kill.add_argument(
+        "--unlock",
+        default="aurex-bots stocks unlock",
+        help="podpowiedź, gdzie zdejmuje się blokadę",
+    )
     kill.set_defaults(func=cmd_stocks_kill)
     bot = commands.add_parser("run", help="uruchom bota na koncie paper, aż go zatrzymasz")
     bot.set_defaults(func=_cmd_stocks_run)

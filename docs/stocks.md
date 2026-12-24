@@ -168,7 +168,7 @@ wdrożeniem i po nim.
 
 | Rodzaj | Nazwy |
 | --- | --- |
-| Katalog | `/opt/aurex-bots`: `compose.yaml`, 8 skryptów, `releases`, `secrets`, `history`, `backups` |
+| Katalog | `/opt/aurex-bots`: `compose.yaml`, 9 skryptów, `releases`, `secrets`, `history`, `backups` |
 | Kontenery | `aurex-bots-bot-1`, `aurex-bots-watchdog-1`, `aurex-bots-console-1`, `aurex-bots-lab-1` |
 | Sieci | `aurex-bots_alpaca`, `aurex-bots_console` |
 | Wolumeny | `aurex-bots_data`, `_view`, `_console`, `_lab` na dysku i `_inbox` w pamięci |
@@ -189,10 +189,11 @@ ssh -N -L 8090:127.0.0.1:8090 nexora               # tunel; potem http://127.0.0
 
 | Skrypt | Co robi |
 | --- | --- |
-| `kill.sh` | wyłącznik; działa też bez konsoli i przy zatrzymanym bocie |
+| `kill.sh` | wyłącznik; działa też bez konsoli, przy zatrzymanym bocie i przy pełnym dysku |
 | `rollback.sh` | wraca do poprzedniej wersji, także gdy kopia dzienników się nie uda |
+| `network.sh` | pokazuje, które porty serwera widać z kontenerów bota i konsoli; niczego nie zmienia |
 | `backup.sh` | kopia dzienników, audytu i raportów, bez kluczy; programy muszą stać |
-| `remove.sh` | usuwa wszystko z tabeli wyżej poza kopiami, po wpisaniu słowa; z `--dry-run` tylko wypisuje |
+| `remove.sh` | usuwa wszystko z tabeli wyżej poza kopiami, po wpisaniu słowa; z `--dry-run` tylko wypisuje. Klucze trzeba potem unieważnić w Alpace |
 
 - Zmiana limitu albo bota wymaga nowego obrazu, bo konfiguracja jest jego częścią.
 - Bez `--alerts` alarmy na serwerze widać tylko w panelu i w logach. Kanał na telefon trzeba dopisać

@@ -12,6 +12,7 @@ x-trial: &trial
     TRIAL_SHIFT: "SHIFT_SECONDS"
     TRIAL_COMPANIES: "8000"
     PYTHONPATH: /trial
+    PATH: /trial/run/bin:/app/.venv/bin:/usr/local/bin:/usr/bin:/bin
 
 services:
   exchange:

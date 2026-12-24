@@ -127,3 +127,35 @@ Potem, do pełnej bramki B2: dodatni wynik netto na okresie zamrożonym.
   sprawdzianem jest dopiero okres zamrożony i konto paper.
 - 91 prób podnosi próg Deflated Sharpe Ratio tak, że przeciętnie dobra strategia go nie przejdzie.
   To celowe.
+
+## Wynik badania (24.12.2026)
+
+**Żadna z trzech strategii nie spełnia wszystkich kryteriów.** Żadna nie idzie na konto paper jako
+sprawdzona, a okres zamrożony zostaje nieotwarty. Pełny raport:
+[`results/stocks-2026-12.md`](results/stocks-2026-12.md).
+
+| Wariant bazowy | `stock_momentum` | `stock_pullback` | `stock_breakout` | Próg |
+| --- | ---: | ---: | ---: | ---: |
+| Deflated Sharpe Ratio | 0,05 | 0,00 | 0,10 | ≥ 0,95 |
+| PBO | 0,43 | 0,60 | 0,33 | < 0,25 |
+| Transakcje | 152 | 2071 | 360 | ≥ 200 |
+| Średni wynik w R, dolna granica 95% | −0,17 | −0,06 | −0,03 | > 0 |
+| Zysk netto od 1.07.2021 | 0 USD | 0 USD | −21 449 USD | > 0 |
+| Sharpe roczny | 0,11 | −0,35 | 0,24 | > 0,85 (SPY) |
+| Kapitał na końcu ze 100 000 USD | 105 584 | 82 618 | 120 153 | |
+| Bot zatrzymany limitem obsunięcia | 10.12.2018 | 12.11.2018 | 19.01.2023 | |
+
+Wnioski:
+
+1. **Trzymanie SPY wygrało z każdym z 27 wariantów.** Dało średnio 14,9% rocznie i Sharpe 0,85, za
+   cenę obsunięcia 34%. Najlepszy wariant miał Sharpe 0,42.
+2. **Prawie wszystkie warianty zatrzymał limit obsunięcia 20%.** `stock_momentum` i
+   `stock_pullback` nie handlowały przez ok. 80% okresu, więc o latach po 2018 r. (a w trzech
+   wariantach po marcu 2020 r.) raport nic nie mówi.
+3. **Kupowanie krótkich spadków nie ma przewagi.** Przed kosztami wyszło −715 USD na 2071
+   transakcjach, a koszty dołożyły prawie 20 000 USD. Wszystkie dziewięć wariantów straciło.
+4. **`stock_breakout` zarabiał najwięcej, ale nie dość pewnie.** Przedział ufności średniego
+   wyniku obejmuje zero, a po połowie 2021 r. bot stracił 21 449 USD.
+
+Limitów, wariantów ani progów po tym wyniku nie zmieniam. Każda kolejna próba to nowa karta i
+następne próby doliczane do 91.

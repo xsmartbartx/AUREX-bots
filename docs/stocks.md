@@ -180,8 +180,9 @@ ustawia stop-loss.
 | `stock_pullback` | kupuje krótkie spadki spółek w trendzie wzrostowym i sprzedaje odbicie |
 | `stock_breakout` | kupuje szczyt z wielu miesięcy i trzyma do nowego dołka |
 
-Żadna nie jest jeszcze sprawdzona na historii. Reguły, warianty i progi są w
-[karcie badania](strategies/stock-study-2026-12.md), zapisanej **przed** pobraniem danych i przed
+**Żadna nie przeszła badania na historii z lat 2017–2025** i każda wypadła gorzej niż zwykłe trzymanie
+SPY ([wynik](strategies/stock-study-2026-12.md#wynik-badania-24122026)). Reguły, warianty i progi są
+w karcie badania, zapisanej **przed** pobraniem danych i przed
 pierwszym wynikiem ([metodologia](validation-methodology.md)).
 
 ## Backtester
@@ -197,15 +198,14 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 
 ## Co dalej
 
-1. Historia od 2016 r. w DuckDB (`stocks history`): pobrana 23.12.2026, 7963 symbole. Przegląd
+1. Historia od 2016 r. w DuckDB (`stocks history`): pobrana, 7966 symboli. Przegląd
    nazw i kontrola znanych splitów i dywidend zrobione przed pierwszym wynikiem.
-2. Badanie komendą `stocks backtest`. Karta, ocena i raport
-   są gotowe. Do progów doszło porównanie z trzymaniem SPY, bo na rosnącym rynku zarabia prawie
-   wszystko.
+2. Badanie komendą `stocks backtest`: zrobione 24.12.2026, żadna strategia nie przeszła.
 3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):
    0,5% na transakcję, bez dźwigni, najwyżej 10% kapitału w jednej spółce, 5% straty dziennie, 20%
    obsunięcia. Zatwierdzona przez właściciela 23.12.2026; limity całego konta (6% i 25%) to nadal
    propozycja.
 4. Bot na koncie paper: kod i komenda `stocks run` gotowe, sprawdzone na atrapie Alpaki. Pierwsze
-   uruchomienie na koncie po wyniku badania i po decyzji właściciela.
+   uruchomienie na koncie po decyzji właściciela, i tylko jako próba programu: sprawdzonej strategii
+   nie ma.
 5. Próba wyłącznika na koncie paper, potem praca bez przerwy na serwerze.

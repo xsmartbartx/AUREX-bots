@@ -9,6 +9,7 @@ import os
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -56,6 +57,10 @@ class Exchange(FakeAlpaca):
             price = Decimal(f"{self.close[-1, i]:.2f}")
             self.quotes[symbol] = (price - Decimal("0.01"), price + Decimal("0.01"))
         self.moved_at = shifted_now()
+
+    def add_order(self, symbol: str, side: str, quantity: str, **extra: Any) -> dict[str, Any]:
+        """Alpaca nigdy nie powtarza numerów, więc atrapa też nie, nawet po restarcie."""
+        return super().add_order(symbol, side, quantity, **{"id": f"order-{uuid4()}", **extra})
 
     def follow(self) -> None:
         self.now = shifted_now()

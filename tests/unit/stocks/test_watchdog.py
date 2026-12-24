@@ -292,10 +292,35 @@ def test_watchdog_finishes_the_owners_kill_when_the_bot_is_dead(make) -> None:
     pair.run(MONDAY, "09:35", 5)
     pair.kill_bot()
     order_flatten(pair.rig)
-    pair.run(MONDAY, "09:40", 4)
-    assert pair.alpaca.positions == {"AAA": Decimal(45)}  # bot ma 5 minut, żeby zrobić to sam
-    pair.run(MONDAY, "09:44", 4)
+    pair.run(MONDAY, "09:40")
+    assert pair.alpaca.positions == {"AAA": Decimal(45)}  # bot ma minutę na potwierdzenie
+    pair.run(MONDAY, "09:41")
     assert pair.alpaca.positions == {}
+
+
+def test_bot_that_confirmed_the_kill_gets_time_to_finish(make) -> None:
+    pair = make()
+    pair.run(MONDAY, "09:35", 5)
+    pair.alpaca.fills = False
+    order_flatten(pair.rig)
+    pair.run(MONDAY, "09:40", 4)
+    assert ("DELETE", "/positions") not in pair.alpaca.requests
+    pair.run(MONDAY, "09:44", 2)
+    assert ("DELETE", "/positions") in pair.alpaca.requests
+
+
+def test_account_emptied_after_the_open_is_blocked_too(make) -> None:
+    pair = make()
+    pair.run(MONDAY, "09:35", 5)
+    pair.rig.bot.stop("test")
+    pair.kill_bot()
+    order_flatten(pair.rig)
+    pair.run(MONDAY, "17:00", 2)
+    assert not pair.alpaca.suspended  # zlecenia zamykające czekają na otwarcie
+    pair.run(TUESDAY, "09:31", 3)
+    assert pair.alpaca.positions == {}
+    assert pair.alpaca.suspended
+    assert pair.messages.count("konto puste, nowe zlecenia zablokowane w Alpace") == 1
 
 
 def test_closing_is_not_repeated_before_the_retry_time(make) -> None:

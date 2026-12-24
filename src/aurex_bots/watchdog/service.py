@@ -65,6 +65,9 @@ class WatchdogLimits(DomainModel):
     unprotected_seconds: int = Field(ge=10)
     #: Tyle ma żywy bot na zamknięcie pozycji, zanim zrobi to strażnik.
     compliance_seconds: int = Field(ge=10)
+    #: Tyle ma bot na potwierdzenie w pulsie, że zamyka; potem strażnik nie czeka na resztę
+    #: ``compliance_seconds``. ``None``: strażnik czeka zawsze tyle samo.
+    acknowledge_seconds: int | None = Field(default=None, ge=10)
     #: Co tyle strażnik ponawia niewykonane zamknięcie.
     close_retry_seconds: int = Field(ge=5)
     max_rejections_in_row: int = Field(ge=1)
@@ -294,12 +297,19 @@ class BaseWatchdog(ABC):
             if not open_position and not situation.entries:
                 return
             waited = now - ordered_at
-            if works and waited < timedelta(seconds=self._config.compliance_seconds):
+            if works and waited < timedelta(seconds=self._patience()):
                 return
             attempt = waited // timedelta(seconds=self._config.close_retry_seconds)
             self._guard.close_position(f"{self._flatten_event().event_id}:{attempt}")
         except GuardUnavailableError as exc:
             self._condition("venue", str(exc), active=True)
+
+    def _patience(self) -> int:
+        """Ile sekund czekać na bota, zanim strażnik sam zamknie pozycje."""
+        acknowledged = self._pulse is not None and self._pulse.level is KillSwitchLevel.FLATTEN
+        if acknowledged or self._config.acknowledge_seconds is None:
+            return self._config.compliance_seconds
+        return min(self._config.acknowledge_seconds, self._config.compliance_seconds)
 
     def _flatten_event(self) -> KillSwitchEvent:
         return next(

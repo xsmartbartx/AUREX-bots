@@ -26,6 +26,7 @@ from aurex_bots.stocks.release import CHANNEL_FILE, WATCHDOG_FILE
 from aurex_bots.watchdog import (
     Alert,
     BaseWatchdog,
+    Command,
     GuardUnavailableError,
     Situation,
     SqliteChannel,
@@ -51,16 +52,20 @@ class StockGuard:
     def __init__(self, client: AlpacaTradingClient) -> None:
         self._client = client
         self._sent = ""
-        #: Czy w ostatnim odczycie trwała sesja.
+        #: Czy w ostatnim odczycie trwała sesja i czy konto przyjmowało zlecenia.
         self.is_open = False
+        self.suspended = False
+        self.has_orders = False
 
     def situation(self) -> Situation:
         with _as_unavailable():
             self.is_open = self._client.clock().is_open
             account = self._client.account()
+            self.suspended = account.trade_suspended_by_user
             # Zlecenia przed pozycjami: stop, który wykona się pomiędzy, znika razem z pozycją.
             orders = self._working()
             positions = self._client.positions()
+        self.has_orders = bool(orders)
         covered: dict[str, Decimal] = {}
         for order in orders:
             # Stop z OTO w stanie ``held`` czeka na pełne wykonanie wejścia i nie chroni.
@@ -89,6 +94,11 @@ class StockGuard:
             if self.is_open or not waiting:
                 self._client.close_all()
         self._sent = key
+
+    def suspend(self) -> None:
+        """Blokuje nowe zlecenia na koncie, tak jak ``stocks kill``."""
+        with _as_unavailable():
+            self._client.suspend_trading(suspended=True)
 
     def _working(self) -> list[AlpacaOrder]:
         return [o for top in self._client.open_orders() for o in top.flat() if not o.is_final]
@@ -154,6 +164,27 @@ class StockWatchdog(BaseWatchdog):
             ended = "każda pozycja ma znowu stop-loss"
             self._condition("stops", message, active=bool(found), ended=ended)
         return found
+
+    def _enforce(self, situation: Situation, now: datetime) -> None:
+        super()._enforce(situation, now)
+        flattening = self.kill_switch.account_level is KillSwitchLevel.FLATTEN
+        if not flattening or situation.open_position or self._stocks.suspended:
+            return
+        if self._stocks.has_orders:
+            return
+        # Wyłącznik przy zamkniętej giełdzie nie mógł zablokować konta, bo zlecenia zamykające
+        # musiały się jeszcze wykonać. Puste konto blokuje dopiero strażnik.
+        try:
+            self._stocks.suspend()
+        except GuardUnavailableError as exc:
+            self._condition("suspend", f"nie udało się zablokować konta: {exc}", active=True)
+            return
+        self._condition("suspend", "konto nie jest zablokowane", active=False)
+        self._report(Severity.WARN, "suspended", "konto puste, nowe zlecenia zablokowane w Alpace")
+
+    def forward(self, command: Command) -> None:
+        """Blokada od właściciela: do kanału bota, skąd odbiera ją też strażnik."""
+        self._file.send_command(command)
 
     def record(self, severity: Severity, message: str) -> None:
         """Start i zatrzymanie strażnika."""

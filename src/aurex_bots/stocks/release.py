@@ -10,14 +10,16 @@ przy pierwszej cenie, bo spadek dalej przekracza limit.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Self
 
 from aurex_bots.core import Clock, ConfigurationError, Initiator, KillSwitchEvent, KillSwitchLevel
 from aurex_bots.core.money import ZERO
-from aurex_bots.ledger import BotLedger, Ledger
+from aurex_bots.ledger import Baseline, BotLedger, Ledger
 from aurex_bots.risk import DRAWDOWN_REASONS, EXPIRY_REASON, KillSwitch
 from aurex_bots.stocks.lock import BOT_LOCK, WATCHDOG_LOCK, ProcessLock
 from aurex_bots.watchdog import WATCHDOG_DRAWDOWN, SqliteChannel, obey, send_blocks
@@ -51,6 +53,89 @@ class Blockade:
         return any(e.level is KillSwitchLevel.FLATTEN for e in self.events)
 
 
+def lasting_blocks(events: Iterable[KillSwitchEvent]) -> list[KillSwitchEvent]:
+    """Blokady bez terminu, których nikt jeszcze nie zdjął."""
+    active: list[KillSwitchEvent] = []
+    for event in events:
+        if event.reauthenticated:
+            active = [e for e in active if e.bot_id != event.bot_id or e.level <= event.level]
+        elif event.expires_at is None and event.trigger != EXPIRY_REASON:
+            active.append(event)
+    return active
+
+
+def _timed_blocks(events: Iterable[KillSwitchEvent], now: datetime) -> list[KillSwitchEvent]:
+    """Trwające pauzy z terminem, np. do końca dnia po limicie strat."""
+    return [e for e in events if e.expires_at is not None and e.expires_at > now]
+
+
+def _drawdown_pct(peak: Decimal, equity: Decimal) -> Decimal:
+    return max(ZERO, (peak - equity) / peak * _HUNDRED) if peak > ZERO else ZERO
+
+
+@dataclass(frozen=True, slots=True)
+class Block:
+    """Blokada do pokazania: skąd i do kiedy."""
+
+    level: KillSwitchLevel
+    trigger: str
+    since: datetime
+    until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BotMemory:
+    """Co bot i strażnik pamiętają na dysku, odczytane bez zatrzymywania ich."""
+
+    blocks: tuple[Block, ...]
+    day_start: Decimal
+    peak: Decimal
+    drawdown_pct: Decimal
+    needs_consent: bool
+
+
+def read_memory(
+    directory: Path, bot_id: str, clock: Clock, equity: Decimal, *, max_drawdown_pct: Decimal
+) -> BotMemory:
+    """Tylko odczyt. Obejmuje też polecenia, których zatrzymany bot jeszcze nie wykonał."""
+    now = clock.now()
+    blocks: dict[tuple[KillSwitchLevel, str], Block] = {}
+    baselines: list[Baseline] = []
+    lasting: list[KillSwitchEvent] = []
+
+    def add(level: KillSwitchLevel, trigger: str, since: datetime, until: datetime | None) -> None:
+        blocks.setdefault((level, trigger), Block(level, trigger, since, until))
+
+    for name in (LEDGER_FILE, WATCHDOG_FILE):
+        if not (directory / name).is_file():
+            continue
+        with Ledger(directory / name, clock) as ledger:
+            journal = BotLedger(ledger, bot_id, clock)
+            events = journal.kill_switch_events()
+            found = lasting_blocks(events)
+            lasting += found
+            for event in (*found, *_timed_blocks(events, now)):
+                add(event.level, event.trigger, event.occurred_at, event.expires_at)
+            if (baseline := journal.baseline()) is not None:
+                baselines.append(baseline)
+            if name == LEDGER_FILE and (directory / CHANNEL_FILE).is_file():
+                with SqliteChannel(directory / CHANNEL_FILE) as channel:
+                    for command in channel.commands(bot_id):
+                        if not journal.has_command(command.command_id):
+                            add(command.level, command.trigger, command.issued_at, None)
+    peak = max((b.peak for b in baselines), default=equity)
+    drawdown = _drawdown_pct(peak, equity)
+    needs_new_peak = bool(lasting) and drawdown >= max_drawdown_pct
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return BotMemory(
+        blocks=tuple(sorted(blocks.values(), key=lambda b: b.since)),
+        day_start=next((b.day_start_equity for b in baselines if b.day == today), equity),
+        peak=max(peak, equity),
+        drawdown_pct=drawdown,
+        needs_consent=needs_new_peak or any(e.trigger in _AFTER_DRAWDOWN for e in lasting),
+    )
+
+
 class _Side:
     """Dziennik jednego programu i jego kill switch."""
 
@@ -62,14 +147,7 @@ class _Side:
         )
 
     def lasting(self) -> list[KillSwitchEvent]:
-        """Blokady bez terminu, których nikt jeszcze nie zdjął."""
-        active: list[KillSwitchEvent] = []
-        for event in self.switch.events:
-            if event.reauthenticated:
-                active = [e for e in active if e.bot_id != event.bot_id or e.level <= event.level]
-            elif event.expires_at is None and event.trigger != EXPIRY_REASON:
-                active.append(event)
-        return active
+        return lasting_blocks(self.switch.events)
 
 
 class BotRelease:
@@ -116,7 +194,7 @@ class BotRelease:
             return None
         baselines = [b for side in self._sides if (b := side.journal.baseline()) is not None]
         peak = max((b.peak for b in baselines), default=equity)
-        drawdown = max(ZERO, (peak - equity) / peak * _HUNDRED) if peak > ZERO else ZERO
+        drawdown = _drawdown_pct(peak, equity)
         return Blockade(
             events=tuple(found.values()),
             equity=equity,
@@ -163,4 +241,14 @@ class BotRelease:
         self.close()
 
 
-__all__ = ["CHANNEL_FILE", "LEDGER_FILE", "WATCHDOG_FILE", "Blockade", "BotRelease"]
+__all__ = [
+    "CHANNEL_FILE",
+    "LEDGER_FILE",
+    "WATCHDOG_FILE",
+    "Block",
+    "Blockade",
+    "BotMemory",
+    "BotRelease",
+    "lasting_blocks",
+    "read_memory",
+]

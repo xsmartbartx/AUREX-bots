@@ -20,11 +20,13 @@ def run_loop(
     *,
     every_s: float,
     seconds: float | None,
-    between: Callable[[], None] = lambda: None,
+    between: Callable[[], bool | None] = lambda: None,
+    until: Callable[[], str | None] = lambda: None,
 ) -> str:
     """Woła ``step`` i wypisuje jego stan, gdy się zmieni. Zwraca powód zakończenia.
 
-    Zatrzymanie czeka na koniec kroku, żeby nie urwać zlecenia. ``between`` działa co sekundę.
+    Zatrzymanie czeka na koniec kroku, żeby nie urwać zlecenia. ``between`` działa co sekundę, a
+    ``True`` od niego zaczyna następny krok od razu. ``until`` zwraca powód, gdy pora skończyć.
     """
     deadline = None if seconds is None else ctx.monotonic() + seconds
     reported = ""
@@ -41,9 +43,13 @@ def run_loop(
                 ctx.echo(f"{ctx.clock.now():%d.%m %H:%M:%S} UTC {status}")
             following = ctx.monotonic() + every_s
             while not stopped and ctx.monotonic() < following:
-                between()
+                hurry = between()
+                if (ending := until()) is not None:
+                    return ending
                 if deadline is not None and ctx.monotonic() >= deadline:
                     return "koniec zaplanowanego czasu"
+                if hurry:
+                    break
                 ctx.sleep(_NAP_S)
     return "zatrzymany ręcznie"
 

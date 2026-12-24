@@ -12,6 +12,7 @@ from aurex_bots.stocks.liquidation import (
     OpenPosition,
     liquidate,
 )
+from aurex_bots.stocks.lock import ProcessLock
 from aurex_bots.stocks.release import (
     CHANNEL_FILE,
     LEDGER_FILE,
@@ -34,6 +35,7 @@ __all__ = [
     "LiquidationStatus",
     "LoadStocks",
     "OpenPosition",
+    "ProcessLock",
     "StockBot",
     "StockBotPlan",
     "StockData",

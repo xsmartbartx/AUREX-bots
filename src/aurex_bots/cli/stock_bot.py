@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import math
 from collections.abc import Collection
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from aurex_bots.cli.context import Context
@@ -38,7 +38,7 @@ from aurex_bots.risk import RiskPolicy, effective_limits, load_bot_config, load_
 from aurex_bots.stocks import StockBot, StockBotPlan, StockData
 from aurex_bots.strategies.stocks import StockStrategy, liquid_universe
 
-_TICK_S = 30.0
+TICK_S = 30.0
 #: Dni kalendarzowych na jedną sesję, z zapasem na święta.
 _DAYS_PER_SESSION = 1.5
 _SPARE_DAYS = 10
@@ -118,52 +118,63 @@ def bot_plan(
     )
 
 
-def cmd_stocks_run(args: argparse.Namespace, ctx: Context) -> int:
-    config = load_stock_study(args.study)
+def open_bot(args: argparse.Namespace, ctx: Context, *, study: StockStudyConfig) -> StockBot:
+    """Bot z plików konfiguracji, gotowy do pracy."""
     plan = bot_plan(
-        load_bot_config(args.bot), config, load_policy(args.policy), load_fee_schedule(args.fees)
+        load_bot_config(args.bot), study, load_policy(args.policy), load_fee_schedule(args.fees)
     )
-    started = ctx.clock.now()
     keys = read_keys(args.secrets)
     trading, data = ctx.trading_factory(keys), ctx.data_factory(keys)
-    with StockBot(
+    return StockBot(
         plan,
         trading=trading,
         data=data,
-        load=DailyStocks(config, plan.strategy, trading=trading, data=data, ctx=ctx),
+        load=DailyStocks(study, plan.strategy, trading=trading, data=data, ctx=ctx),
         clock=ctx.clock,
         directory=Path(args.dir) / plan.bot.bot_id,
         sleep=ctx.sleep,
-    ) as bot:
-        totals = LedgerTotals(bot.ledger, plan.bot.bot_id)
-        with Observer(
-            ctx,
-            secrets=args.alerts,
-            metrics=args.metrics,
-            role="bot",
-            bot_id=plan.bot.bot_id,
-            title=f"Bot {plan.bot.bot_id} (konto paper)",
-            ledger=bot.ledger,
-            describe=bot_messages(bot.ledger, base=None, currency="USD"),
-            readings=lambda: [*_readings(bot, plan), *totals.readings()],
-            since=started,
-        ) as observer:
-            ctx.echo(f"Bot {plan.bot.bot_id} działa na koncie paper. Zatrzymanie: Ctrl+C")
+    )
 
-            def step() -> str:
-                bot.tick()
-                return _status(bot)
 
-            reason = run_loop(
-                ctx, step, every_s=_TICK_S, seconds=args.seconds, between=observer.tick
-            )
-            bot.stop(reason)
-            observer.tick()
+def bot_observer(
+    args: argparse.Namespace, ctx: Context, bot: StockBot, *, since: datetime
+) -> Observer:
+    plan = bot.plan
+    totals = LedgerTotals(bot.ledger, plan.bot.bot_id)
+    return Observer(
+        ctx,
+        secrets=args.alerts,
+        metrics=args.metrics,
+        role="bot",
+        bot_id=plan.bot.bot_id,
+        title=f"Bot {plan.bot.bot_id} (konto paper)",
+        ledger=bot.ledger,
+        describe=bot_messages(bot.ledger, base=None, currency="USD"),
+        readings=lambda: [*_readings(bot, plan), *totals.readings()],
+        since=since,
+    )
+
+
+def cmd_stocks_run(args: argparse.Namespace, ctx: Context) -> int:
+    started = ctx.clock.now()
+    with (
+        open_bot(args, ctx, study=load_stock_study(args.study)) as bot,
+        bot_observer(args, ctx, bot, since=started) as observer,
+    ):
+        ctx.echo(f"Bot {bot.plan.bot.bot_id} działa na koncie paper. Zatrzymanie: Ctrl+C")
+
+        def step() -> str:
+            bot.tick()
+            return bot_status(bot)
+
+        reason = run_loop(ctx, step, every_s=TICK_S, seconds=args.seconds, between=observer.tick)
+        bot.stop(reason)
+        observer.tick()
     ctx.echo(f"Bot zatrzymany: {reason}. Stop-lossy zostają w Alpace.")
     return 0
 
 
-def _status(bot: StockBot) -> str:
+def bot_status(bot: StockBot) -> str:
     held = sorted(bot.account.symbols)
     positions = ", ".join(f"{s} {bot.account.held(s).normalize():f}" for s in held)
     text = f"pozycje: {positions or 'brak'}, czekających zleceń: {len(bot.account.working())}"
@@ -202,4 +213,12 @@ def _readings(bot: StockBot, plan: StockBotPlan) -> list[Reading]:
     return readings + [Reading("aurex_limit_used_ratio", v, {"limit": k}) for k, v in used.items()]
 
 
-__all__ = ["DailyStocks", "bot_plan", "cmd_stocks_run"]
+__all__ = [
+    "TICK_S",
+    "DailyStocks",
+    "bot_observer",
+    "bot_plan",
+    "bot_status",
+    "cmd_stocks_run",
+    "open_bot",
+]

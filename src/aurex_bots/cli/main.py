@@ -767,6 +767,12 @@ def _cmd_stocks_run(args: argparse.Namespace, ctx: Context) -> int:
     return cmd_stocks_run(args, ctx)
 
 
+def _cmd_stocks_service(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.stock_service import cmd_stocks_service  # noqa: PLC0415 - jak wyżej
+
+    return cmd_stocks_service(args, ctx)
+
+
 def _cmd_stocks_watchdog(args: argparse.Namespace, ctx: Context) -> int:
     from aurex_bots.cli.stock_watch import cmd_stocks_watchdog  # noqa: PLC0415 - jak wyżej
 
@@ -786,20 +792,28 @@ def _add_stocks(groups: Any) -> None:
     kill.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
     kill.set_defaults(func=cmd_stocks_kill)
     bot = commands.add_parser("run", help="uruchom bota na koncie paper, aż go zatrzymasz")
-    bot.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
-    bot.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
-    bot.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY, help="reguły strategii")
-    bot.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
-    bot.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
-    bot.add_argument("--seconds", type=float, help="domyślnie bez końca")
     bot.set_defaults(func=_cmd_stocks_run)
+    service = commands.add_parser("service", help="bot, którego włącza i wyłącza konsola")
+    service.set_defaults(func=_cmd_stocks_service)
+    for command in (bot, service):
+        command.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
+        command.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
+        command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY, help="reguły")
+        command.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
+        command.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
+        command.add_argument("--seconds", type=float, help="domyślnie bez końca")
     guard = commands.add_parser("watchdog", help="niezależny strażnik bota, w osobnym procesie")
     guard.add_argument("--bot", type=Path, default=DEFAULT_STOCKS_BOT)
     guard.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
     guard.add_argument("--limits", type=Path, default=Path("config/watchdog-stocks.yaml"))
     guard.add_argument("--seconds", type=float, help="domyślnie bez końca")
     guard.set_defaults(func=_cmd_stocks_watchdog)
-    for command in (bot, guard):
+    for command in (service, guard):
+        needed = command is service
+        command.add_argument("--requests", type=Path, required=needed, help="prośby z konsoli")
+        command.add_argument("--view", type=Path, default=Path("data/view"), help="stan dla panelu")
+        command.add_argument("--control-key", type=Path, default=Path("data/control"))
+    for command in (bot, service, guard):
         command.add_argument("--alerts", type=Path, help="katalog z sekretami kanałów alertów")
         command.add_argument("--metrics", type=metrics_address, help="HOST:PORT dla Prometheusa")
     unlock = commands.add_parser("unlock", help="zdejmij blokadę handlu po wyłączniku")
@@ -810,7 +824,18 @@ def _add_stocks(groups: Any) -> None:
     resume.add_argument("--dir", type=Path, default=Path("data/stocks"), help="katalog bota")
     resume.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
     resume.set_defaults(func=cmd_stocks_resume)
-    history = commands.add_parser("history", help="pobierz historię do badania (wznawialne)")
+    history = _add_stock_study(commands)
+    for command in (keys, status, kill, bot, service, guard, unlock, resume, history):
+        command.add_argument(
+            "--secrets", type=Path, default=DEFAULT_KEYS, help="katalog z kluczami konta paper"
+        )
+
+
+def _add_stock_study(commands: Any) -> argparse.ArgumentParser:
+    """Badanie na historii. Klucze Alpaki są potrzebne tylko do jej pobrania."""
+    history: argparse.ArgumentParser = commands.add_parser(
+        "history", help="pobierz historię do badania (wznawialne)"
+    )
     history.set_defaults(func=_cmd_stocks_history)
     candidates = commands.add_parser("candidates", help="nazwy spółek z badania, bez cen")
     candidates.set_defaults(func=_cmd_stocks_candidates)
@@ -822,10 +847,7 @@ def _add_stocks(groups: Any) -> None:
     for command in (history, candidates, run):
         command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY)
         command.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))
-    for command in (keys, status, kill, bot, guard, unlock, resume, history):
-        command.add_argument(
-            "--secrets", type=Path, default=DEFAULT_KEYS, help="katalog z kluczami konta paper"
-        )
+    return history
 
 
 def _add_alerts(groups: Any) -> None:

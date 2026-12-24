@@ -126,8 +126,8 @@ class Rig:
         self.out.truncate(0)
         self.out.seek(0)
 
-    def _main(self, argv: list[str]) -> tuple[int, str]:
-        ctx = Context(
+    def context(self) -> Context:
+        return Context(
             clock=self,
             trading_factory=lambda _keys: self.alpaca.trading(self.time),
             data_factory=lambda _keys: self.alpaca.data(self.time),
@@ -138,7 +138,9 @@ class Rig:
             ask=lambda _prompt: "URUCHOM",
             interactive=lambda: True,
         )
-        return main(argv, ctx), self.out.getvalue()
+
+    def _main(self, argv: list[str]) -> tuple[int, str]:
+        return main(argv, self.context()), self.out.getvalue()
 
     def _bot(self, lifecycle: str) -> Path:
         example = ROOT / "config/bots/stocks-paper-01.example.yaml"

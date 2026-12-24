@@ -11,6 +11,7 @@ from pathlib import Path
 from pydantic import SecretStr
 
 from aurex_bots.cli.context import Context
+from aurex_bots.control import ControlRequest
 from aurex_bots.core import AurexBotsError, Initiator, KillSwitchLevel
 from aurex_bots.core.types import new_id
 from aurex_bots.integration.alpaca import (
@@ -128,7 +129,8 @@ def cmd_stocks_kill(args: argparse.Namespace, ctx: Context) -> int:
     _tell_bot(args, ctx)
     client = open_trading(args, ctx)
     result = liquidate(client, sleep=ctx.sleep, monotonic=ctx.monotonic)
-    _report(result, ctx)
+    for line in liquidation_text(result):
+        ctx.echo(line)
     if result.status is LiquidationStatus.FLAT:
         try:
             client.suspend_trading(suspended=True)
@@ -181,14 +183,32 @@ def cmd_stocks_resume(args: argparse.Namespace, ctx: Context) -> int:
         if not _confirmed(blockade, limits.bot_max_drawdown_pct, ctx):
             ctx.echo("Blokada zostaje.")
             return 1
-        reason = f"potwierdzenie w terminalu, {args.reason}"
-        if blockade.after_drawdown:
-            reason += f", zgoda na spadek {blockade.drawdown_pct:.1f}%"
-        if blockade.needs_new_peak:
-            reason += f", szczyt {blockade.peak:.2f} zmieniony na {blockade.equity:.2f}"
-        release.release(blockade, reason=reason)
+        source = f"potwierdzenie w terminalu, {args.reason}"
+        release.release(blockade, reason=release_reason(blockade, source))
     ctx.echo("Blokada zdjęta. Bot zacznie kupować po uruchomieniu: aurex-bots stocks run")
     return 0
+
+
+def block_command(request: ControlRequest, level: KillSwitchLevel) -> Command:
+    """Ta sama prośba daje zawsze to samo polecenie, więc wysłać je może i bot, i strażnik."""
+    return Command(
+        command_id=request.request_id,
+        bot_id=request.target,
+        level=level,
+        trigger=f"konsola: {request.actor}",
+        initiator=Initiator.USER_CONSOLE,
+        issued_at=request.issued_at,
+    )
+
+
+def release_reason(blockade: Blockade, source: str) -> str:
+    """Co zostanie w dzienniku po zdjęciu blokady: kto się zgodził i na jaki spadek."""
+    reason = source
+    if blockade.after_drawdown:
+        reason += f", zgoda na spadek {blockade.drawdown_pct:.1f}%"
+    if blockade.needs_new_peak:
+        reason += f", szczyt {blockade.peak:.2f} zmieniony na {blockade.equity:.2f}"
+    return reason
 
 
 def _confirmed(blockade: Blockade, limit: Decimal, ctx: Context) -> bool:
@@ -231,25 +251,26 @@ def _tell_bot(args: argparse.Namespace, ctx: Context) -> None:
         ctx.echo(f"Nie udało się powiadomić bota ({exc}). Zamykam pozycje mimo to.")
 
 
-def _report(result: Liquidation, ctx: Context) -> None:
-    if result.closed:
-        ctx.echo(f"Zamknięte pozycje: {', '.join(result.closed)}")
+def liquidation_text(result: Liquidation) -> list[str]:
+    """Wynik wyłącznika słowami, wspólny dla terminala i konsoli."""
+    lines = [f"Zamknięte pozycje: {', '.join(result.closed)}."] if result.closed else []
     match result.status:
         case LiquidationStatus.FLAT:
-            ctx.echo("Konto jest puste: brak pozycji i zleceń.")
+            lines.append("Konto jest puste: brak pozycji i zleceń.")
         case LiquidationStatus.QUEUED:
             when = "" if result.next_open is None else f" ({_local(result.next_open)})"
             symbols = ", ".join(p.symbol for p in result.remaining)
-            ctx.echo(f"Giełda jest zamknięta. Pozycje {symbols} zamkną się po otwarciu{when}.")
-            ctx.echo("Po otwarciu uruchom wyłącznik jeszcze raz, żeby to potwierdzić.")
+            lines.append(f"Giełda jest zamknięta. Pozycje {symbols} zamkną się po otwarciu{when}.")
+            lines.append("Po otwarciu uruchom wyłącznik jeszcze raz, żeby to potwierdzić.")
         case LiquidationStatus.INCOMPLETE:
-            ctx.echo("UWAGA: nie ma pewności, że wszystkie pozycje są zamknięte.")
+            lines.append("UWAGA: nie ma pewności, że wszystkie pozycje są zamknięte.")
             for p in result.remaining:
                 why = f": {p.reason}" if p.reason else ""
-                ctx.echo(f"  {p.symbol}, {p.quantity.normalize():f} szt.{why}")
+                lines.append(f"  {p.symbol}, {p.quantity.normalize():f} szt.{why}")
             if result.error:
-                ctx.echo(f"  Ostatni błąd: {result.error}")
-            ctx.echo(f"Powtórz komendę albo zamknij pozycje ręcznie: {_DASHBOARD}")
+                lines.append(f"  Ostatni błąd: {result.error}")
+            lines.append(f"Powtórz albo zamknij pozycje ręcznie: {_DASHBOARD}")
+    return lines
 
 
 def _local(moment: datetime) -> str:
@@ -257,11 +278,14 @@ def _local(moment: datetime) -> str:
 
 
 __all__ = [
+    "block_command",
     "cmd_stocks_keys",
     "cmd_stocks_kill",
     "cmd_stocks_resume",
     "cmd_stocks_status",
     "cmd_stocks_unlock",
     "key_hint",
+    "liquidation_text",
     "open_trading",
+    "release_reason",
 ]

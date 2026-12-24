@@ -1,26 +1,126 @@
-"""Komenda ``stocks watchdog``: niezależny strażnik bota na akcje, w osobnym procesie."""
+"""Komenda ``stocks watchdog``: niezależny strażnik bota na akcje, w osobnym procesie.
+
+Z opcją ``--requests`` strażnik sam czyta prośby z konsoli, więc pauza i wyłącznik działają także
+wtedy, gdy program bota nie działa.
+"""
 
 from __future__ import annotations
 
 import argparse
+import sqlite3
 from pathlib import Path
 
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.loop import run_loop
 from aurex_bots.cli.observe import Observer
-from aurex_bots.cli.stocks import open_trading
-from aurex_bots.core import KillSwitchLevel, Severity
+from aurex_bots.cli.stocks import block_command, open_trading
+from aurex_bots.control import (
+    WATCHDOG_LEDGER,
+    WATCHDOG_VIEW,
+    ControlAction,
+    ControlRequest,
+    Desk,
+    LedgerCopy,
+    RequestBox,
+    ResultBox,
+    Verifier,
+    WatchdogView,
+    publish,
+)
+from aurex_bots.core import AurexBotsError, KillSwitchLevel, Severity
 from aurex_bots.monitoring import Reading
 from aurex_bots.monitoring.messages import watchdog_messages
 from aurex_bots.risk import load_bot_config
-from aurex_bots.stocks import StockWatchdog, load_stock_watchdog
-from aurex_bots.watchdog import Alert
+from aurex_bots.stocks import WATCHDOG_FILE, StockWatchdog, load_stock_watchdog
+from aurex_bots.watchdog import Alert, WatchdogLimits
 
 _STEP_S = 30.0
+#: Najdłuższa przerwa strażnika na zdjęcie blokady przez program bota.
+_HANDOVER_S = 90.0
+_LEVELS = {
+    ControlAction.PAUSE: KillSwitchLevel.PAUSE_BOT,
+    ControlAction.KILL: KillSwitchLevel.FLATTEN,
+}
+_ACTIONS = frozenset({*_LEVELS, ControlAction.RELEASE})
+
+
+class _Console:
+    """Strona strażnika w rozmowie z konsolą: prośby na wejściu, stan dla panelu na wyjściu."""
+
+    def __init__(self, args: argparse.Namespace, ctx: Context, dog: StockWatchdog) -> None:
+        self._ctx = ctx
+        self._dog = dog
+        self._view = Path(args.view)
+        self._desk = Desk(
+            source="watchdog",
+            target=dog.bot_id,
+            actions=_ACTIONS,
+            requests=RequestBox(Path(args.requests)),
+            results=ResultBox(self._view / "results"),
+            journal=dog.journal,
+            verifier=Verifier(Path(args.control_key)),
+            clock=ctx.clock,
+        )
+        self._copy = LedgerCopy(
+            Path(args.dir) / dog.bot_id / WATCHDOG_FILE, self._view / WATCHDOG_LEDGER
+        )
+        self._broken = False
+        #: Prośba o zdjęcie blokady, na czas której strażnik oddaje swój dziennik.
+        self.handover: ControlRequest | None = None
+
+    def tick(self) -> bool:
+        """``True``: przyszła blokada i strażnik ma ją sprawdzić od razu."""
+        hurry = False
+        for request in self._desk.take():
+            if request.action is ControlAction.RELEASE:
+                self.handover = request
+                continue
+            try:
+                self._dog.forward(block_command(request, _LEVELS[request.action]))
+                self._desk.done(request, "Strażnik zna blokadę i dopilnuje, żeby zadziałała.")
+                hurry = True
+            except (AurexBotsError, sqlite3.Error, OSError) as exc:
+                self._desk.refuse(request, f"strażnik nie zapisał blokady: {exc}")
+        return hurry
+
+    def publish(self, message: str) -> None:
+        """Panel jest dodatkiem: pełny dysk albo brak katalogu nie zatrzymuje strażnika."""
+        view = WatchdogView(
+            at=self._ctx.clock.now(),
+            message=message,
+            bot_works=self._dog.bot_works(),
+            silence_seconds=max(0, int(self._dog.silence().total_seconds())),
+            level=self._dog.kill_switch.account_level.name,
+        )
+        try:
+            publish(self._view, WATCHDOG_VIEW, view)
+            self._copy.refresh()
+            self._broken = False
+        except (sqlite3.Error, OSError) as exc:
+            if not self._broken:
+                self._ctx.echo(f"Stan dla panelu: zapis się nie udał ({exc}), pilnuję dalej")
+            self._broken = True
 
 
 def cmd_stocks_watchdog(args: argparse.Namespace, ctx: Context) -> int:
     bot_id, limits = load_bot_config(args.bot).bot_id, load_stock_watchdog(args.limits)
+    deadline = None if args.seconds is None else ctx.monotonic() + args.seconds
+    while True:
+        left = None if deadline is None else max(0.0, deadline - ctx.monotonic())
+        release = _guard(args, ctx, bot_id, limits, left)
+        if release is None:
+            return 0
+        _wait_for_release(ResultBox(Path(args.view) / "results"), release, ctx)
+
+
+def _guard(
+    args: argparse.Namespace,
+    ctx: Context,
+    bot_id: str,
+    limits: WatchdogLimits,
+    seconds: float | None,
+) -> ControlRequest | None:
+    """Pilnuje konta do zatrzymania albo do prośby o zdjęcie blokady, którą wtedy zwraca."""
     started = ctx.clock.now()
 
     def alert(item: Alert) -> None:
@@ -49,18 +149,42 @@ def cmd_stocks_watchdog(args: argparse.Namespace, ctx: Context) -> int:
             since=started,
         ) as observer,
     ):
+        console = None if args.requests is None else _Console(args, ctx, dog)
         dog.record(Severity.INFO, "strażnik uruchomiony")
         ctx.echo(f"Strażnik bota {bot_id} pilnuje konta paper. Zatrzymanie: Ctrl+C")
 
         def step() -> str:
-            dog.step()
+            try:
+                dog.step()
+            finally:
+                if console is not None:
+                    console.publish(_status(dog))
             return _status(dog)
 
-        reason = run_loop(ctx, step, every_s=_STEP_S, seconds=args.seconds, between=observer.tick)
+        def between() -> bool:
+            observer.tick()
+            return console is not None and console.tick()
+
+        def until() -> str | None:
+            waits = console is not None and console.handover is not None
+            return "właściciel zdejmuje blokadę" if waits else None
+
+        reason = run_loop(ctx, step, every_s=_STEP_S, seconds=seconds, between=between, until=until)
         dog.record(Severity.WARN, f"strażnik zatrzymany: {reason}")
         observer.tick()
     ctx.echo(f"Strażnik zatrzymany: {reason}")
-    return 0
+    return None if console is None else console.handover
+
+
+def _wait_for_release(results: ResultBox, request: ControlRequest, ctx: Context) -> None:
+    """Strażnik wraca po odpowiedzi bota, a bez niej najpóźniej po półtorej minuty."""
+    deadline = ctx.monotonic() + _HANDOVER_S
+    while ctx.monotonic() < deadline:
+        for result in results.results():
+            answers = result.source == "bot" and result.request_id == request.request_id
+            if answers and result.is_final:
+                return
+        ctx.sleep(1.0)
 
 
 def _status(dog: StockWatchdog) -> str:

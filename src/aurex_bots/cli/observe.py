@@ -131,6 +131,9 @@ class Observer:
         return self
 
     def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
         if self._notifier is not None:
             self._guarded("Alerty", self._notifier.close)
         if self._server is not None:

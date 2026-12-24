@@ -117,6 +117,7 @@ class StockWatchdog(BaseWatchdog):
     ) -> None:
         client.account()  # złe klucze mają zatrzymać start, a nie wyglądać jak awaria Alpaki
         directory.mkdir(parents=True, exist_ok=True)
+        self.bot_id = bot_id
         self._lock = ProcessLock(
             directory / WATCHDOG_LOCK, busy=f"Strażnik bota {bot_id} już działa w {directory}"
         )

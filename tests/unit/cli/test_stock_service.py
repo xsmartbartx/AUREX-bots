@@ -1,0 +1,379 @@
+"""``stocks service`` i strażnik z konsolą: prośby na wejściu, stan dla panelu na wyjściu."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+
+from aurex_bots.cli.main import build_parser
+from aurex_bots.cli.stock_service import BotService
+from aurex_bots.control import (
+    BOT_LEDGER,
+    BOT_VIEW,
+    WATCHDOG_LEDGER,
+    WATCHDOG_VIEW,
+    BotView,
+    ControlAction,
+    ControlRequest,
+    RequestBox,
+    RequestResult,
+    ResultBox,
+    ResultStatus,
+    RunState,
+    WatchdogView,
+    read_password_file,
+    read_view,
+    set_password,
+    sign,
+)
+from aurex_bots.core import ConfigurationError, KillSwitchLevel
+from aurex_bots.stocks import StockWatchdog, load_stock_watchdog
+from tests.unit.cli.test_stock_bot import ROOT, Rig
+
+PHRASE = "przykładowe hasło testowe"
+BOT = "stocks-paper-01"
+
+
+class Site:
+    """Katalogi jak na serwerze: dane bota, prośby, widok dla panelu i klucz publiczny."""
+
+    def __init__(self, tmp_path: Path, start: str = "09:22") -> None:
+        self.path = tmp_path
+        self.rig = Rig(tmp_path, start)
+        self.requests = RequestBox(tmp_path / "inbox")
+        self.results = ResultBox(tmp_path / "view" / "results")
+        set_password(tmp_path / "console", tmp_path / "control", PHRASE, actor="właściciel")
+        self.count = 0
+        self.opened: BotService | None = None
+
+    @property
+    def service(self) -> BotService:
+        if self.opened is None:
+            self.opened = self.open()
+        return self.opened
+
+    def shared(self) -> list[str]:
+        argv = ["--bot", str(self.rig._bot("paper")), "--dir", str(self.path / "stocks")]
+        argv += ["--requests", str(self.path / "inbox"), "--view", str(self.path / "view")]
+        return [*argv, "--control-key", str(self.path / "control"), "--secrets", "brak-kluczy"]
+
+    def open(self, lifecycle: str = "paper") -> BotService:
+        argv = ["stocks", "service", *self.shared(), "--study", str(self.rig._study())]
+        argv += ["--policy", str(ROOT / "config/risk-policy-stocks.yaml")]
+        argv += ["--fees", str(ROOT / "config/fees/alpaca-stocks.yaml")]
+        self.rig._bot(lifecycle)
+        return BotService(build_parser().parse_args(argv), self.rig.context())
+
+    def restart(self) -> None:
+        self.service.close()
+        self.opened = None
+
+    def run(self, seconds: int = 1) -> None:
+        for _ in range(seconds):
+            self.service.step()
+            self.rig.time.sleep(1)
+
+    def send(self, action: ControlAction, *, signed: bool = False, **extra: object) -> str:
+        self.count += 1
+        now = self.rig.now()
+        name = f"req-{self.count}"
+        fields = {"request_id": name, "target": BOT, "action": action, "actor": "właściciel"}
+        times = {"issued_at": now, "expires_at": now + timedelta(minutes=2)}
+        request = ControlRequest.model_validate(fields | times | extra)
+        if signed:
+            saved = read_password_file(self.path / "console")
+            assert saved is not None
+            key = saved.unlock(PHRASE)
+            assert key is not None
+            request = sign(request, key)
+        self.requests.send(request)
+        return name
+
+    def ask(self, action: ControlAction, *, signed: bool = False, **extra: object) -> RequestResult:
+        """Wysyła prośbę, daje programowi sekundę i zwraca jego ostatnią odpowiedź."""
+        name = self.send(action, signed=signed, **extra)
+        self.run()
+        return self.answer(name)
+
+    def answer(self, name: str, source: str = "bot") -> RequestResult:
+        found = [r for r in self.results.results() if (r.request_id, r.source) == (name, source)]
+        assert found, f"{source} nie odpowiedział na {name}"
+        return found[-1]
+
+    @property
+    def view(self) -> BotView:
+        view = read_view(self.path / "view", BOT_VIEW, BotView)
+        assert view is not None
+        return view
+
+    def trading_bot(self) -> None:
+        """Bot po zgodzie właściciela, z pierwszą pozycją."""
+        assert self.ask(ControlAction.START, signed=True).status is ResultStatus.DONE
+        assert self.ask(ControlAction.RELEASE, signed=True).status is ResultStatus.DONE
+        while not self.rig.alpaca.positions and f"{self.rig.now():%H:%M}" < "14:40":
+            self.run(30)
+        self.run(35)  # następny krok bota i świeży stan dla panelu
+        assert list(self.rig.alpaca.positions) == ["AAA"]
+
+
+@pytest.fixture
+def site(tmp_path: Path):
+    opened = Site(tmp_path)
+    yield opened
+    if opened.opened is not None:
+        opened.opened.close()
+
+
+# --- start i zatrzymanie ----------------------------------------------------------------------
+
+
+def test_service_starts_with_the_bot_stopped(site: Site) -> None:
+    site.run(40)
+    assert site.view.state is RunState.STOPPED
+    assert site.view.account is not None
+    assert site.view.account.equity == 100_000
+    assert {m for m, _ in site.rig.alpaca.requests} == {"GET"}
+
+
+def test_start_needs_the_password_and_the_first_one_only_pauses(site: Site) -> None:
+    assert site.ask(ControlAction.START).status is ResultStatus.REFUSED
+    assert site.view.state is RunState.STOPPED
+
+    answer = site.ask(ControlAction.START, signed=True)
+
+    assert answer.status is ResultStatus.DONE
+    assert "blokada" in answer.message
+    assert site.view.state is RunState.RUNNING
+    assert ["pierwszy start" in b.trigger for b in site.view.blocks] == [True]
+
+
+def test_bot_trades_only_after_the_release_and_the_panel_sees_it(site: Site) -> None:
+    site.trading_bot()
+
+    view = site.view
+    (position,) = view.positions
+    assert position.symbol == "AAA"
+    assert position.stop is not None
+    assert position.protected == position.quantity
+    assert [o.type for o in view.orders] == ["stop"]
+    assert view.blocks == ()
+    used = {limit.name: limit for limit in view.limits}
+    assert 0 < used["Największe ryzyko do stop-lossa"].used <= Decimal("0.5")
+    assert 0 < used["Największa spółka"].used <= 10
+    assert (site.path / "view" / BOT_LEDGER).is_file()
+
+
+def test_wanted_state_survives_a_restart(site: Site) -> None:
+    site.ask(ControlAction.START, signed=True)
+    site.restart()
+    site.run()
+    assert site.view.state is RunState.RUNNING
+
+    assert site.ask(ControlAction.STOP).status is ResultStatus.DONE
+    site.restart()
+    site.run()
+    assert site.view.state is RunState.STOPPED
+
+
+def test_draft_bot_cannot_be_started(site: Site) -> None:
+    site.opened = site.open("draft")
+    answer = site.ask(ControlAction.START, signed=True)
+    assert answer.status is ResultStatus.REFUSED
+    assert "a nie paper" in answer.message
+    site.run(3)
+    assert site.view.state is RunState.STOPPED
+
+
+def test_only_one_program_per_bot(site: Site) -> None:
+    site.run()
+    with pytest.raises(ConfigurationError, match="już działa"):
+        site.open()
+
+
+# --- pauza i wyłącznik ------------------------------------------------------------------------
+
+
+def test_pause_works_at_once_without_a_password(site: Site) -> None:
+    site.trading_bot()
+    answer = site.ask(ControlAction.PAUSE)
+    assert answer.status is ResultStatus.DONE
+    assert "PAUSE_BOT" in {b.level for b in site.view.blocks}
+    assert list(site.rig.alpaca.positions) == ["AAA"]
+    assert site.view.positions[0].stop is not None
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_kill_empties_and_blocks_the_account(site: Site, running: bool) -> None:
+    site.trading_bot()
+    if not running:
+        site.ask(ControlAction.STOP)
+    answer = site.ask(ControlAction.KILL)
+    assert answer.status is ResultStatus.DONE, answer.message
+    assert site.rig.alpaca.positions == {}
+    assert site.rig.alpaca.live() == []
+    assert site.rig.alpaca.suspended
+    assert site.view.account is not None
+    assert site.view.account.suspended
+    assert "FLATTEN" in {b.level for b in site.view.blocks}
+
+
+def test_kill_does_not_depend_on_the_channel_file(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site.trading_bot()
+
+    def broken(*_: object, **__: object) -> None:
+        msg = "database is locked"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.setattr("aurex_bots.watchdog.SqliteChannel.send_command", broken)
+    assert site.ask(ControlAction.KILL).status is ResultStatus.DONE
+    assert site.rig.alpaca.positions == {}
+
+
+def test_failed_kill_says_so(site: Site) -> None:
+    site.trading_bot()
+    site.rig.alpaca.fills = False
+    answer = site.ask(ControlAction.KILL)
+    assert answer.status is ResultStatus.REFUSED
+    assert "nie ma pewności" in answer.message
+
+
+# --- zdjęcie blokady --------------------------------------------------------------------------
+
+
+def test_release_brings_the_bot_back_after_a_kill(site: Site) -> None:
+    site.trading_bot()
+    site.ask(ControlAction.KILL)
+
+    assert site.ask(ControlAction.RELEASE).status is ResultStatus.REFUSED
+    assert site.rig.alpaca.suspended
+
+    answer = site.ask(ControlAction.RELEASE, signed=True)
+    assert answer.status is ResultStatus.DONE, answer.message
+    assert not site.rig.alpaca.suspended
+    site.run(2)
+    assert site.view.state is RunState.RUNNING
+    assert site.view.blocks == ()
+
+
+def test_release_waits_for_a_position_to_disappear(site: Site) -> None:
+    site.trading_bot()
+    site.ask(ControlAction.KILL)
+    site.rig.alpaca.hold("BBB", "5")
+    answer = site.ask(ControlAction.RELEASE, signed=True)
+    assert answer.status is ResultStatus.REFUSED
+    assert "zostały pozycje" in answer.message
+    assert site.rig.alpaca.suspended
+
+
+def test_release_after_a_drawdown_needs_the_exact_percent(site: Site) -> None:
+    site.trading_bot()
+    site.rig.alpaca.cash -= Decimal(25_000)
+    site.run(65)
+    assert site.rig.alpaca.positions == {}
+    assert site.view.needs_consent
+    percent = site.view.drawdown_pct
+
+    for wrong in ({}, {"drawdown_consent": percent - 1}):
+        answer = site.ask(ControlAction.RELEASE, signed=True, **wrong)
+        assert answer.status is ResultStatus.REFUSED
+        assert f"{percent:.1f}%" in answer.message
+    consent = Decimal(f"{percent:.1f}")
+    answer = site.ask(ControlAction.RELEASE, signed=True, drawdown_consent=consent)
+    assert answer.status is ResultStatus.DONE, answer.message
+
+
+def test_release_waits_for_the_watchdog_to_let_go(site: Site) -> None:
+    site.ask(ControlAction.START, signed=True)
+    dog = StockWatchdog(
+        bot_id=BOT,
+        limits=load_stock_watchdog(ROOT / "config/watchdog-stocks.yaml"),
+        client=site.rig.alpaca.trading(site.rig.time),
+        clock=site.rig,
+        directory=site.path / "stocks" / BOT,
+        alert=lambda _: None,
+    )
+    site.rig.after.append((site.rig.time.now - 1000 + 5, dog.close))
+    assert site.ask(ControlAction.RELEASE, signed=True).status is ResultStatus.DONE
+
+
+# --- awarie -----------------------------------------------------------------------------------
+
+
+def test_refused_keys_do_not_end_the_program(site: Site) -> None:
+    site.trading_bot()
+    read_at = site.view.account.read_at  # type: ignore[union-attr]
+    before = len(site.rig.alpaca.requests)
+
+    def refused() -> httpx.Response:
+        return httpx.Response(401, json={"message": "unauthorized."})
+
+    for path in ("/account", "/clock", "/positions", "/orders"):
+        for _ in range(3):
+            site.rig.alpaca.fail_next("GET", path, refused)
+    site.run(120)
+
+    view = site.view
+    assert view.state is RunState.TROUBLE
+    assert "stocks keys" in view.message
+    assert view.account is not None
+    assert view.account.read_at < view.at  # panel pokaże, że dane są stare
+    assert view.account.read_at >= read_at
+    # Bez ważnych kluczy program pyta rzadko.
+    assert len(site.rig.alpaca.requests) - before < 12
+
+
+def test_broken_panel_directory_does_not_stop_the_bot(site: Site) -> None:
+    (site.path / "view").write_text("to jest plik", encoding="utf-8")
+    site.send(ControlAction.START, signed=True)
+    site.run(65)
+    assert site.service._session is not None
+    assert "bot pracuje dalej" in site.rig.out.getvalue()
+
+
+# --- strażnik ---------------------------------------------------------------------------------
+
+
+def watch(site: Site, seconds: int) -> str:
+    argv = ["stocks", "watchdog", *site.shared(), "--seconds", str(seconds)]
+    argv += ["--limits", str(ROOT / "config/watchdog-stocks.yaml")]
+    code, text = site.rig._main(argv)
+    assert code == 0, text
+    return text
+
+
+def test_watchdog_kills_without_the_bot_program(site: Site) -> None:
+    site.trading_bot()
+    site.ask(ControlAction.STOP)
+    site.restart()
+    name = site.send(ControlAction.KILL)
+
+    watch(site, 40)
+
+    assert site.answer(name, "watchdog").status is ResultStatus.DONE
+    assert site.rig.alpaca.positions == {}
+    assert site.rig.alpaca.suspended
+    view = read_view(site.path / "view", WATCHDOG_VIEW, WatchdogView)
+    assert view is not None
+    assert view.level == KillSwitchLevel.FLATTEN.name
+    assert (site.path / "view" / WATCHDOG_LEDGER).is_file()
+
+
+def test_watchdog_steps_aside_only_for_a_signed_release(site: Site) -> None:
+    site.send(ControlAction.RELEASE)
+    assert "zdejmuje blokadę" not in watch(site, 20)
+
+    name = site.send(ControlAction.RELEASE, signed=True)
+    done = RequestResult(
+        request_id=name, source="bot", status=ResultStatus.DONE, message="ok", at=site.rig.now()
+    )
+    site.rig.after.append((site.rig.time.now - 1000 + 10, lambda: site.results.answer(done)))
+    text = watch(site, 60)
+    assert text.count("właściciel zdejmuje blokadę") == 1
+    assert text.count("pilnuje konta paper") == 3  # dwa starty testu i powrót po zdjęciu blokady

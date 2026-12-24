@@ -75,6 +75,7 @@ class LimitView(DomainModel):
     name: str
     used: Decimal
     limit: Decimal
+    unit: str = "%"
 
     @property
     def share(self) -> Decimal:

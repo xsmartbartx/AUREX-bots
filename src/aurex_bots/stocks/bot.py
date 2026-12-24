@@ -189,6 +189,10 @@ class StockBot:
             )
         self.journal.record_started(plan.bot, policy_version=plan.policy.version)
 
+    @property
+    def plan(self) -> StockBotPlan:
+        return self._plan
+
     # --- sterowanie ----------------------------------------------------------------------
 
     def tick(self) -> None:

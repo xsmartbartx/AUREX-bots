@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 license = { text = "Proprietary" }
 authors = [{ name = "xsmartbartx" }]
 dependencies = [
+    "cryptography>=46,<50",
     "duckdb>=2.0.1",
     "httpx>=0.29.0",
     "jinja2>=3.1.6,<4",
@@ -121,6 +122,8 @@ name = "core nie zależy od żadnego innego modułu"
 type = "forbidden"
 source_modules = ["aurex_bots.core"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.platform",
     "aurex_bots.integration",
@@ -143,6 +146,8 @@ name = "risk zależy tylko od core (czysty, deterministyczny)"
 type = "forbidden"
 source_modules = ["aurex_bots.risk"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.platform",
     "aurex_bots.integration",
     "aurex_bots.market_data",
@@ -164,6 +169,8 @@ name = "platform (logi) zależy tylko od core"
 type = "forbidden"
 source_modules = ["aurex_bots.platform"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.integration",
     "aurex_bots.market_data",
@@ -185,6 +192,8 @@ name = "integration (adaptery giełd) nie zna risk, danych ani strategii"
 type = "forbidden"
 source_modules = ["aurex_bots.integration"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.market_data",
     "aurex_bots.processing",
@@ -205,6 +214,8 @@ name = "market_data nie zależy od konkretnej giełdy"
 type = "forbidden"
 source_modules = ["aurex_bots.market_data"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.integration",
     "aurex_bots.processing",
@@ -225,6 +236,8 @@ name = "processing (koszty) nie zależy od giełdy ani od risk"
 type = "forbidden"
 source_modules = ["aurex_bots.processing"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.integration",
     "aurex_bots.market_data",
@@ -245,6 +258,8 @@ name = "strategies zna tylko core i processing: bez giełdy, konta i wielkości 
 type = "forbidden"
 source_modules = ["aurex_bots.strategies"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.platform",
     "aurex_bots.integration",
@@ -265,6 +280,8 @@ name = "strategy_runtime nie zna giełdy, badań ani historii"
 type = "forbidden"
 source_modules = ["aurex_bots.strategy_runtime"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.quant_lab",
@@ -282,6 +299,8 @@ name = "execution przyjmuje gotowe zlecenia: bez strategii, silnika ryzyka i ada
 type = "forbidden"
 source_modules = ["aurex_bots.execution"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.platform",
     "aurex_bots.integration",
@@ -302,6 +321,8 @@ name = "quant_lab dostaje dane z zewnątrz: bez giełdy i bazy świec"
 type = "forbidden"
 source_modules = ["aurex_bots.quant_lab"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.integration",
     "aurex_bots.market_data",
     "aurex_bots.execution",
@@ -318,6 +339,8 @@ name = "ledger zapisuje fakty: nie zna giełdy, strategii ani silnika ryzyka"
 type = "forbidden"
 source_modules = ["aurex_bots.ledger"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.platform",
     "aurex_bots.integration",
@@ -338,6 +361,8 @@ name = "paper składa bota z modułów, a ceny dostaje z zewnątrz"
 type = "forbidden"
 source_modules = ["aurex_bots.paper"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.stocks",
     "aurex_bots.integration",
     "aurex_bots.market_data",
@@ -351,6 +376,8 @@ name = "watchdog nie zna bota, strategii ani wykonania: sam ocenia stan konta"
 type = "forbidden"
 source_modules = ["aurex_bots.watchdog"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.platform",
     "aurex_bots.integration",
     "aurex_bots.market_data",
@@ -369,6 +396,8 @@ name = "monitoring czyta dziennik i niczym nie steruje"
 type = "forbidden"
 source_modules = ["aurex_bots.monitoring"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.risk",
     "aurex_bots.integration",
     "aurex_bots.market_data",
@@ -387,9 +416,52 @@ name = "stocks składa bota na Alpace; nie zna badań ani komend"
 type = "forbidden"
 source_modules = ["aurex_bots.stocks"]
 forbidden_modules = [
+    "aurex_bots.control",
+    "aurex_bots.console",
     "aurex_bots.market_data",
     "aurex_bots.quant_lab",
     "aurex_bots.paper",
+    "aurex_bots.monitoring",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "control zna tylko core, platform i ledger"
+type = "forbidden"
+source_modules = ["aurex_bots.control"]
+forbidden_modules = [
+    "aurex_bots.console",
+    "aurex_bots.risk",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.processing",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
+    "aurex_bots.execution",
+    "aurex_bots.paper",
+    "aurex_bots.stocks",
+    "aurex_bots.watchdog",
+    "aurex_bots.monitoring",
+    "aurex_bots.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "console czyta kopie i wysyła prośby: bez giełdy, bota i strażnika"
+type = "forbidden"
+source_modules = ["aurex_bots.console"]
+forbidden_modules = [
+    "aurex_bots.risk",
+    "aurex_bots.integration",
+    "aurex_bots.market_data",
+    "aurex_bots.processing",
+    "aurex_bots.strategies",
+    "aurex_bots.strategy_runtime",
+    "aurex_bots.quant_lab",
+    "aurex_bots.execution",
+    "aurex_bots.paper",
+    "aurex_bots.stocks",
+    "aurex_bots.watchdog",
     "aurex_bots.monitoring",
     "aurex_bots.cli",
 ]

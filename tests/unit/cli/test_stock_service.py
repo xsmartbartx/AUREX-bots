@@ -616,6 +616,46 @@ def test_broken_panel_directory_does_not_stop_the_bot(site: Site) -> None:
     assert "bot pracuje dalej" in site.rig.out.getvalue()
 
 
+# --- pełny dysk -------------------------------------------------------------------------------
+
+
+def disk_is_full(patch: pytest.MonkeyPatch) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        msg = "database or disk is full"
+        raise sqlite3.OperationalError(msg)
+
+    for target in ("ledger.Ledger.append", "ledger.Ledger.save_state"):
+        patch.setattr(f"aurex_bots.{target}", refuse)
+    for name in ("send_pulse", "send_command"):
+        patch.setattr(f"aurex_bots.watchdog.SqliteChannel.{name}", refuse)
+    patch.setattr("aurex_bots.cli.stock_service.save_wanted", refuse)
+
+
+def test_bot_returns_after_a_full_disk(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    site.trading_bot()
+    held = dict(site.rig.alpaca.positions)
+    with monkeypatch.context() as full:
+        disk_is_full(full)
+        site.run(200)
+        assert "disk is full" in site.view.message
+        assert site.rig.alpaca.positions == held
+    site.run(120)
+    assert site.view.state is RunState.RUNNING
+    assert site.rig.alpaca.positions == held
+
+
+def test_stop_works_on_a_full_disk(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    site.trading_bot()
+    with monkeypatch.context() as full:
+        disk_is_full(full)
+        name = site.send(ControlAction.STOP)
+        site.run(100)
+        assert site.service._session is None
+    site.run(60)
+    assert site.answer(name).status is ResultStatus.DONE
+    assert site.view.state is RunState.STOPPED
+
+
 # --- strażnik ---------------------------------------------------------------------------------
 
 

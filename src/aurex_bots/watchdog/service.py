@@ -6,12 +6,16 @@ własnego strumienia, a ciszę mierzy własnym zegarem. Od bota przyjmuje tylko 
 Reakcja ma dwa etapy. Najpierw strażnik podnosi poziom kill switcha i wysyła polecenie
 botowi. Jeśli bot nie żyje albo nie wykonał zamknięcia na czas, strażnik sam anuluje
 zlecenia i zamyka pozycję. Blokada zostaje, dopóki nie zdejmie jej właściciel.
+
+Pełny dysk strażnika nie zatrzymuje: najpierw działa, a nieudany zapis zgłasza i ponawia.
 """
 
 from __future__ import annotations
 
+import sqlite3
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -32,11 +36,12 @@ from aurex_bots.core.config import load_yaml
 from aurex_bots.core.models import DomainModel
 from aurex_bots.core.money import ZERO
 from aurex_bots.core.types import PositiveAmount
-from aurex_bots.ledger import BotLedger
+from aurex_bots.ledger import BufferedBotLedger
 from aurex_bots.risk import KillSwitch
 from aurex_bots.watchdog.channel import (
     UNREADABLE,
     Channel,
+    Command,
     Pulse,
     new_unreadable,
     note_unreadable,
@@ -117,7 +122,7 @@ class BaseWatchdog(ABC):
         config: WatchdogLimits,
         guard: AccountCloser,
         channel: Channel,
-        journal: BotLedger,
+        journal: BufferedBotLedger,
         clock: Clock,
         alert: Callable[[Alert], None],
     ) -> None:
@@ -167,28 +172,50 @@ class BaseWatchdog(ABC):
                     level, trigger=trigger, initiator=Initiator.WATCHDOG
                 )
                 self._alert(Alert(Severity.ERROR, "kill_switch", f"{level.name}: {trigger}"))
-        send_blocks(self._channel, self._bot_id, self.kill_switch)
         if situation is not None:
             self._enforce(situation, now)
+        with self._file_trouble("channel_write", "strażnik nie może wysłać blokady botowi"):
+            send_blocks(self._channel, self._bot_id, self.kill_switch)
+        problem = self._journal.flush()
+        self._condition(
+            "journal",
+            f"strażnik nie może pisać w dzienniku ({problem}), pilnuje konta dalej",
+            active=problem is not None,
+            ended="zaległe wpisy strażnika są już w dzienniku",
+        )
+
+    @contextmanager
+    def _file_trouble(self, name: str, message: str) -> Iterator[None]:
+        """Kłopot ze wspólnym plikiem to alarm, a nie koniec pracy."""
+        try:
+            yield
+        except (sqlite3.Error, OSError) as exc:
+            self._condition(name, f"{message}: {exc}", active=True)
+        else:
+            self._condition(name, message, active=False)
 
     def _obey(self) -> None:
         """Przejmuje polecenia właściciela, żeby dopilnować ich także przy martwym bocie.
 
         Nieczytelny wpis strażnik tylko zgłasza: wstrzymuje się przez niego sam bot.
         """
-        for number in new_unreadable(self._channel, self._bot_id, self._journal):
-            note_unreadable(self._journal, number)
-            self._alert(Alert(Severity.ERROR, "channel", f"{UNREADABLE}, wpis {number}"))
-        for command in self._channel.commands(self._bot_id):
-            if self._journal.has_command(command.command_id):
-                continue
-            wanted = command.level
-            if wanted >= KillSwitchLevel.PAUSE_ACCOUNT and wanted > self.kill_switch.account_level:
-                self.kill_switch.engage_account(
-                    command.level, trigger=command.trigger, initiator=command.initiator
+        with self._file_trouble("channel", "strażnik nie może czytać poleceń i pulsu bota"):
+            for number in new_unreadable(self._channel, self._bot_id, self._journal):
+                note_unreadable(self._journal, number)
+                self._alert(Alert(Severity.ERROR, "channel", f"{UNREADABLE}, wpis {number}"))
+            for command in self._channel.commands(self._bot_id):
+                if self._journal.has_command(command.command_id):
+                    continue
+                self._engage(command)
+                self._journal.record_command(
+                    command.command_id, command.issued_at, command.model_dump(mode="json")
                 )
-            self._journal.record_command(
-                command.command_id, command.issued_at, command.model_dump(mode="json")
+
+    def _engage(self, command: Command) -> None:
+        wanted = command.level
+        if wanted >= KillSwitchLevel.PAUSE_ACCOUNT and wanted > self.kill_switch.account_level:
+            self.kill_switch.engage_account(
+                wanted, trigger=command.trigger, initiator=command.initiator
             )
 
     # --- kontrole ------------------------------------------------------------------------
@@ -202,7 +229,10 @@ class BaseWatchdog(ABC):
         return KillSwitchLevel.FLATTEN
 
     def _listen(self) -> None:
-        pulse = self._channel.last_pulse(self._bot_id)
+        try:
+            pulse = self._channel.last_pulse(self._bot_id)
+        except (sqlite3.Error, OSError):
+            return  # bez pulsu liczy się cisza, a kłopot z plikiem zgłasza ``_obey``
         if pulse != self._pulse:
             self._pulse = pulse
             self._heard_at = self._clock.now()
@@ -343,7 +373,7 @@ class Watchdog(BaseWatchdog):
         config: WatchdogConfig,
         guard: AccountGuard,
         channel: Channel,
-        journal: BotLedger,
+        journal: BufferedBotLedger,
         clock: Clock,
         alert: Callable[[Alert], None],
     ) -> None:

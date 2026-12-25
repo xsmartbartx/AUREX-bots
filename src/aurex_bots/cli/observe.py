@@ -66,6 +66,7 @@ class Observer:
         ``since``: start programu; przy pierwszym użyciu kanału starsze zdarzenia pomija.
         """
         self._ctx = ctx
+        self._title = title
         self._readings = readings
         self._broken: set[str] = set()
         self._notifier: Notifier | None = None
@@ -102,6 +103,12 @@ class Observer:
             self._guarded("Alerty", self._notifier.poll)
         if self._server is not None:
             self._guarded("Wskaźniki", self._publish)
+
+    def shout(self, text: str) -> None:
+        """Alarm, którego dziennik teraz nie przyjmie, więc zwykłą drogą by nie wyszedł."""
+        notifier = self._notifier
+        if notifier is not None:
+            self._guarded("Alerty", lambda: notifier.shout(f"{self._title}\n{text}"))
 
     def _publish(self) -> None:
         readings = [

@@ -171,16 +171,18 @@ class Rig:
         return [e.body["message"] for e in self.bot.ledger.events(EventKind.ALERT)]
 
 
+def flatten_command(rig: Rig) -> Command:
+    return Command(
+        command_id="halt-1",
+        bot_id="stocks-test",
+        level=KillSwitchLevel.FLATTEN,
+        trigger="test",
+        initiator=Initiator.USER_CONSOLE,
+        issued_at=rig.clock.now(),
+    )
+
+
 def order_flatten(rig: Rig) -> None:
     """To, co ``stocks kill`` wysyła działającemu botowi."""
     with SqliteChannel(rig.directory / CHANNEL_FILE) as channel:
-        channel.send_command(
-            Command(
-                command_id="halt-1",
-                bot_id="stocks-test",
-                level=KillSwitchLevel.FLATTEN,
-                trigger="test",
-                initiator=Initiator.USER_CONSOLE,
-                issued_at=rig.clock.now(),
-            )
-        )
+        channel.send_command(flatten_command(rig))

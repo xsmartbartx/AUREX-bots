@@ -242,6 +242,13 @@ class BotService:
             self._trouble = self._explain(exc)
             if _is_refusal(exc):
                 pause = _AFTER_REFUSAL_S
+        except _EXPECTED as exc:
+            # Nieudany zapis urywa krok w środku. Nowy bot zaczyna od stanu konta w Alpace.
+            self._trouble = f"bot przerwał pracę: {self._explain(exc)}"
+            self._session = None
+            self._open_at = self._ctx.monotonic() + _OPEN_AGAIN_S
+            session.observer.close()
+            session.bot.close()
         finally:
             self._ticking = False
         self._tick_at = self._ctx.monotonic() + pause
@@ -286,7 +293,7 @@ class BotService:
 
     def close(self, reason: str = "program zatrzymany") -> None:
         """Bot, który miał działać, wstanie razem z programem."""
-        self._close_session(reason)
+        self._guarded("Dziennik bota", lambda: self._close_session(reason))
         self._publish()
         self._ledger.close()
         self._lock.close()
@@ -310,9 +317,11 @@ class BotService:
         self._desk.done(request, "Bot nie otwiera nowych pozycji. Stop-lossy w Alpace działają.")
 
     def _stop(self, request: ControlRequest) -> None:
-        self._set_wanted(running=False)
+        # Najpierw zatrzymanie, bo przy pełnym dysku zapis się nie uda i prośba wróci.
+        self._wanted = False
         self._trouble = ""
         self._close_session(f"konsola: {request.actor}")
+        self._set_wanted(running=False)
         self._desk.done(request, "Bot zatrzymany. Pozycje i stop-lossy zostają w Alpace.")
 
     def _kill(self, request: ControlRequest) -> None:
@@ -433,7 +442,7 @@ class BotService:
                 self._last = self._look()
             else:
                 self._last = self._last.model_copy(update={"at": self._ctx.clock.now()})
-        except (AlpacaError, ConfigurationError) as exc:
+        except _EXPECTED as exc:
             # Stare dane zostają razem z godziną odczytu, więc panel pokaże, że są stare.
             self._last = self._last.model_copy(
                 update={

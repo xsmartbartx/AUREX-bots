@@ -18,7 +18,7 @@ from aurex_bots.core import (
 )
 from aurex_bots.core.money import ZERO
 from aurex_bots.execution import PaperVenue
-from aurex_bots.ledger import BotLedger, Ledger
+from aurex_bots.ledger import BufferedBotLedger, Ledger
 from aurex_bots.paper.session import CHANNEL_FILE, PaperConfig, open_venue
 from aurex_bots.watchdog import (
     AccountView,
@@ -111,7 +111,7 @@ class PaperWatchdog:
         )
         self._channel = SqliteChannel(directory / CHANNEL_FILE)
         self.ledger = Ledger(directory / "watchdog.sqlite", clock)
-        self.journal = BotLedger(self.ledger, bot_id, clock)
+        self.journal = BufferedBotLedger(self.ledger, bot_id, clock)
         self.watchdog = Watchdog(
             bot_id=bot_id,
             instrument=config.instrument,

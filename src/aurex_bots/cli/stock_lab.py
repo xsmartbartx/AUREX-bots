@@ -12,7 +12,8 @@ import hashlib
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -202,6 +203,7 @@ class StudyLab:
             verifier=Verifier(self._home),  # badania nie mają podpisu
             clock=ctx.clock,
         )
+        self._disk_full = False
         self._variants = {name: variant_keys(c) for name, c in self._configs.items()}
         self._register = TrialRegister(
             self._home / _TRIALS_FILE,
@@ -218,7 +220,20 @@ class StudyLab:
         for study in self._listed.values():
             source = Path(self._args.published) / study.report
             if source.is_file():
-                write_atomic(self._reports / study.report, source.read_bytes())
+                with self._saving():
+                    write_atomic(self._reports / study.report, source.read_bytes())
+
+    @contextmanager
+    def _saving(self) -> Iterator[None]:
+        """Pełny dysk to komunikat, a nie koniec programu: Docker mógłby go już nie podnieść."""
+        try:
+            yield
+        except OSError as exc:
+            if not self._disk_full:
+                self._ctx.echo(f"Zapis się nie udał ({exc}), czekam na miejsce na dysku")
+            self._disk_full = True
+        else:
+            self._disk_full = False
 
     def _load_runs(self) -> tuple[StudyRun, ...]:
         content = read_small(self._home / _RUNS_FILE, 1024 * 1024)
@@ -262,7 +277,11 @@ class StudyLab:
         argv += ["--history", str(self._args.history), "--out", str(self._reports / report)]
         argv += ["--policy", str(self._args.policy), "--fees", str(self._args.fees)]
         argv += ["--earlier-trials", str(earlier)]
-        process = self._launch(argv, self._home / _LOG_FILE)
+        try:
+            process = self._launch(argv, self._home / _LOG_FILE)
+        except OSError as exc:
+            self._desk.refuse(request, f"nie udało się uruchomić badania: {exc}")
+            return
         run = StudyRun(study=study, started_at=now, report=report)
         self._job = _Job(request, run, process)
         self._save_runs((run, *self._runs))
@@ -324,7 +343,8 @@ class StudyLab:
 
     def _save_runs(self, runs: tuple[StudyRun, ...]) -> None:
         self._runs = runs[:_KEEP_RUNS]
-        write_atomic(self._home / _RUNS_FILE, _runs.dump_json(self._runs))
+        with self._saving():
+            write_atomic(self._home / _RUNS_FILE, _runs.dump_json(self._runs))
 
     def _publish(self) -> None:
         self._publish_at = self._ctx.monotonic() + (_POLL_S * 5 if self._job else _PUBLISH_S)
@@ -350,7 +370,8 @@ class StudyLab:
             runs=(*finished, *published),
             trials=self._register.total,
         )
-        publish(self._home, LAB_VIEW, view)
+        with self._saving():
+            publish(self._home, LAB_VIEW, view)
 
     def _option(self, study: ListedStudy) -> StudyOption:
         obstacle = study.obstacle

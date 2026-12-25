@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Collection, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -159,37 +160,44 @@ class StockBot:
         self._lock = ProcessLock(
             directory / BOT_LOCK, busy=f"Bot {self._bot_id} już działa w katalogu {directory}"
         )
-        self._channel = SqliteChannel(directory / CHANNEL_FILE)
-        self._orders = OrderStore(directory / "orders.sqlite")
-        self.ledger = Ledger(directory / LEDGER_FILE, clock)
-        self.journal = BotLedger(self.ledger, self._bot_id, clock)
-        self.book = StockBook(self._orders, self.journal, clock)
-        self.account = StockAccount(
-            bot_id=self._bot_id,
-            trading=trading,
-            data=data,
-            book=self.book,
-            clock=clock,
-            sleep=sleep,
-        )
-        self._keeper = StopKeeper(self.account, self.book, clock)
-        self._sessions: tuple[AlpacaSession, ...] = ()
-        self._sessions_for: date | None = None
-        self._splits: tuple[Split, ...] = ()
-        self._splits_for: tuple[date, frozenset[str]] | None = None
-        self._splits_at = self._started
-        self._reported: tuple[str, ...] = ()
-        self._prepared: _Prepared | None = None
-        self._listed: frozenset[str] = frozenset()
-        self._load_at = self._pass_at = self._started
-        self.account.refresh()
-        self.host = self._new_host(())
-        if not self.journal.was_started():
-            # Nowy bot albo utracony dziennik: bez zgody właściciela nie wolno mu kupować.
-            self.host.kill_switch.pause_bot(
-                self._bot_id, trigger=FIRST_START, initiator=Initiator.RISK_ENGINE
+        with ExitStack() as opened:
+            # Po nieudanym starcie program próbuje dalej, więc blokada nie może zostać.
+            opened.callback(self._lock.close)
+            self._channel = SqliteChannel(directory / CHANNEL_FILE)
+            opened.callback(self._channel.close)
+            self._orders = OrderStore(directory / "orders.sqlite")
+            opened.callback(self._orders.close)
+            self.ledger = Ledger(directory / LEDGER_FILE, clock)
+            opened.callback(self.ledger.close)
+            self.journal = BotLedger(self.ledger, self._bot_id, clock)
+            self.book = StockBook(self._orders, self.journal, clock)
+            self.account = StockAccount(
+                bot_id=self._bot_id,
+                trading=trading,
+                data=data,
+                book=self.book,
+                clock=clock,
+                sleep=sleep,
             )
-        self.journal.record_started(plan.bot, policy_version=plan.policy.version)
+            self._keeper = StopKeeper(self.account, self.book, clock)
+            self._sessions: tuple[AlpacaSession, ...] = ()
+            self._sessions_for: date | None = None
+            self._splits: tuple[Split, ...] = ()
+            self._splits_for: tuple[date, frozenset[str]] | None = None
+            self._splits_at = self._started
+            self._reported: tuple[str, ...] = ()
+            self._prepared: _Prepared | None = None
+            self._listed: frozenset[str] = frozenset()
+            self._load_at = self._pass_at = self._started
+            self.account.refresh()
+            self.host = self._new_host(())
+            if not self.journal.was_started():
+                # Nowy bot albo utracony dziennik: bez zgody właściciela nie wolno mu kupować.
+                self.host.kill_switch.pause_bot(
+                    self._bot_id, trigger=FIRST_START, initiator=Initiator.RISK_ENGINE
+                )
+            self.journal.record_started(plan.bot, policy_version=plan.policy.version)
+            opened.pop_all()
 
     @property
     def plan(self) -> StockBotPlan:

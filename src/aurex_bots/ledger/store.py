@@ -188,7 +188,9 @@ class Ledger:
             )
             self._db.execute("COMMIT")
         except BaseException:
-            self._db.execute("ROLLBACK")
+            # Po pełnym dysku baza potrafi wycofać zapis sama i drugi raz odmawia.
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
             raise
         return True
 

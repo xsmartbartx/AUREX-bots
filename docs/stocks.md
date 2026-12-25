@@ -110,6 +110,19 @@ zlecenie. Wiadomości na Telegram i telefon włącza opcja `--alerts` z katalogi
 wskaźniki dla Grafany `--metrics`; opis: [`monitoring.md`](monitoring.md). Bez `--alerts` alarmy
 widać tylko w terminalu.
 
+### Pełny dysk
+
+| Program | Co robi, dopóki nie ma miejsca |
+| --- | --- |
+| Strażnik | pilnuje konta i zamyka pozycje jak zwykle, a wpisy do dziennika trzyma w pamięci i dopisuje potem |
+| Bot | przerywa pracę, bo bez zapisu nie wolno mu składać zleceń; co minutę próbuje wstać i zaczyna od stanu konta w Alpace |
+| Konsola | przyjmuje pauzę, zatrzymanie i wyłącznik; na start, zdjęcie blokady i badania się nie zgadza |
+| Badania | czeka |
+
+Wyłącznik działa wtedy tak samo, ale na stronie Sterowanie zostaje „czekam na odpowiedź", bo programy
+nie mają gdzie jej zapisać. Wynik widać w panelu Alpaki. Alarm na telefon wychodzi z pominięciem
+dziennika. Restart strażnika przed zwolnieniem miejsca gubi wpisy, które trzymał w pamięci.
+
 ### Powrót po blokadzie
 
 Blokady są dwie: na koncie w Alpace i w dzienniku bota. `resume` zdejmuje tę drugą, także u
@@ -187,6 +200,10 @@ ssh -t nexora /opt/aurex-bots/setup.sh password    # hasło konsoli, co najmniej
 ssh nexora /opt/aurex-bots/start.sh
 ssh -N -L 8090:127.0.0.1:8090 nexora               # tunel; potem http://127.0.0.1:8090
 ```
+
+`start.sh` można uruchomić ponownie w każdej chwili. Pyta Dockera o prawdziwy stan każdego programu,
+podnosi ten, który nie działa, i kończy się błędem, gdy to się nie uda. `docker compose ps` po pełnym
+dysku potrafi pokazać „Up" przy programie, który stoi.
 
 **Później, na serwerze, w `/opt/aurex-bots`:**
 

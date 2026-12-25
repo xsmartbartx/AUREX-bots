@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
@@ -356,6 +357,31 @@ def test_watchdog_raises_the_alarm_for_a_silent_bot(tmp_path: Path, published: l
     assert any(f"aurex_unprotected_positions{labels} 1.0" in page for page in published)
     # Pozycja bez stop-lossa i bez bota: strażnik ją zamknął.
     assert rig.alpaca.positions == {}
+
+
+def test_watchdog_alarms_also_on_a_full_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(tmp_path, "10:00")
+    rig.alpaca.hold("AAA", "10")
+    alerts = write_alert_secrets(tmp_path / "alerts")
+
+    def refuse(*_: object, **__: object) -> None:
+        msg = "database or disk is full"
+        raise sqlite3.OperationalError(msg)
+
+    def fill() -> None:
+        monkeypatch.setattr(Ledger, "append", refuse)
+        monkeypatch.setattr(Ledger, "save_state", refuse)
+
+    rig.after.append((60, fill))
+    code, text = rig.watch("--seconds", "1000", "--alerts", str(alerts))
+
+    assert code == 0, text
+    assert rig.alpaca.positions == {}
+    phone = "\n".join(rig.alerts.phone)
+    assert phone.count("brak pulsu bota") == 1
+    assert phone.count("strażnik nie może pisać w dzienniku") == 1
 
 
 def test_watchdog_refuses_wrong_keys_at_start(tmp_path: Path) -> None:

@@ -18,7 +18,7 @@ from aurex_bots.core import Clock, KillSwitchLevel, Severity
 from aurex_bots.core.config import load_yaml
 from aurex_bots.core.money import ZERO
 from aurex_bots.integration.alpaca import AlpacaError, AlpacaOrder, AlpacaTradingClient
-from aurex_bots.ledger import BotLedger, Ledger
+from aurex_bots.ledger import BufferedBotLedger, Ledger
 from aurex_bots.stocks.book import whole
 from aurex_bots.stocks.liquidation import is_closing
 from aurex_bots.stocks.lock import WATCHDOG_LOCK, ProcessLock
@@ -123,7 +123,7 @@ class StockWatchdog(BaseWatchdog):
         )
         self._file = SqliteChannel(directory / CHANNEL_FILE)
         self.ledger = Ledger(directory / WATCHDOG_FILE, clock)
-        self.journal = BotLedger(self.ledger, bot_id, clock)
+        self.journal = BufferedBotLedger(self.ledger, bot_id, clock)
         self._stocks = StockGuard(client)
         super().__init__(
             bot_id=bot_id,
@@ -184,7 +184,11 @@ class StockWatchdog(BaseWatchdog):
         self._report(Severity.WARN, "suspended", "konto puste, nowe zlecenia zablokowane w Alpace")
 
     def forward(self, command: Command) -> None:
-        """Blokada od właściciela: do kanału bota, skąd odbiera ją też strażnik."""
+        """Blokada od właściciela: strażnik zna ją od razu, a do bota idzie kanałem.
+
+        Zgłasza błąd zapisu w kanale, ale sam pilnuje blokady także wtedy.
+        """
+        self._engage(command)
         self._file.send_command(command)
 
     def record(self, severity: Severity, message: str) -> None:
@@ -192,6 +196,7 @@ class StockWatchdog(BaseWatchdog):
         self.journal.record_alert("watchdog", severity, message)
 
     def close(self) -> None:
+        self.journal.flush()
         self.ledger.close()
         self._file.close()
         self._lock.close()

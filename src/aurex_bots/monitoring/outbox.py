@@ -181,6 +181,11 @@ class Notifier:
             self._collect(lane)
         self._pool.shutdown(wait=False, cancel_futures=True)
 
+    def shout(self, text: str) -> None:
+        """Od razu i z pominięciem dziennika, gdy nie da się w nim pisać. Bez ponawiania."""
+        for lane in self._lanes:
+            self._pool.submit(lane.channel.send, text, Urgency.CRITICAL)
+
     def _dispatch(self, lane: _Lane) -> None:
         batch = lane.outbox.next()
         if batch is not None:

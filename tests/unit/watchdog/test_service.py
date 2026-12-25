@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from aurex_bots.core import FixedClock, KillSwitchLevel, Quote
-from aurex_bots.ledger import BotLedger, Ledger
+from aurex_bots.ledger import BufferedBotLedger, Ledger
 from aurex_bots.risk import load_policy
 from aurex_bots.watchdog import (
     AccountView,
@@ -83,7 +83,7 @@ class Rig:
             config=CONFIG,
             guard=self.guard,
             channel=self.channel,
-            journal=BotLedger(self.ledger, BOT, self.clock),
+            journal=BufferedBotLedger(self.ledger, BOT, self.clock),
             clock=self.clock,
             alert=self.alerts.append,
         )
@@ -160,7 +160,7 @@ def test_peak_and_day_start_survive_restart_and_midnight(rig: Rig) -> None:
     rig.run(1)
     rig.price = Decimal(110_000)
     rig.run(1)
-    journal = BotLedger(rig.ledger, BOT, rig.clock)
+    journal = BufferedBotLedger(rig.ledger, BOT, rig.clock)
     baseline = journal.baseline()
     assert baseline is not None
     assert (baseline.day_start_equity, baseline.peak) == (10_000, 10_200)

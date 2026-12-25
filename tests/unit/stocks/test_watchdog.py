@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -16,8 +17,8 @@ from aurex_bots.ledger import EventKind
 from aurex_bots.monitoring import LedgerTotals, Note, Urgency, bot_messages, watchdog_messages
 from aurex_bots.risk import load_policy
 from aurex_bots.stocks import StockWatchdog, load_stock_watchdog
-from aurex_bots.watchdog import Alert
-from tests.unit.stocks.rig import MONDAY, TUESDAY, WEDNESDAY, Rig, order_flatten
+from aurex_bots.watchdog import Alert, SqliteChannel
+from tests.unit.stocks.rig import MONDAY, TUESDAY, WEDNESDAY, Rig, flatten_command, order_flatten
 
 ROOT = Path(__file__).resolve().parents[3]
 LIMITS = load_stock_watchdog(ROOT / "config" / "watchdog-stocks.yaml")
@@ -433,3 +434,73 @@ def test_slippage_is_counted_from_the_middle_of_the_market(make) -> None:
     totals = {r.name: r.value for r in readings}
     # 45 akcji w obie strony, po cencie na akcji: kupno po 100,01, sprzedaż po 99,99.
     assert totals["aurex_slippage_cost"] == Decimal("0.90")
+
+
+# --- pełny dysk ------------------------------------------------------------------------------
+
+
+def disk_is_full(dog: StockWatchdog, monkeypatch: pytest.MonkeyPatch, *, full: bool = True) -> None:
+    """Dziennik strażnika i kanał do bota odmawiają zapisu, odczyt działa."""
+
+    def refuse(*_: object, **__: object) -> None:
+        msg = "database or disk is full"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.undo()
+    if full:
+        monkeypatch.setattr(dog.ledger, "append", refuse)
+        monkeypatch.setattr(dog.ledger, "save_state", refuse)
+        monkeypatch.setattr(SqliteChannel, "send_command", refuse)
+
+
+def test_full_disk_does_not_stop_the_watchdog(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    pair = make()
+    pair.run(MONDAY, "09:35", 5)
+    pair.kill_bot()
+    disk_is_full(pair.dog, monkeypatch)
+
+    pair.run(MONDAY, "09:40", 20)
+    assert pair.level is PAUSE
+    assert any("nie może pisać w dzienniku" in m for m in pair.messages)
+    assert sum("nie może pisać w dzienniku" in m for m in pair.messages) == 1
+    pair.run(TUESDAY, "09:55", 5)
+    assert pair.level is FLATTEN
+    assert pair.alpaca.positions == {}
+    assert pair.dog.journal.kill_switch_events() == ()
+
+    disk_is_full(pair.dog, monkeypatch, full=False)
+    pair.run(TUESDAY, "10:05")
+    assert [e.level for e in pair.dog.journal.kill_switch_events()] == [PAUSE, FLATTEN]
+    assert "zaległe wpisy strażnika są już w dzienniku" in pair.messages
+    pair.dog.close()
+    pair.dog = pair.guard()
+    assert pair.level is FLATTEN
+
+
+def test_owners_kill_works_on_a_full_disk(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    pair = make()
+    pair.run(MONDAY, "09:35", 5)
+    pair.kill_bot()
+    disk_is_full(pair.dog, monkeypatch)
+
+    command = flatten_command(pair.rig)
+    with pytest.raises(sqlite3.OperationalError):
+        pair.dog.forward(command)
+    pair.run(MONDAY, "09:41", 3)
+    assert pair.level is FLATTEN
+    assert pair.alpaca.positions == {}
+
+
+def test_unreadable_channel_file_counts_as_silence(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    pair = make()
+    pair.run(MONDAY, "09:35", 5)
+
+    def broken(*_: object) -> None:
+        msg = "disk I/O error"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.setattr(pair.dog._file, "last_pulse", broken)
+    monkeypatch.setattr(pair.dog._file, "commands", broken)
+    pair.run(MONDAY, "09:40", 20)
+    assert pair.level is PAUSE
+    assert any("nie może czytać poleceń" in m for m in pair.messages)

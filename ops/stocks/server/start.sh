@@ -19,4 +19,26 @@ if [ "$missing" = 1 ]; then
     exit 3
 fi
 docker compose up --detach --remove-orphans
+# Po pełnym dysku Docker potrafi pokazywać „Up” przy programie, który nie działa. Wtedy „up” go
+# omija, więc prawdziwy stan pokazuje dopiero inspect, a podnosi go restart.
+down() {
+    for service in bot watchdog console lab; do
+        id=$(docker compose ps --all --quiet "$service")
+        state=$([ -z "$id" ] || docker inspect --format '{{.State.Status}}' "$id" || true)
+        [ "$state" = running ] || printf '%s ' "$service"
+    done
+}
+stopped=$(down)
+if [ -n "$stopped" ]; then
+    echo "Nie działa: ${stopped}- uruchamiam jeszcze raz"
+    # shellcheck disable=SC2086 # nazwy mają być osobnymi argumentami
+    docker compose restart $stopped || true
+    sleep 3
+    stopped=$(down)
+fi
 docker compose ps
+if [ -n "$stopped" ]; then
+    echo "UWAGA: dalej nie działa: $stopped" >&2
+    echo "Sprawdź miejsce na dysku: df -h /var/lib, a potem: docker compose logs --tail 50 $stopped" >&2
+    exit 1
+fi

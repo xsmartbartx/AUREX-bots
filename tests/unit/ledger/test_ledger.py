@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 from collections.abc import Iterator
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from aurex_bots.core import FixedClock
-from aurex_bots.ledger import EventKind, Ledger, LedgerError
+from aurex_bots.core import FixedClock, Severity
+from aurex_bots.ledger import BotLedger, BufferedBotLedger, EventKind, Ledger, LedgerError
 from tests import factories as f
 
 
@@ -104,3 +106,64 @@ def test_survives_reopening_and_keeps_mutable_state_apart(path: Path) -> None:
         assert add(again, "b")
         assert again.verify() == 2
         assert again.load_state("bot-1") == {"peak": "2"}
+
+
+# --- pełny dysk ------------------------------------------------------------------------------
+
+
+def fill_disk(ledger: Ledger, *, full: bool = True) -> None:
+    """Prawdziwy błąd SQLite „database or disk is full”, a nie jego atrapa."""
+    size = 1 if full else 1_000_000
+    ledger._db.execute(f"PRAGMA max_page_count = {size}")
+
+
+def crowd(ledger: Ledger) -> None:
+    """Zapełnia wolne strony, żeby następny wpis potrzebował nowej."""
+    fill_disk(ledger)
+    with contextlib.suppress(sqlite3.Error):
+        for n in range(1_000):
+            add(ledger, f"wypełnienie-{n}", value=n)
+        pytest.fail("dysk się nie zapełnił")
+
+
+def test_conflicting_entry_does_not_hold_the_next_ones(ledger: Ledger) -> None:
+    journal = BufferedBotLedger(ledger, "bot-1", FixedClock(f.NOW))
+    crowd(ledger)
+    journal.record_command("polecenie", f.NOW, {"pełne": "x" * 5_000})
+    journal.record_command("następne", f.NOW, {"pełne": "x" * 5_000})
+    fill_disk(ledger, full=False)
+    BotLedger(ledger, "bot-1", FixedClock(f.NOW)).record_command("polecenie", f.NOW, {"inne": 1})
+
+    assert journal.flush() is not None
+    assert journal.flush() is None
+    assert BotLedger(ledger, "bot-1", FixedClock(f.NOW)).has_command("następne")
+
+
+def test_full_disk_loses_nothing_in_the_buffered_journal(ledger: Ledger) -> None:
+    journal = BufferedBotLedger(ledger, "bot-1", FixedClock(f.NOW))
+    crowd(ledger)
+    before = len(list(ledger.events()))
+
+    for name in ("pierwszy", "drugi"):
+        journal.record_alert(name, Severity.WARN, "x" * 5_000)
+    journal.record_command("polecenie", f.NOW, {"pełne": "x" * 5_000})
+    journal.save_baseline(f.NOW, Decimal(100), Decimal(120))
+
+    assert journal.problem is not None
+    assert "full" in journal.problem
+    assert len(list(ledger.events())) == before
+    assert journal.has_command("polecenie")
+    known = journal.baseline()
+    assert known is not None
+    assert known.peak == Decimal(120)
+
+    fill_disk(ledger, full=False)
+    assert journal.flush() is None
+    saved = [e for e in ledger.events() if e.seq > before]
+    assert [e.body.get("name", e.kind.value) for e in saved][:3] == [
+        "pierwszy",
+        "drugi",
+        "command",
+    ]
+    assert BotLedger(ledger, "bot-1", FixedClock(f.NOW)).baseline() == known
+    ledger.verify()

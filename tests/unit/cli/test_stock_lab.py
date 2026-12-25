@@ -211,3 +211,34 @@ def test_free_memory_is_read_from_the_system(tmp_path: Path) -> None:
     info.write_text("MemTotal: 10240000 kB\nMemAvailable:    6144000 kB\n", encoding="ascii")
     assert available_memory_mb(info) == 6000
     assert available_memory_mb(tmp_path / "brak") is None
+
+
+def test_full_disk_does_not_end_the_program(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as full:
+        full.setattr("aurex_bots.cli.stock_lab.write_atomic", refuse)
+        full.setattr("aurex_bots.cli.stock_lab.publish", refuse)
+        bench.clock.set(bench.clock.now() + timedelta(minutes=5))
+        assert bench.lab.step() == "czeka na prośbę"
+        bench.lab.close()
+        bench.lab = bench.open()
+        bench.ask()
+        assert len(bench.launched) == 1
+        bench.finish()
+    bench.lab.close()
+    bench.lab = bench.open()
+    assert bench.ask().status is ResultStatus.ACCEPTED
+
+
+def test_study_that_cannot_start_is_refused(bench: Bench) -> None:
+    def refuse(argv: list[str], log: Path) -> FakeProcess:
+        raise OSError(28, "No space left on device")
+
+    bench.lab._launch = refuse  # type: ignore[assignment]
+    result = bench.ask()
+    assert result.status is ResultStatus.REFUSED
+    assert "No space left" in result.message

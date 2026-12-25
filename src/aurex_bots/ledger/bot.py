@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -20,7 +21,7 @@ from aurex_bots.core import (
     Severity,
 )
 from aurex_bots.core.types import new_id
-from aurex_bots.ledger.store import EventKind, Ledger
+from aurex_bots.ledger.store import EventKind, Ledger, LedgerError
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +38,14 @@ class LedgerFill:
     fill: Fill
     #: ``entry``, ``exit``, ``stop`` albo ``emergency`` (zamknięcie przez ``watchdog``).
     purpose: str
+
+
+def _state(baseline: Baseline) -> dict[str, str]:
+    return {
+        "day": baseline.day.isoformat(),
+        "day_start_equity": str(baseline.day_start_equity),
+        "peak": str(baseline.peak),
+    }
 
 
 def load_fills(
@@ -96,10 +105,10 @@ class BotLedger:
     def save_baseline(self, day: datetime, day_start_equity: Decimal, peak: Decimal) -> None:
         # Najpierw stan: po awarii między zapisami brakujące zdarzenie dopisze następne wywołanie
         # z tą samą kwotą. Odwrotna kolejność dałaby dwie różne kwoty początku dnia.
-        self._ledger.save_state(
-            self._bot_id,
-            {"day": day.isoformat(), "day_start_equity": str(day_start_equity), "peak": str(peak)},
-        )
+        self._ledger.save_state(self._bot_id, _state(Baseline(day, day_start_equity, peak)))
+        self._note_day(day, day_start_equity)
+
+    def _note_day(self, day: datetime, day_start_equity: Decimal) -> None:
         key = day.date().isoformat()
         if not self._ledger.has(EventKind.DAY_STARTED, key=key, bot_id=self._bot_id):
             self._append(EventKind.DAY_STARTED, key, day, {"equity": str(day_start_equity)})
@@ -206,4 +215,67 @@ class BotLedger:
         return load_fills(self._ledger, self._bot_id)
 
 
-__all__ = ["Baseline", "BotLedger", "LedgerFill", "load_fills"]
+class BufferedBotLedger(BotLedger):
+    """Dziennik strażnika: nieudany zapis czeka w pamięci, a strażnik pilnuje konta dalej.
+
+    Zaległe wpisy trafiają do pliku w tej samej kolejności, gdy tylko znowu się da. Restart
+    programu przed tą chwilą je gubi, dlatego :attr:`problem` trzeba zgłosić właścicielowi.
+    """
+
+    def __init__(self, ledger: Ledger, bot_id: str, clock: Clock) -> None:
+        super().__init__(ledger, bot_id, clock)
+        self._waiting: dict[tuple[EventKind, str], tuple[datetime, Mapping[str, object]]] = {}
+        self._waiting_baseline: Baseline | None = None
+        self._last_baseline: Baseline | None = None
+        #: Dlaczego ostatni zapis się nie udał; ``None``, gdy wszystko jest w pliku.
+        self.problem: str | None = None
+
+    def flush(self) -> str | None:
+        """Próbuje zapisać zaległości i zwraca :attr:`problem`."""
+        rejected = None
+        try:
+            for (kind, key), (at, body) in list(self._waiting.items()):
+                try:
+                    super()._append(kind, key, at, body)
+                except LedgerError as exc:
+                    rejected = str(exc)  # sprzeczny wpis nie może zatrzymać następnych
+                del self._waiting[kind, key]
+            baseline = self._waiting_baseline
+            if baseline is not None:
+                self._ledger.save_state(self._bot_id, _state(baseline))
+                self._waiting_baseline = None
+        except (sqlite3.Error, OSError) as exc:
+            self.problem = str(exc)
+        else:
+            self.problem = rejected
+        return self.problem
+
+    def _append(self, kind: EventKind, key: str, at: datetime, body: Mapping[str, object]) -> bool:
+        if self.flush() is None:
+            try:
+                return super()._append(kind, key, at, body)
+            except (sqlite3.Error, OSError) as exc:
+                self.problem = str(exc)
+        self._waiting.setdefault((kind, key), (at, dict(body)))
+        return True
+
+    def save_baseline(self, day: datetime, day_start_equity: Decimal, peak: Decimal) -> None:
+        self._waiting_baseline = self._last_baseline = Baseline(day, day_start_equity, peak)
+        self.flush()
+        self._note_day(day, day_start_equity)
+
+    def baseline(self) -> Baseline | None:
+        if self._waiting_baseline is not None:
+            return self._waiting_baseline
+        try:
+            self._last_baseline = super().baseline()
+        except (sqlite3.Error, OSError):
+            if self._last_baseline is None:
+                raise
+        return self._last_baseline
+
+    def has_command(self, command_id: str) -> bool:
+        return (EventKind.COMMAND, command_id) in self._waiting or super().has_command(command_id)
+
+
+__all__ = ["Baseline", "BotLedger", "BufferedBotLedger", "LedgerFill", "load_fills"]

@@ -80,14 +80,19 @@ class _Console:
         hurry = False
         for request in self._desk.take():
             if request.action is ControlAction.RELEASE:
-                self.handover = request
+                # Przekazanie zamyka dziennik, więc niezapisana blokada by w nim zginęła.
+                if (problem := self._dog.journal.flush()) is not None:
+                    text = f"strażnik nie może pisać na dysku ({problem}), więc blokada zostaje"
+                    self._desk.refuse(request, text)
+                else:
+                    self.handover = request
                 continue
+            hurry = True
             try:
                 self._dog.forward(block_command(request, _LEVELS[request.action]))
                 self._desk.done(request, "Strażnik zna blokadę i dopilnuje, żeby zadziałała.")
-                hurry = True
             except (AurexBotsError, sqlite3.Error, OSError) as exc:
-                text = f"Strażnik jeszcze nie zapisał blokady: {exc}. Próbuje dalej."
+                text = f"Strażnik zna blokadę, ale nie może jej zapisać: {exc}. Próbuje dalej."
                 self._desk.retry(request, text, after_s=_RETRY_S)
         return hurry
 
@@ -131,9 +136,12 @@ def _guard(
     """Pilnuje konta do zatrzymania albo do prośby o zdjęcie blokady, którą wtedy zwraca."""
     started = ctx.clock.now()
 
+    unsent: list[str] = []
+
     def alert(item: Alert) -> None:
         mark = "ALARM" if item.severity is Severity.ERROR else item.severity.value
         ctx.echo(f"{ctx.clock.now():%d.%m %H:%M:%S} UTC {mark} {item.message}")
+        unsent.append(item.message)
 
     with (
         StockWatchdog(
@@ -164,12 +172,18 @@ def _guard(
         def step() -> str:
             try:
                 dog.step()
+            except (sqlite3.Error, OSError) as exc:
+                return f"Błąd: {exc}. Próbuję dalej."
             finally:
                 if console is not None:
                     console.publish(_status(dog))
             return _status(dog)
 
         def between() -> bool:
+            # Zwykle alarmy wychodzą z dziennika. Przy pełnym dysku wysyłamy je z pominięciem.
+            if unsent and dog.journal.problem is not None:
+                observer.shout("\n".join(unsent))
+            unsent.clear()
             observer.tick()
             return console is not None and console.tick()
 

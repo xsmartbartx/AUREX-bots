@@ -9,7 +9,7 @@ for service in bot console; do
     [ -n "$id" ] || { echo "  $service: kontener nie działa, nie sprawdziłem"; continue; }
     gateway=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' "$id")
     targets="169.254.169.254:80"
-    for address in $gateway; do
+    for address in $(echo "$gateway" | tr ' ' '\n' | grep -E '^[0-9.]+$|^[0-9a-f:]*:[0-9a-f:]*$' || true); do
         for port in $ports; do targets="$targets $address:$port"; done
     done
     # shellcheck disable=SC2086 # adresy mają być osobnymi argumentami

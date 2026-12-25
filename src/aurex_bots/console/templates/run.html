@@ -6,8 +6,10 @@
   <p>Badanie sprawdzi {{ study.variants }} wariantów na zapisanej historii i dopisze do rejestru prób te, których jeszcze w nim nie ma. Niczego nie zmieni w bocie.</p>
   <form method="post" action="/studies/{{ study.name }}/run">
     <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <button class="button primary">Uruchom badanie</button>
-    <a class="button" href="/studies">Wróć</a>
+    <div class="actions">
+      <button class="button primary">Uruchom badanie</button>
+      <a class="button" href="/studies">Wróć</a>
+    </div>
   </form>
 </section>
 {% endblock %}

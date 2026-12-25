@@ -152,12 +152,16 @@ class StockStore:
         *,
         first: date,
         last: date,
+        empty_is_final: bool = True,
     ) -> int:
         """Zapisuje całą partię spółek i zaznacza, że zakres ``first``-``last`` jest pobrany.
+
+        Bez ``empty_is_final`` spółka, która nie dostała żadnej świecy, zostaje do pobrania.
 
         Świeca spoza zakresu jest błędem: tędy nie może wejść okres zamrożony.
         """
         wanted, count = set(symbols), 0
+        covered = wanted if empty_is_final else set[str]()
         self._con.execute("BEGIN TRANSACTION")
         try:
             self._con.execute(
@@ -181,11 +185,12 @@ class StockStore:
                         ],
                     )
                     count += len(page)
+                    covered |= {b.symbol for b in page}
             self._con.execute(
                 """INSERT INTO stock_coverage SELECT unnest($1), $2, $3, $4
                 ON CONFLICT (symbol, version) DO UPDATE SET first = excluded.first,
                     last = excluded.last""",
-                [list(symbols), version, first, last],
+                [sorted(covered), version, first, last],
             )
         except BaseException:
             self._con.execute("ROLLBACK")
@@ -203,6 +208,18 @@ class StockStore:
         ).fetchall()
         done = {str(r[0]) for r in rows}
         return [s for s in symbols if s not in done]
+
+    def unadjusted(self, symbols: Iterable[str]) -> list[str]:
+        """Spółki, które w jakiejś sesji miały obrót, a nie mają z niej ceny skorygowanej."""
+        rows = self._con.execute(
+            """SELECT DISTINCT r.symbol FROM stock_bars r
+            WHERE r.version = 'raw' AND r.volume > 0 AND r.symbol IN (SELECT unnest($1))
+                AND (SELECT count(DISTINCT a.version) FROM stock_bars a
+                    WHERE a.symbol = r.symbol AND a.day = r.day AND a.version <> 'raw') < 2
+            ORDER BY r.symbol""",
+            [list(symbols)],
+        ).fetchall()
+        return [str(r[0]) for r in rows]
 
     def sessions(self, symbol: str) -> tuple[date, ...]:
         """Dni, w których handlowano ``symbol``; dla indeksu to kalendarz giełdy."""

@@ -25,9 +25,11 @@ from aurex_bots.cli.main import main
 from aurex_bots.cli.stock_bot import bot_plan
 from aurex_bots.core import BotConfig, load_fee_schedule
 from aurex_bots.core.config import load_yaml
+from aurex_bots.ledger import EventKind, Ledger
 from aurex_bots.monitoring import MetricsServer, Reading
 from aurex_bots.quant_lab.stock_study import load_stock_study
 from aurex_bots.risk import load_bot_config, load_policy
+from aurex_bots.stocks.release import LEDGER_FILE
 from tests.unit.cli.alerts import AlertServer, write_alert_secrets
 from tests.unit.stock_panels import sessions
 from tests.unit.stocks.fake_alpaca import FakeAlpaca, FakeTime
@@ -50,6 +52,8 @@ class LiveAlpaca(FakeAlpaca):
     """Konto razem z listą spółek i świecami: AAA wczoraj wybiła się na nowy szczyt."""
 
     bars: list[dict[str, str]] = field(default_factory=list)
+    #: Spółki, dla których Alpaca nie podaje cen skorygowanych.
+    only_raw: frozenset[str] = frozenset()
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
@@ -59,7 +63,8 @@ class LiveAlpaca(FakeAlpaca):
             self.bars.append(params)
             days = [d for d in PAST if params["start"] <= d.isoformat() <= params["end"]]
             asked = params["symbols"].split(",")
-            found = {s: [_bar(s, d) for d in days] for s in asked if s in NAMES}
+            known = set(NAMES) - (self.only_raw if params["adjustment"] != "raw" else set())
+            found = {s: [_bar(s, d) for d in days] for s in asked if s in known}
             return httpx.Response(200, json={"bars": found, "next_page_token": None})
         return super().handle(request)
 
@@ -133,6 +138,11 @@ class Rig:
         self.out.truncate(0)
         self.out.seek(0)
 
+    def messages(self) -> list[str]:
+        path = self.directory / "stocks" / "stocks-paper-01" / LEDGER_FILE
+        with Ledger(path, self) as ledger:
+            return [e.body["message"] for e in ledger.events(EventKind.ALERT)]
+
     def context(self) -> Context:
         return Context(
             clock=self,
@@ -199,6 +209,18 @@ def test_prices_end_yesterday_and_stay_out_of_the_study_file(tmp_path: Path) -> 
     assert {b["end"] for b in rig.alpaca.bars} == {(TODAY - timedelta(days=1)).isoformat()}
     assert list(tmp_path.rglob("*.duckdb")) == []
     assert "103" not in text
+
+
+def test_company_without_adjusted_prices_is_skipped_and_reported(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, "08:40")
+    rig.consent()
+    rig.alpaca.only_raw = frozenset({"AAA"})
+
+    code, text = rig.run("--seconds", "4500")
+
+    assert code == 0, text
+    assert rig.alpaca.positions == {}
+    assert rig.messages() == ["brak cen skorygowanych, pomijam: AAA"]
 
 
 def test_draft_bot_never_reaches_the_account(tmp_path: Path) -> None:

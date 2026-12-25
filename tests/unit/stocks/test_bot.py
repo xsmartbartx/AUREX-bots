@@ -106,6 +106,17 @@ def test_stale_data_stop_the_decision_and_are_fetched_again(make) -> None:
     assert rig.alpaca.positions == {"AAA": Decimal(45)}
 
 
+def test_held_company_without_a_price_is_reported_once(make) -> None:
+    rig = make()
+    rig.at(MONDAY, "09:35", "09:36")
+    assert rig.alpaca.positions == {"AAA": Decimal(45)}
+    rig.unpriced = "AAA"
+    rig.at(TUESDAY, "09:35", "09:36", "12:00")
+    assert rig.alerts() == [
+        "brak ceny z ostatniej sesji: AAA. Bot ich dziś nie sprzeda, chroni je tylko stop-loss"
+    ]
+
+
 def test_wide_spread_waits_and_then_gives_up(make) -> None:
     rig = make()
     rig.alpaca.quotes["AAA"] = (Decimal(90), Decimal(110))

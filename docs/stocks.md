@@ -63,6 +63,9 @@ Zasady, które wynikają z działania Alpaki:
   ostatniej sesji przed splitem i stawia nowy po otwarciu. Przez ten czas pozycja jest bez stopu.
 - Gdy stopu brakuje, bot go odtwarza. Gdy cena już go przebiła, sprzedaje po cenie rynkowej.
 - Gdy na koncie jest coś, czego bot nie zna, po minucie wstrzymuje zakupy i pokazuje rozbieżność.
+- Spółkę bez cen skorygowanych bot pomija i zapisuje ostrzeżenie widoczne w panelu. Osobne
+  ostrzeżenie dostaje pozycja bez ceny z ostatniej sesji: bot jej wtedy nie sprzeda z własnego
+  sygnału, chroni ją tylko stop-loss.
 
 Dziennik i zlecenia leżą w `data/stocks/<bot>`. Po awarii wystarczy uruchomić komendę jeszcze raz.
 Ceny do decyzji obejmują okres zamrożony badania, dlatego bot trzyma je tylko w pamięci i ich nie
@@ -234,7 +237,11 @@ badania i nie da się go zmienić z komendy, więc okres zamrożony nie jest pob
   dla spółek, które choć raz były wśród najpłynniejszych.
 - Splity i dywidendy wynikają ze zmiany stosunku ceny skorygowanej do surowej. Dywidendy mniejsze
   niż zaokrąglenie do centa giną, co lekko zaniża wynik bota.
-- Kod sprawdzony na atrapie Alpaki. Na prawdziwych danych jeszcze nie działał.
+- Alpaca gubi czasem spółkę, gdy w tym samym zapytaniu jest inna z tą samą dawną nazwą, np. DOW i
+  DD. Dlatego o każdą spółkę bez świec program pyta jeszcze raz, osobno.
+- Gdy spółka ma ceny surowe, a nie ma skorygowanych, `stocks history` i badanie zatrzymują się z
+  komunikatem. Tak jest z plikiem z 24.12.2026, w którym brakuje DOW: nowe badanie wymaga pobrania
+  historii od nowa.
 
 ## Strategie
 

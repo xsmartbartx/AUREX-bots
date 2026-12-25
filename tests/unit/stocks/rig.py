@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -80,6 +81,8 @@ class Rig:
         self.clock = FixedClock(datetime(2024, 1, 15, 13, 0, tzinfo=UTC))
         self.strategy = Script(steps)
         self.missing_sessions = 0
+        #: Spółka bez ceny z ostatniej sesji.
+        self.unpriced: str | None = None
         self.loads: list[tuple[date, frozenset[str]]] = []
         for symbol in SYMBOLS:
             self.alpaca.quote(symbol, "100")
@@ -135,7 +138,8 @@ class Rig:
         self.strategy.day = day
         days = (FIRST + timedelta(days=i) for i in range((day - FIRST).days))
         count = sum(d.weekday() < 5 for d in days) - self.missing_sessions
-        prices = panel({s: [100.0] * count for s in SYMBOLS})
+        last = {s: math.nan if s == self.unpriced else 100.0 for s in SYMBOLS}
+        prices = panel({s: [*[100.0] * (count - 1), last[s]] for s in SYMBOLS})
         return StockData(prices, ~np.isnan(prices.close))
 
     def _move(self, day: date, at: str) -> None:

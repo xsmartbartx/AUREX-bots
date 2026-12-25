@@ -121,6 +121,8 @@ class StockData:
 
     panel: StockPanel
     eligible: BoolArray
+    #: Spółki pominięte, bo Alpaca podała tylko ich ceny surowe.
+    skipped: tuple[str, ...] = ()
 
 
 #: Dzień handlu i spółki, które muszą być w tablicy, bo bot je trzyma.
@@ -340,7 +342,21 @@ class StockBot:
         signals = self._plan.strategy.prepare(data.panel, data.eligible)
         self._prepared = _Prepared(day, data.panel, signals)
         self.host = self._new_host(data.panel.symbols)
+        self._report_gaps(data, held)
         return True
+
+    def _report_gaps(self, data: StockData, held: Collection[str]) -> None:
+        if data.skipped:
+            names = ", ".join(data.skipped)
+            self._alert("pominięte spółki", f"brak cen skorygowanych, pomijam: {names}")
+        priced = {
+            s
+            for s, close in zip(data.panel.symbols, data.panel.close[-1], strict=True)
+            if close > 0
+        }
+        if silent := sorted(set(held) - priced):
+            text = f"brak ceny z ostatniej sesji: {', '.join(silent)}. Bot ich dziś nie sprzeda, "
+            self._alert("pozycje bez ceny", text + "chroni je tylko stop-loss")
 
     def _decide(self, session: AlpacaSession, lots: Mapping[str, Lot], now: datetime) -> None:
         if self._prepared is None:

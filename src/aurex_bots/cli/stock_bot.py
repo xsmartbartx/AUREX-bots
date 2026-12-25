@@ -93,13 +93,15 @@ class DailyStocks:
             symbols = sorted({*chosen, *held})
             download.fetch(symbols, "split")
             download.fetch(symbols, "all")
+            skipped = [s for s in store.unadjusted(symbols) if s not in held]
+            symbols = [s for s in symbols if s not in skipped]
             days = store.sessions(config.market_symbol)
             if not days or not symbols:
                 msg = "Alpaca nie zwróciła cen"
                 raise ConfigurationError(msg)
             panel, _ = assemble(config, store, days, symbols)
         self._ctx.echo(f"Dane do {days[-1]}: sesji {len(days)}, spółek {len(symbols)}")
-        return StockData(panel, liquid_universe(panel, config.universe))
+        return StockData(panel, liquid_universe(panel, config.universe), tuple(skipped))
 
 
 def bot_plan(

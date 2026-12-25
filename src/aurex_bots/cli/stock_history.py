@@ -82,33 +82,94 @@ class StockDownload:
     last: date
 
     def fetch(self, symbols: Sequence[str], version: BarVersion) -> None:
-        todo = self.store.missing(symbols, version, first=self.first, last=self.last)
+        todo = self._missing(symbols, version)
         self.echo(f"Świece {version}: spółek {len(symbols)}, do pobrania {len(todo)}")
         unknown: list[str] = []
         for start in range(0, len(todo), _BATCH):
             batch = todo[start : start + _BATCH]
-            rows, bad = self._save(batch, version)
+            rows, bad = _divide(batch, lambda s: self._save(s, version, empty_is_final=False))
+            self._note_empty(bad, version)
             unknown += bad
-            self.echo(f"  {start + len(batch)}/{len(todo)}, świec {rows}")
+            self.echo(f"  {start + len(batch)}/{len(todo)}, świec {sum(rows)}")
         if unknown:
             self.echo(f"  Alpaca nie przyjęła symboli: {', '.join(unknown)}")
+        self._recover(self._missing(todo, version), version)
 
-    def _save(self, symbols: Sequence[str], version: BarVersion) -> tuple[int, list[str]]:
-        """Gdy Alpaca nie zna symbolu, odrzuca całe zapytanie, więc dzielimy je na pół."""
+    def _recover(self, lost: Sequence[str], version: BarVersion) -> None:
+        """Pyta jeszcze raz o spółki bez żadnej świecy.
+
+        Alpaca łączy historie po zmianach symbolu. Gdy w jednym zapytaniu są dwie spółki z tą samą
+        dawną nazwą, np. DOW i DD, oddaje tylko jedną. Osobno oddaje obie.
+        """
+        for start in range(0, len(lost), _BATCH):
+            batch = lost[start : start + _BATCH]
+            answers, _ = _divide(batch, lambda s: self._traded(s, version))
+            found = sorted(set[str]().union(*answers))
+            self._note_empty([s for s in batch if s not in found], version)
+            for symbol in found:
+                if not self._save([symbol], version, empty_is_final=False):
+                    self._save([symbol], version, follow_renames=False)
+            self.echo(f"  puste jeszcze raz: {start + len(batch)}/{len(lost)}, jest {len(found)}")
+
+    def _missing(self, symbols: Sequence[str], version: BarVersion) -> list[str]:
+        return self.store.missing(symbols, version, first=self.first, last=self.last)
+
+    def _note_empty(self, symbols: Sequence[str], version: BarVersion) -> None:
+        if symbols:
+            self.store.save_batch(symbols, version, (), first=self.first, last=self.last)
+
+    def _traded(self, symbols: Sequence[str], version: BarVersion) -> set[str]:
+        """Które z symboli mają jakąkolwiek świecę pod tą samą nazwą."""
+        pages = self.client.daily_bars(
+            symbols, self.first, self.last, adjustment=version, follow_renames=False
+        )
+        return {bar.symbol for page in pages for bar in page}
+
+    def _save(
+        self,
+        symbols: Sequence[str],
+        version: BarVersion,
+        *,
+        follow_renames: bool = True,
+        empty_is_final: bool = True,
+    ) -> int:
         first, last = self.first, self.last
-        try:
-            pages = self.client.daily_bars(symbols, first, last, adjustment=version)
-            return self.store.save_batch(symbols, version, pages, first=first, last=last), []
-        except AlpacaApiError as exc:
-            if exc.status != _BAD_REQUEST:
-                raise
-            if len(symbols) == 1:
-                self.store.save_batch(symbols, version, (), first=first, last=last)
-                return 0, list(symbols)
-        middle = len(symbols) // 2
-        left, bad_left = self._save(symbols[:middle], version)
-        right, bad_right = self._save(symbols[middle:], version)
-        return left + right, bad_left + bad_right
+        pages = self.client.daily_bars(
+            symbols, first, last, adjustment=version, follow_renames=follow_renames
+        )
+        return self.store.save_batch(
+            symbols, version, pages, first=first, last=last, empty_is_final=empty_is_final
+        )
+
+
+def _divide[T](
+    symbols: Sequence[str], ask: Callable[[Sequence[str]], T]
+) -> tuple[list[T], list[str]]:
+    """Odpowiedzi i nieznane symbole.
+
+    Gdy Alpaca nie zna symbolu, odrzuca całe zapytanie, więc dzielimy je na pół.
+    """
+    try:
+        return [ask(symbols)], []
+    except AlpacaApiError as exc:
+        if exc.status != _BAD_REQUEST:
+            raise
+        if len(symbols) == 1:
+            return [], list(symbols)
+    middle = len(symbols) // 2
+    left, unknown_left = _divide(symbols[:middle], ask)
+    right, unknown_right = _divide(symbols[middle:], ask)
+    return left + right, unknown_left + unknown_right
+
+
+def _require_adjusted(store: StockStore, symbols: Sequence[str]) -> None:
+    """Bez ceny skorygowanej spółka znika z koszyka po cichu, a wynik badania jest inny."""
+    if broken := store.unadjusted(symbols):
+        msg = (
+            f"Spółki z cenami surowymi, ale bez skorygowanych: {', '.join(broken)}. "
+            "Pobierz historię od nowa, do innego pliku: stocks history --history PLIK"
+        )
+        raise ConfigurationError(msg)
 
 
 def cmd_stocks_history(args: argparse.Namespace, ctx: Context) -> int:
@@ -138,6 +199,7 @@ def cmd_stocks_history(args: argparse.Namespace, ctx: Context) -> int:
         ctx.echo(f"Pominięte symbole z powtórzoną historią: {len(repeated)}")
         download.fetch(chosen, "split")
         download.fetch(chosen, "all")
+        _require_adjusted(store, chosen)
     ctx.echo("Gotowe. Nazwy do przejrzenia: aurex-bots stocks candidates")
     return 0
 
@@ -175,6 +237,7 @@ def load_panel(config: StockStudyConfig, store: StockStore) -> tuple[StockPanel,
     if lacking:
         msg = f"Brak cen skorygowanych {len(lacking)} spółek. Uruchom jeszcze raz: stocks history"
         raise ConfigurationError(msg)
+    _require_adjusted(store, chosen)
     return assemble(config, store, days, chosen)
 
 

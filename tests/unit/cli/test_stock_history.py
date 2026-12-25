@@ -58,6 +58,10 @@ class History:
     page: int = 50
     requests: list[dict[str, str]] = field(default_factory=list)
     fail_after: int | None = None
+    #: Dwie spółki z tą samą dawną nazwą: w jednym zapytaniu Alpaca gubi pierwszą z nich.
+    clash: tuple[str, str] | None = None
+    #: Spółka, dla której Alpaca nigdy nie podaje cen skorygowanych.
+    only_raw: str | None = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
@@ -72,6 +76,10 @@ class History:
         symbols = params["symbols"].split(",")
         if "BAD" in symbols:
             return httpx.Response(400, json={"message": "invalid symbol: BAD"})
+        if self.clash and set(self.clash) <= set(symbols) and params.get("asof") != "-":
+            symbols.remove(self.clash[0])
+        if self.only_raw in symbols and params["adjustment"] != "raw":
+            symbols.remove(self.only_raw)
         rows = [
             (s, _bar(s, i, d, params["adjustment"]))
             for s in symbols
@@ -206,6 +214,35 @@ def test_candidates_shows_names_without_prices(study: Path) -> None:
     assert "GONE    Dawna Inc. (dziś nienotowana)" in text
     assert "Razem 4, w tym dziś nienotowanych: 1" in text
     assert "Pominięte FB: ta sama historia co META" in text
+
+
+def test_company_dropped_from_a_batch_is_fetched_alone(study: Path) -> None:
+    history = History(clash=("BBB", "GONE"))
+    code, text = run(history, study)
+
+    assert code == 0, text
+    with StockStore(study.parent / "h.duckdb") as store:
+        panel, notes = load_panel(load_stock_study(study), store)
+    assert panel.symbols == ("AAA", "BBB", "GONE", "META")
+    assert not np.isnan(panel.close[:, 1]).any()
+    assert notes.dropped == 0
+    alone = {r["adjustment"] for r in history.requests if r["symbols"] == "BBB" and "asof" not in r}
+    assert alone >= {"all", "split"}
+    again = History()
+    assert run(again, study)[0] == 0
+    assert again.requests == []
+
+
+def test_company_without_adjusted_prices_stops_the_download_and_the_study(study: Path) -> None:
+    code, text = run(History(only_raw="BBB"), study)
+
+    assert code == 1
+    assert "bez skorygowanych: BBB" in text
+    with (
+        StockStore(study.parent / "h.duckdb") as store,
+        pytest.raises(ConfigurationError, match="bez skorygowanych: BBB"),
+    ):
+        load_panel(load_stock_study(study), store)
 
 
 def test_panel_needs_a_complete_download(study: Path) -> None:

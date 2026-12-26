@@ -11,7 +11,9 @@ fi
 # jest wtedy taki sam jak przy braku pliku, dlatego liczy się dopiero słowo „sprawdzone".
 found=$(docker compose run --rm --no-deps -T --entrypoint sh setup -c '
     cd /run/aurex || exit
-    for file in alpaca/alpaca_key_id alpaca/alpaca_secret_key login/console-login; do
+    for file in alpaca/alpaca_key_id alpaca/alpaca_secret_key login/console-login \
+        alerts-bot/telegram-chat-id alerts-bot/pushover-user \
+        alerts-watchdog/telegram-chat-id alerts-watchdog/pushover-user; do
         if [ -s "$file" ]; then echo "$file"; fi
     done
     echo sprawdzone' </dev/null) || true
@@ -59,3 +61,9 @@ if [ -n "$stopped" ]; then
     echo "Sprawdź miejsce na dysku: df -h /var/lib, a potem: docker compose logs --tail 50 $stopped" >&2
     exit 1
 fi
+for who in bot watchdog; do
+    channels=
+    if has "alerts-$who/telegram-chat-id"; then channels=" Telegram"; fi
+    if has "alerts-$who/pushover-user"; then channels="$channels Pushover"; fi
+    echo "Alarmy, $who:${channels:- wyłączone. Włącza je /opt/aurex-bots/setup.sh alerts $who}"
+done

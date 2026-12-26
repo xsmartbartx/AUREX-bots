@@ -80,7 +80,7 @@ if [ "$dry" = 1 ]; then
     cat <<PLAN
   Mac       obraz aurex-bots:$tag z commitu $tag
   serwer    obraz aurex-bots:$tag wczytany przez SSH
-  katalog   $root i w nim releases/$tag, secrets/{alpaca,login,control}, history, backups
+  katalog   $root i w nim releases/$tag, secrets/{alpaca,login,control,alerts-bot,alerts-watchdog}, history, backups
   pliki     compose.yaml, $(cd ops/stocks/server && echo *.sh)
   kontenery aurex-bots-{bot,watchdog,console,lab}-1
   sieci     aurex-bots_alpaca, aurex-bots_console
@@ -103,7 +103,7 @@ set -eu
 me=$(id -un) group=$(id -gn)
 [ -d "$1" ] || sudo install -d -o "$me" -g "$group" -m 755 "$1"
 [ -d "$1/secrets" ] || install -d -m 755 "$1/secrets"
-for name in alpaca login control; do
+for name in alpaca login control alerts-bot alerts-watchdog; do
     [ -d "$1/secrets/$name" ] || sudo install -d -o 10001 -g 10001 -m 700 "$1/secrets/$name"
 done
 install -d -m 755 "$1/releases" "$1/releases/$2" "$1/history"

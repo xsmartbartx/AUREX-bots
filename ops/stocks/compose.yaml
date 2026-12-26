@@ -4,11 +4,13 @@
 # Kto ma do czego dostęp:
 #
 #                     klucze  skrót hasła  klucz publ.  data  view    inbox   console  lab    sieć
-#   bot, watchdog     odczyt  -            odczyt       zapis zapis   odczyt  -        -      Alpaca
+#   bot, watchdog     odczyt  -            odczyt       zapis zapis   odczyt  -        -      internet
 #   console           -       odczyt       -            -     odczyt  zapis   zapis    odczyt bez wyjścia
 #   lab               -       -            -            -     -       odczyt  -        zapis  brak
 #
-# Kluczy i hasła nie ma w obrazie ani w zmiennych. Właściciel wpisuje je przez setup.sh.
+# Kluczy, hasła i danych kanałów alarmów nie ma w obrazie ani w zmiennych. Właściciel wpisuje je przez
+# setup.sh. Alarmy są osobne: bot czyta tylko alerts-bot, a strażnik tylko alerts-watchdog. Gdy katalog
+# jest pusty, program działa bez alarmów.
 name: aurex-bots
 
 x-program: &program
@@ -45,17 +47,20 @@ services:
       - --requests=/var/lib/aurex/inbox
       - --view=/var/lib/aurex/view
       - --control-key=/run/aurex/control
+      - --alerts=/run/aurex/alerts
+      - --alerts-optional
     cpus: 0.5
     # Zapas na pełną listę spółek z Alpaki: przy 12 tys. bot dotknął 512 MB (docs/stocks.md).
     mem_limit: 768m
     memswap_limit: 768m
     networks: [alpaca]
-    volumes: &trading
+    volumes:
       - data:/app/data
       - view:/var/lib/aurex/view
       - inbox:/var/lib/aurex/inbox:ro
       - ./secrets/alpaca:/run/aurex/alpaca:ro
       - ./secrets/control:/run/aurex/control:ro
+      - ./secrets/alerts-bot:/run/aurex/alerts:ro
 
   watchdog:
     <<: *program
@@ -66,8 +71,16 @@ services:
       - --requests=/var/lib/aurex/inbox
       - --view=/var/lib/aurex/view
       - --control-key=/run/aurex/control
+      - --alerts=/run/aurex/alerts
+      - --alerts-optional
     networks: [alpaca]
-    volumes: *trading
+    volumes:
+      - data:/app/data
+      - view:/var/lib/aurex/view
+      - inbox:/var/lib/aurex/inbox:ro
+      - ./secrets/alpaca:/run/aurex/alpaca:ro
+      - ./secrets/control:/run/aurex/control:ro
+      - ./secrets/alerts-watchdog:/run/aurex/alerts:ro
 
   console:
     <<: *program
@@ -115,7 +128,7 @@ services:
       - inbox:/var/lib/aurex/inbox:ro
       - ./history:/var/lib/aurex/history:ro
 
-  # Jednorazowo, przez setup.sh: klucze i hasło wpisuje właściciel.
+  # Jednorazowo, przez setup.sh: klucze, hasło i dane kanałów alarmów wpisuje właściciel.
   setup:
     <<: *program
     profiles: [setup]
@@ -125,6 +138,8 @@ services:
       - ./secrets/alpaca:/run/aurex/alpaca
       - ./secrets/login:/run/aurex/login
       - ./secrets/control:/run/aurex/control
+      - ./secrets/alerts-bot:/run/aurex/alerts-bot
+      - ./secrets/alerts-watchdog:/run/aurex/alerts-watchdog
 
   # Jednorazowo, przez backup.sh: kopia dzienników na wyjście, bez kluczy i bez sieci.
   backup:

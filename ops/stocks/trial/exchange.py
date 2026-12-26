@@ -1,14 +1,18 @@
 """Atrapa Alpaki dla próby kontenerów: tysiące zmyślonych spółek, jedno konto, prawdziwy HTTP.
 
 Zegar giełdy jest przesunięty o tyle samo co w programach (``TRIAL_SHIFT``, w sekundach).
+Atrapa udaje też Telegram i Pushover: wiadomości do właściciela wypisuje w swoim logu, a to, co on
+pisze do bota, przyjmuje pod ``/trial/said``.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from urllib.parse import parse_qs
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -57,6 +61,7 @@ class Exchange(FakeAlpaca):
             price = Decimal(f"{self.close[-1, i]:.2f}")
             self.quotes[symbol] = (price - Decimal("0.01"), price + Decimal("0.01"))
         self.moved_at = shifted_now()
+        self.said: list[str] = []
 
     def add_order(self, symbol: str, side: str, quantity: str, **extra: Any) -> dict[str, Any]:
         """Alpaca nigdy nie powtarza numerów, więc atrapa też nie, nawet po restarcie."""
@@ -84,7 +89,28 @@ class Exchange(FakeAlpaca):
         times = {"next_open": opens.isoformat(), "next_close": closes.isoformat()}
         return super()._clock() | times
 
+    def _message(self, request: httpx.Request) -> httpx.Response | None:
+        """Telegram i Pushover; ``None``, gdy to zapytanie do Alpaki."""
+        path = request.url.path
+        if path == "/trial/said":
+            self.said.append(request.content.decode())
+        elif path.endswith("/getUpdates"):
+            chat = {"id": 1, "first_name": "Właściciel"}
+            updates = [{"message": {"chat": chat, "text": text}} for text in self.said]
+            return httpx.Response(200, json={"ok": True, "result": updates})
+        elif path.endswith("/sendMessage"):
+            print(
+                f"Telegram {path.split(':')[0]}: {json.loads(request.content)['text']}", flush=True
+            )
+        elif path == "/1/messages.json":
+            print(f"Pushover: {parse_qs(request.content.decode())['message'][0]}", flush=True)
+        else:
+            return None
+        return httpx.Response(200, json={"ok": True, "status": 1, "result": {}})
+
     def handle(self, request: httpx.Request) -> httpx.Response:
+        if (answer := self._message(request)) is not None:
+            return answer
         self.follow()
         if request.url.path == "/v2/assets":
             flags = {"tradable": True, "fractionable": True, "shortable": True}

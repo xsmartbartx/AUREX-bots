@@ -15,6 +15,8 @@ from aurex_bots.core import ConfigurationError, KillSwitchLevel
 from aurex_bots.core.money import ZERO
 from aurex_bots.ledger import Ledger
 from aurex_bots.monitoring import (
+    TEST_MESSAGE,
+    Channel,
     DeliveryError,
     MetricsServer,
     Notifier,
@@ -44,6 +46,19 @@ class FeedStats:
         ]
 
 
+def _channels(ctx: Context, secrets: Path | None, *, optional: bool) -> tuple[Channel, ...]:
+    if secrets is None:
+        ctx.echo("Alerty wyłączone: nie podano katalogu z sekretami kanałów")
+        return ()
+    try:
+        return load_channels(secrets, transport=ctx.alert_transport)
+    except ConfigurationError as exc:
+        if not optional:
+            raise
+        ctx.echo(f"Alerty wyłączone: {exc}")
+        return ()
+
+
 class Observer:
     """Alerty i wskaźniki jednego programu. Ich awaria nigdy nie zatrzymuje pętli handlu."""
 
@@ -60,8 +75,12 @@ class Observer:
         describe: Describe,
         readings: Callable[[], Iterable[Reading]],
         since: datetime,
+        optional: bool = False,
     ) -> None:
         """``secrets``: katalog z sekretami kanałów, ``None`` wyłącza alerty.
+
+        ``optional``: brak albo błąd w tym katalogu też tylko wyłącza alerty. Na serwerze program
+        startuje sam, a strażnik bez wiadomości jest lepszy niż żaden.
 
         ``since``: start programu; przy pierwszym użyciu kanału starsze zdarzenia pomija.
         """
@@ -71,10 +90,8 @@ class Observer:
         self._broken: set[str] = set()
         self._notifier: Notifier | None = None
         self._server: MetricsServer | None = None
-        if secrets is None:
-            ctx.echo("Alerty wyłączone: nie podano katalogu z sekretami kanałów")
-        else:
-            channels = load_channels(secrets, transport=ctx.alert_transport)
+        channels = _channels(ctx, secrets, optional=optional)
+        if channels:
             outboxes = [
                 Outbox(
                     ledger,
@@ -207,10 +224,9 @@ def watchdog_readings(program: PaperWatchdog) -> list[Reading]:
 
 def cmd_alerts_test(args: argparse.Namespace, ctx: Context) -> int:
     failed = False
-    text = "AUREX Bots: próba alarmu. Jeśli to widzisz, ten kanał działa."
     for channel in load_channels(args.secrets, transport=ctx.alert_transport):
         try:
-            channel.send(text, Urgency.CRITICAL)
+            channel.send(TEST_MESSAGE, Urgency.CRITICAL)
         except DeliveryError as exc:
             failed = True
             ctx.echo(f"{channel.name}: NIE DZIAŁA ({exc})")

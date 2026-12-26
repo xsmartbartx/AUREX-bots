@@ -51,3 +51,4 @@ run rm -f release release.previous compose.yaml \
 echo "Zostały kopie: /opt/aurex-bots/backups"
 echo "Klucze Alpaki przestaną działać dopiero po unieważnieniu ich w panelu Alpaki:"
 echo "https://app.alpaca.markets/paper/dashboard/overview, API Keys, Regenerate albo Delete."
+echo "Boty z alarmami usuwasz w Telegramie u @BotFather: /deletebot."

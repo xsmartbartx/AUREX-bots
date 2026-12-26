@@ -6,8 +6,10 @@ set -eu
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 directory=${1:?podaj katalog próby}
 moment=${2:-2027-01-11T09:24}
-mkdir -p "$directory/secrets/alpaca" "$directory/secrets/login" "$directory/secrets/control" \
-    "$directory/history"
+for name in alpaca login control alerts-bot alerts-watchdog; do
+    mkdir -p "$directory/secrets/$name"
+done
+mkdir -p "$directory/history"
 directory=$(cd "$directory" && pwd)
 shift_s=$(python3 -c '
 import sys, time

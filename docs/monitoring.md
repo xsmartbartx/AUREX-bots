@@ -63,6 +63,18 @@ uv run aurex-bots stocks run      --alerts /etc/aurex-bots/secrets          --me
 uv run aurex-bots stocks watchdog --alerts /etc/aurex-bots/watchdog-secrets --metrics 127.0.0.1:9102
 ```
 
+**Na serwerze bota na akcje** nie zapisujesz plików sam. Robi to `setup.sh alerts bot` i
+`setup.sh alerts watchdog`; opis: [`stocks.md`](stocks.md), część „Serwer". Ta sama komenda bez
+kontenerów pyta o dane bez pokazywania ich na ekranie i zapisuje je po udanej wiadomości próbnej:
+
+```bash
+uv run aurex-bots alerts setup --secrets /etc/aurex-bots/secrets                     # Telegram
+uv run aurex-bots alerts setup --secrets /etc/aurex-bots/secrets --channel pushover
+```
+
+Programy na serwerze mają jeszcze opcję `--alerts-optional`: gdy danych kanału brakuje albo są
+niepełne, piszą o tym w logu i działają bez alarmów. Bez tej opcji program wtedy nie startuje.
+
 Wystarczy jeden kanał. Strażnikowi daj osobnego bota w Telegramie i osobny token Pushovera,
 żeby awaria albo blokada jednego nie uciszyła obu.
 

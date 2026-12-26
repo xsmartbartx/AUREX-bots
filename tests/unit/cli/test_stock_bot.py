@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -382,6 +383,28 @@ def test_watchdog_alarms_also_on_a_full_disk(
     phone = "\n".join(rig.alerts.phone)
     assert phone.count("brak pulsu bota") == 1
     assert phone.count("strażnik nie może pisać w dzienniku") == 1
+
+
+@pytest.mark.parametrize("half", [False, True])
+def test_watchdog_on_the_server_works_without_alert_channels(tmp_path: Path, *, half: bool) -> None:
+    rig = Rig(tmp_path, "10:00")
+    rig.alpaca.hold("AAA", "10")
+    alerts = write_alert_secrets(tmp_path / "alerts")
+    for file in alerts.iterdir():
+        if not half or file.name != "telegram-token":
+            file.unlink()
+
+    code, text = rig.watch("--seconds", "1000", "--alerts", str(alerts), "--alerts-optional")
+
+    assert code == 0, text
+    reason = "Telegram wymaga dwóch plików" if half else "nie ma sekretów żadnego kanału"
+    assert re.search(f"Alerty wyłączone: .*{reason}", text)
+    assert "bot milczy albo jest zatrzymany, blokada konta" in text
+    assert rig.alpaca.positions == {}
+    # Bez zgody na pracę bez alarmów pomyłka w katalogu dalej zatrzymuje program.
+    code, text = rig.watch("--seconds", "60", "--alerts", str(alerts))
+    assert code == 1
+    assert reason in text
 
 
 def test_watchdog_refuses_wrong_keys_at_start(tmp_path: Path) -> None:

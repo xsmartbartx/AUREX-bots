@@ -26,7 +26,9 @@ esac
 """
 
 
-def start(path: Path, *present: str, no_space: bool = False) -> subprocess.CompletedProcess[str]:
+def start(
+    path: Path, *present: str, alerts: tuple[str, ...] = (), no_space: bool = False
+) -> subprocess.CompletedProcess[str]:
     tools = path / "bin"
     tools.mkdir()
     for name, text in (
@@ -42,6 +44,9 @@ def start(path: Path, *present: str, no_space: bool = False) -> subprocess.Compl
         file = path / "secrets" / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("x" if name in present else "", encoding="utf-8")
+    for name in alerts:
+        (path / "secrets" / name).parent.mkdir(exist_ok=True)
+        (path / "secrets" / name).write_text("x", encoding="utf-8")
     env = {
         "PATH": f"{tools}:{os.environ['PATH']}",
         "HOME": str(path),
@@ -86,3 +91,13 @@ def test_start_runs_the_programs_when_everything_is_there(tmp_path: Path) -> Non
 
     assert result.returncode == 0, result.stderr
     assert "programy ruszyły" in result.stdout
+    assert "Alarmy, bot: wyłączone. Włącza je /opt/aurex-bots/setup.sh alerts bot" in result.stdout
+
+
+def test_start_says_which_alerts_are_on(tmp_path: Path) -> None:
+    alerts = ("alerts-bot/telegram-chat-id", "alerts-bot/pushover-user")
+    result = start(tmp_path, *KEYS, PASSWORD, alerts=alerts)
+
+    assert result.returncode == 0, result.stderr
+    assert "Alarmy, bot: Telegram Pushover\n" in result.stdout
+    assert "Alarmy, watchdog: wyłączone." in result.stdout

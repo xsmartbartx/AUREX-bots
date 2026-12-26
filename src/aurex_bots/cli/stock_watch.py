@@ -155,6 +155,7 @@ def _guard(
         Observer(
             ctx,
             secrets=args.alerts,
+            optional=args.alerts_optional,
             metrics=args.metrics,
             role="watchdog",
             bot_id=bot_id,

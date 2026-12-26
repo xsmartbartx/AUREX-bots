@@ -1,4 +1,4 @@
-"""Ta sama komenda co w obrazie, ale zapytania do Alpaki idą do atrapy, a zegar jest przesunięty.
+"""Ta sama komenda co w obrazie, ale z atrapą Alpaki, Telegrama i Pushovera i z innym zegarem.
 
 Kod bota zna tylko adres konta paper, więc próba podmienia transport, a nie adres.
 """
@@ -51,5 +51,6 @@ if __name__ == "__main__":
         clock=ShiftedClock(),
         trading_factory=lambda _keys: AlpacaTradingClient(http(PAPER_URL)),
         data_factory=lambda _keys: AlpacaDataClient(http(DATA_URL)),
+        alert_transport=ToExchange(),
     )
     sys.exit(main(sys.argv[1:], context))

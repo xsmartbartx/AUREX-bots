@@ -167,6 +167,7 @@ def bot_observer(
     return Observer(
         ctx,
         secrets=args.alerts,
+        optional=args.alerts_optional,
         metrics=args.metrics,
         role="bot",
         bot_id=plan.bot.bot_id,

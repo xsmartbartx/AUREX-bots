@@ -212,18 +212,35 @@ miejsca zostało, i niczego nie uruchamia.
 | --- | --- |
 | `kill.sh` | wyłącznik; działa też bez konsoli, przy zatrzymanym bocie i przy pełnym dysku |
 | `rollback.sh` | wraca do poprzedniej wersji, także gdy kopia dzienników się nie uda |
+| `setup.sh` | klucze, hasło i kanały alarmów; bez opcji wypisuje, co umie |
 | `network.sh` | pokazuje, które porty serwera widać z kontenerów bota i konsoli; niczego nie zmienia |
 | `backup.sh` | kopia dzienników, audytu i raportów, bez kluczy; programy muszą stać |
 | `remove.sh` | usuwa wszystko z tabeli wyżej poza kopiami, po wpisaniu słowa; z `--dry-run` tylko wypisuje. Klucze trzeba potem unieważnić w Alpace |
 
 - Zmiana limitu albo bota wymaga nowego obrazu, bo konfiguracja jest jego częścią.
-- Bez `--alerts` alarmy na serwerze widać tylko w panelu i w logach. Kanał na telefon trzeba dopisać
-  do `compose.yaml`, zanim bot zacznie handlować.
+
+**Alarmy na telefon** są osobne dla bota i dla strażnika. Dopóki ich nie wpiszesz, oba programy działają,
+a alarmy widać tylko w panelu i w logach. Włącz je, zanim bot zacznie handlować.
+
+```bash
+ssh -t nexora /opt/aurex-bots/setup.sh alerts bot         # Telegram dla bota
+ssh -t nexora /opt/aurex-bots/setup.sh alerts watchdog    # drugi bot w Telegramie, dla strażnika
+ssh nexora /opt/aurex-bots/setup.sh alerts-test           # wiadomość próbna wszystkimi kanałami
+```
+
+- Komenda prosi o token od [@BotFather](https://t.me/BotFather), którego nie widać na ekranie, a potem
+  pokazuje kod. Wysyłasz go swojemu nowemu botowi, żeby program wiedział, która rozmowa jest Twoja.
+- Dane trafiają do pliku dopiero po udanej wiadomości próbnej. Program, którego dotyczą, uruchamia się
+  wtedy ponownie.
+- Dopisek `pushover`, np. `alerts watchdog pushover`, dodaje głośny alarm w sprawach pilnych.
+- `start.sh` na końcu wypisuje, które alarmy są włączone. Co i kiedy przychodzi:
+  [`monitoring.md`](monitoring.md).
 
 ### Próba na atrapie
 
 `ops/stocks/trial` uruchamia te same kontenery z tymi samymi limitami, ale ze zmyśloną giełdą i
-przesuniętym zegarem. Panel ma wtedy napis „dane przykładowe".
+przesuniętym zegarem. Panel ma wtedy napis „dane przykładowe". Telegram i Pushover też są zmyślone:
+wiadomości wypisuje log kontenera `exchange`.
 
 ```bash
 docker build --platform linux/arm64 -f ops/stocks/Dockerfile -t aurex-bots:local .

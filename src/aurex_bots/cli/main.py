@@ -14,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from aurex_bots.cli.alert_setup import cmd_alerts_setup
 from aurex_bots.cli.context import Context
 from aurex_bots.cli.live import LEVELS, cmd_backup, cmd_halt, cmd_paper_run, cmd_watchdog_run
 from aurex_bots.cli.observe import cmd_alerts_chats, cmd_alerts_test, metrics_address
@@ -827,6 +828,11 @@ def _add_stocks(groups: Any) -> None:
         command.add_argument("--control-key", type=Path, default=Path("data/control"))
     for command in (bot, service, guard):
         command.add_argument("--alerts", type=Path, help="katalog z sekretami kanałów alertów")
+        command.add_argument(
+            "--alerts-optional",
+            action="store_true",
+            help="działaj też bez alertów, gdy w katalogu brakuje sekretów albo są niepełne",
+        )
         command.add_argument("--metrics", type=metrics_address, help="HOST:PORT dla Prometheusa")
     unlock = commands.add_parser("unlock", help="zdejmij blokadę handlu po wyłączniku")
     unlock.set_defaults(func=cmd_stocks_unlock)
@@ -916,7 +922,10 @@ def _add_alerts(groups: Any) -> None:
     test.set_defaults(func=cmd_alerts_test)
     chats = commands.add_parser("telegram-chats", help="pokaż numery rozmów z Twoim botem")
     chats.set_defaults(func=cmd_alerts_chats)
-    for command in (test, chats):
+    setup = commands.add_parser("setup", help="wpisz dane kanału; program sprawdzi je wysyłką")
+    setup.add_argument("--channel", choices=("telegram", "pushover"), default="telegram")
+    setup.set_defaults(func=cmd_alerts_setup)
+    for command in (test, chats, setup):
         command.add_argument("--secrets", type=Path, required=True)
 
 

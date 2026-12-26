@@ -20,6 +20,7 @@ from aurex_bots.platform.secrets import read_secret
 _TIMEOUT = 10.0
 _TELEGRAM = "https://api.telegram.org"
 _PUSHOVER = "https://api.pushover.net/1/messages.json"
+TEST_MESSAGE = "AUREX Bots: próba alarmu. Jeśli to widzisz, ten kanał działa."
 #: Alarm powtarza się co minutę, aż właściciel go potwierdzi, najdłużej 50 minut (limit usługi).
 _ALARM = {"priority": "2", "retry": "60", "expire": "3000"}
 
@@ -90,13 +91,23 @@ class TelegramChannel:
 
     def chats(self) -> list[Chat]:
         """Rozmowy, w których ktoś napisał ostatnio do bota: stąd bierze się ``chat_id``."""
-        found = {}
-        for update in self._call("getUpdates", {"allowed_updates": ["message"]}) or []:
-            chat = update.get("message", {}).get("chat", {})
+        return list({chat.chat_id: chat for chat, _ in self._messages()}.values())
+
+    def chat_with(self, text: str) -> Chat | None:
+        """Rozmowa, w której ktoś wysłał do bota dokładnie ten tekst."""
+        return next((chat for chat, said in self._messages() if said.strip() == text), None)
+
+    def _messages(self) -> list[tuple[Chat, str]]:
+        # Ujemny numer to ostatnie wiadomości; bez niego Telegram oddaje sto najstarszych.
+        body = {"allowed_updates": ["message"], "offset": -100}
+        found = []
+        for update in self._call("getUpdates", body) or []:
+            message = update.get("message") or {}
+            chat = message.get("chat") or {}
             if "id" in chat:
                 name = chat.get("title") or chat.get("username") or chat.get("first_name") or "?"
-                found[str(chat["id"])] = Chat(str(chat["id"]), str(name))
-        return list(found.values())
+                found.append((Chat(str(chat["id"]), str(name)), str(message.get("text") or "")))
+        return found
 
     def _call(self, method: str, body: Mapping[str, Any]) -> Any:
         url = f"{_TELEGRAM}/bot{self._token.get_secret_value()}/{method}"
@@ -171,4 +182,4 @@ def load_channels(
     return tuple(channels)
 
 
-__all__ = ["Chat", "PushoverChannel", "TelegramChannel", "load_channels"]
+__all__ = ["TEST_MESSAGE", "Chat", "PushoverChannel", "TelegramChannel", "load_channels"]

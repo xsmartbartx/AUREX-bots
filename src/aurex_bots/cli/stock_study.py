@@ -74,6 +74,8 @@ def cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
     with StockStore(args.history, read_only=True) as store:
         panel, notes = load_panel(config, store)
         unlisted = {a.symbol for a in store.assets() if not a.active}
+    for line in config.describe_gaps(notes.gaps):
+        ctx.echo(line)
     market = stock_market(config, panel, load_fee_schedule(args.fees))
     ctx.echo(f"Spółek: {len(panel.symbols)}, sesji: {len(panel.days)}")
     study = conclude(config, market, _run_all(config, market, policy, jobs=args.jobs, ctx=ctx))

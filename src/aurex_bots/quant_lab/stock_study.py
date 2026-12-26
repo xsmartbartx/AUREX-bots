@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -89,6 +89,13 @@ class StockUniverseConfig(StockUniverseRules):
         )
 
 
+class KnownGap(DomainModel):
+    """Spółka z cenami surowymi, ale bez skorygowanych, o której wiadomo, skąd ten brak."""
+
+    symbol: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
 class StockStudyConfig(StudySettings):
     #: Od tego dnia są dane; do ``research.start`` służą tylko do rozbiegu wskaźników.
     history_start: date
@@ -98,13 +105,26 @@ class StockStudyConfig(StudySettings):
     execution: StockExecution
     costs: DefaultCosts
     strategies: tuple[StockPlan, ...] = Field(min_length=1)
+    #: Luki, z którymi badanie wolno policzyć; każda inna je zatrzymuje.
+    known_gaps: tuple[KnownGap, ...] = ()
 
     @model_validator(mode="after")
     def _check_history(self) -> Self:
         if self.history_start >= self.research.start:
             msg = "Dane muszą zaczynać się przed okresem badawczym"
             raise ValueError(msg)
+        if len({g.symbol for g in self.known_gaps}) != len(self.known_gaps):
+            msg = "Spółka jest na liście znanych luk więcej niż raz"
+            raise ValueError(msg)
         return self
+
+    def describe_gaps(self, symbols: Collection[str]) -> list[str]:
+        """Zdania o znanych lukach, które naprawdę są w danych."""
+        return [
+            f"Znana luka w historii, {g.symbol}: {g.reason}"
+            for g in self.known_gaps
+            if g.symbol in symbols
+        ]
 
 
 def load_stock_study(path: Path) -> StockStudyConfig:
@@ -269,6 +289,7 @@ def conclude(
 
 
 __all__ = [
+    "KnownGap",
     "StockPlan",
     "StockStrategyStudy",
     "StockStudy",

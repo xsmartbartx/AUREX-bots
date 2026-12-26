@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 import numpy as np
@@ -162,14 +162,21 @@ def _divide[T](
     return left + right, unknown_left + unknown_right
 
 
-def _require_adjusted(store: StockStore, symbols: Sequence[str]) -> None:
-    """Bez ceny skorygowanej spółka znika z koszyka po cichu, a wynik badania jest inny."""
-    if broken := store.unadjusted(symbols):
+def _gaps(config: StockStudyConfig, store: StockStore, symbols: Sequence[str]) -> tuple[str, ...]:
+    """Spółki bez cen skorygowanych; odmawia, gdy którejś nie ma na liście znanych luk.
+
+    Taka spółka znika z koszyka po cichu, a wynik badania jest inny.
+    """
+    found = store.unadjusted(symbols)
+    known = {g.symbol for g in config.known_gaps}
+    if unknown := [s for s in found if s not in known]:
         msg = (
-            f"Spółki z cenami surowymi, ale bez skorygowanych: {', '.join(broken)}. "
+            f"Spółki z cenami surowymi, ale bez skorygowanych: {', '.join(unknown)}. "
+            "Nie ma ich na liście znanych luk badania. "
             "Pobierz historię od nowa, do innego pliku: stocks history --history PLIK"
         )
         raise ConfigurationError(msg)
+    return tuple(found)
 
 
 def cmd_stocks_history(args: argparse.Namespace, ctx: Context) -> int:
@@ -199,7 +206,8 @@ def cmd_stocks_history(args: argparse.Namespace, ctx: Context) -> int:
         ctx.echo(f"Pominięte symbole z powtórzoną historią: {len(repeated)}")
         download.fetch(chosen, "split")
         download.fetch(chosen, "all")
-        _require_adjusted(store, chosen)
+        for line in config.describe_gaps(_gaps(config, store, chosen)):
+            ctx.echo(line)
     ctx.echo("Gotowe. Nazwy do przejrzenia: aurex-bots stocks candidates")
     return 0
 
@@ -237,8 +245,9 @@ def load_panel(config: StockStudyConfig, store: StockStore) -> tuple[StockPanel,
     if lacking:
         msg = f"Brak cen skorygowanych {len(lacking)} spółek. Uruchom jeszcze raz: stocks history"
         raise ConfigurationError(msg)
-    _require_adjusted(store, chosen)
-    return assemble(config, store, days, chosen)
+    gaps = _gaps(config, store, chosen)
+    panel, notes = assemble(config, store, days, chosen)
+    return panel, replace(notes, gaps=gaps)
 
 
 def assemble(

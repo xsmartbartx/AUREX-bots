@@ -257,8 +257,9 @@ badania i nie da się go zmienić z komendy, więc okres zamrożony nie jest pob
 - Alpaca gubi czasem spółkę, gdy w tym samym zapytaniu jest inna z tą samą dawną nazwą, np. DOW i
   DD. Dlatego o każdą spółkę bez świec program pyta jeszcze raz, osobno.
 - Gdy spółka ma ceny surowe, a nie ma skorygowanych, `stocks history` i badanie zatrzymują się z
-  komunikatem. Tak jest z plikiem z 24.12.2026, w którym brakuje DOW: nowe badanie wymaga pobrania
-  historii od nowa.
+  komunikatem. Wyjątkiem są spółki z listy `known_gaps` w pliku badania, z podanym powodem: badanie
+  liczy się bez nich, a komunikat i raport je wymieniają. Na liście jest tylko DOW, której brakuje w
+  pliku z 24.12.2026.
 
 ## Strategie
 

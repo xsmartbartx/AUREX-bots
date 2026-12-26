@@ -199,6 +199,17 @@ class TestCard:
         with pytest.raises(ValidationError, match="przed okresem badawczym"):
             config(history_start=DAYS[WARMUP])
 
+    def test_known_gap_needs_a_reason_and_is_listed_once(self) -> None:
+        gap = {"symbol": "DOW", "reason": "Powód."}
+        with pytest.raises(ValidationError, match="więcej niż raz"):
+            config(known_gaps=[gap, gap])
+        with pytest.raises(ValidationError, match="reason"):
+            config(known_gaps=[{"symbol": "DOW", "reason": ""}])
+
+    def test_study_knows_only_the_gap_from_its_report(self) -> None:
+        gaps = load_stock_study(ROOT / "config/research/stocks-2026-12.yaml").known_gaps
+        assert [g.symbol for g in gaps] == ["DOW"]
+
 
 class TestFrozenPeriod:
     def test_one_session_too_many_is_refused(self) -> None:

@@ -14,7 +14,7 @@ from aurex_bots.processing.stock_history import HistoryNotes
 from aurex_bots.quant_lab import report_parts as parts
 from aurex_bots.quant_lab.markdown import number, percent, table
 from aurex_bots.quant_lab.metrics import SESSIONS_PER_YEAR
-from aurex_bots.quant_lab.stock_study import StockStrategyStudy, StockStudy
+from aurex_bots.quant_lab.stock_study import StockStrategyStudy, StockStudy, StockStudyConfig
 from aurex_bots.quant_lab.stocks import StockMarket
 from aurex_bots.risk import RiskPolicy
 
@@ -166,7 +166,9 @@ def _companies(study: StockStrategyStudy) -> str:
     )
 
 
-def _data(market: StockMarket, notes: HistoryNotes, unlisted: Collection[str]) -> list[str]:
+def _data(
+    config: StockStudyConfig, market: StockMarket, notes: HistoryNotes, unlisted: Collection[str]
+) -> list[str]:
     ever = market.eligible.any(axis=0)
     members = [s for s, was in zip(market.panel.symbols, ever, strict=True) if was]
     gone = sum(s in unlisted for s in members)
@@ -175,6 +177,7 @@ def _data(market: StockMarket, notes: HistoryNotes, unlisted: Collection[str]) -
         f"w tym dziś nienotowanych: {gone}.",
         f"- Splitów: {notes.splits}, dywidend i wydzieleń: {notes.dividends}.",
         f"- Świec poprawionych: {notes.repaired}, pominiętych jako błędne: {notes.dropped}.",
+        *(f"- {line}" for line in config.describe_gaps(notes.gaps)),
     ]
 
 
@@ -241,7 +244,7 @@ def render_stock_report(
         "",
         "## Dane",
         "",
-        *_data(market, notes, unlisted),
+        *_data(config, market, notes, unlisted),
         "",
         "## Zdarzenia",
         "",

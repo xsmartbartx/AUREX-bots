@@ -65,6 +65,7 @@ _NOT_RULES = {
     "bootstrap_samples",
     "bootstrap_seed",
     "criteria",
+    "known_gaps",
 }
 
 

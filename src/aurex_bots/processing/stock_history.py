@@ -32,6 +32,8 @@ class HistoryNotes:
     repaired: int
     #: Świece bez obrotu, z ceną zero albo bez wersji skorygowanej.
     dropped: int
+    #: Spółki z cenami surowymi, ale bez skorygowanych; w tablicy nie mają żadnej ceny.
+    gaps: tuple[str, ...] = ()
 
 
 def _ratio(step: float, tolerance: float) -> float:

@@ -191,6 +191,9 @@ def test_different_rules_are_a_different_trial() -> None:
     assert set(variant_keys(riskier)).isdisjoint(keys)
     relabeled = config.model_copy(update={"card": "inna", "earlier_trials": 500})
     assert set(variant_keys(relabeled)) == set(keys)
+    # Opis braku w danych to nie jest nowa próba.
+    assert config.known_gaps
+    assert variant_keys(config.model_copy(update={"known_gaps": ()})) == keys
 
 
 def test_failed_and_interrupted_studies_say_so(bench: Bench) -> None:

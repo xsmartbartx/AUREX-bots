@@ -233,16 +233,40 @@ def test_company_dropped_from_a_batch_is_fetched_alone(study: Path) -> None:
     assert again.requests == []
 
 
+def add_gap(study: Path, symbol: str) -> None:
+    data = yaml.safe_load(study.read_text(encoding="utf-8"))
+    data["known_gaps"].append({"symbol": symbol, "reason": "Powód z karty."})
+    study.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+
 def test_company_without_adjusted_prices_stops_the_download_and_the_study(study: Path) -> None:
+    # Na liście jest inna spółka, więc BBB dalej zatrzymuje.
+    add_gap(study, "AAA")
     code, text = run(History(only_raw="BBB"), study)
 
     assert code == 1
-    assert "bez skorygowanych: BBB" in text
+    assert "bez skorygowanych: BBB. Nie ma ich na liście znanych luk" in text
     with (
         StockStore(study.parent / "h.duckdb") as store,
         pytest.raises(ConfigurationError, match="bez skorygowanych: BBB"),
     ):
         load_panel(load_stock_study(study), store)
+
+
+def test_known_gap_is_named_and_the_company_stays_without_prices(study: Path) -> None:
+    add_gap(study, "BBB")
+    code, text = run(History(only_raw="BBB"), study)
+
+    assert code == 0, text
+    assert "Znana luka w historii, BBB: Powód z karty." in text
+    # DOW jest na liście, ale w tych danych jej nie ma, więc nie ma o czym pisać.
+    assert "DOW" not in text
+    with StockStore(study.parent / "h.duckdb") as store:
+        panel, notes = load_panel(load_stock_study(study), store)
+    assert notes.gaps == ("BBB",)
+    # Spółka zostaje w tablicy, więc skrót danych jest taki jak przed wprowadzeniem listy.
+    assert panel.symbols == ("AAA", "BBB", "GONE", "META")
+    assert np.isnan(panel.close[:, 1]).all()
 
 
 def test_panel_needs_a_complete_download(study: Path) -> None:
@@ -251,8 +275,8 @@ def test_panel_needs_a_complete_download(study: Path) -> None:
         load_panel(config, store)
 
 
-@pytest.mark.parametrize("jobs", ["1", "2"])
-def test_study_runs_from_download_to_report(study: Path, jobs: str) -> None:
+@pytest.mark.parametrize(("jobs", "gap"), [("1", None), ("2", None), ("1", "BBB")])
+def test_study_runs_from_download_to_report(study: Path, jobs: str, gap: str | None) -> None:
     data = yaml.safe_load(study.read_text(encoding="utf-8"))
     for plan in data["strategies"]:
         # Rozbieg musi się zmieścić w dwudziestu sesjach atrapy.
@@ -262,7 +286,9 @@ def test_study_runs_from_download_to_report(study: Path, jobs: str) -> None:
         plan["grid"] = {"stop_atr": [plan["base"]["stop_atr"], 6]}
     data |= {"cscv_blocks": 4, "bootstrap_samples": 1000}
     study.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    run(History(), study)
+    if gap:
+        add_gap(study, gap)
+    run(History(only_raw=gap), study)
     out, report = io.StringIO(), study.parent / "reports" / "stocks.md"
     argv = ["stocks", "backtest", "--study", str(study), "--jobs", jobs, "--out", str(report)]
     argv += ["--history", str(study.parent / "h.duckdb"), "--trades", str(study.parent / "t.csv")]
@@ -275,5 +301,8 @@ def test_study_runs_from_download_to_report(study: Path, jobs: str) -> None:
     assert "Spółek: 4, sesji: 60" in out.getvalue()
     text = report.read_text(encoding="utf-8")
     assert "liczy 70 prób: 6 z tego badania i 64 z wcześniejszych" in text
-    assert "Spółek, które choć raz były w koszyku: 4, w tym dziś nienotowanych: 1" in text
+    members = 3 if gap else 4
+    assert f"które choć raz były w koszyku: {members}, w tym dziś nienotowanych: 1" in text
+    line = "Znana luka w historii, BBB: Powód z karty."
+    assert (line in out.getvalue()) == (f"\n- {line}\n" in text) == bool(gap)
     assert (study.parent / "t.csv").is_file()

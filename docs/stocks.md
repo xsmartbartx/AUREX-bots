@@ -203,7 +203,8 @@ ssh -N -L 8090:127.0.0.1:8090 nexora               # tunel; potem http://127.0.0
 
 `start.sh` można uruchomić ponownie w każdej chwili. Pyta Dockera o prawdziwy stan każdego programu,
 podnosi ten, który nie działa, i kończy się błędem, gdy to się nie uda. `docker compose ps` po pełnym
-dysku potrafi pokazać „Up" przy programie, który stoi.
+dysku potrafi pokazać „Up" przy programie, który stoi. Gdy dysk jest wciąż pełny, `start.sh` mówi, ile
+miejsca zostało, i niczego nie uruchamia.
 
 **Później, na serwerze, w `/opt/aurex-bots`:**
 

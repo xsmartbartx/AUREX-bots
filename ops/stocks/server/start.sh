@@ -2,15 +2,32 @@
 # Uruchamia wszystkie cztery programy. Bot po pierwszym starcie jest wstrzymany.
 set -eu
 cd /opt/aurex-bots
-ready() {
-    docker compose run --rm --no-deps -T --entrypoint test setup -s "$1" </dev/null
-}
+# Wolne miejsce tam, gdzie Docker trzyma kontenery. Puste, gdy nie da się tego odczytać.
+free=$(df -Pm "$(docker info --format '{{.DockerRootDir}}')" 2>/dev/null | awk 'NR == 2 {print $4}')
+if [ -n "$free" ] && [ "$free" -lt 200 ]; then
+    echo "UWAGA: na dysku Dockera zostało $free MB wolnego miejsca." >&2
+fi
+# Pliki sprawdza kontener, bo tylko on może je czytać. Przy pełnym dysku nie powstanie, a kod wyjścia
+# jest wtedy taki sam jak przy braku pliku, dlatego liczy się dopiero słowo „sprawdzone".
+found=$(docker compose run --rm --no-deps -T --entrypoint sh setup -c '
+    cd /run/aurex || exit
+    for file in alpaca/alpaca_key_id alpaca/alpaca_secret_key login/console-login; do
+        if [ -s "$file" ]; then echo "$file"; fi
+    done
+    echo sprawdzone' </dev/null) || true
+has() { printf '%s\n' "$found" | grep -qx "$1"; }
+if ! has sprawdzone; then
+    echo "Docker nie uruchomił kontenera, więc nie wiem, czy klucze i hasło są na miejscu." >&2
+    echo "Najczęstszy powód to pełny dysk. Wolne miejsce: ${free:-nie wiadomo ile} MB." >&2
+    echo "Niczego nie uruchomiłem. Zwolnij miejsce, a potem: /opt/aurex-bots/start.sh" >&2
+    exit 1
+fi
 missing=0
-if ! ready /run/aurex/alpaca/alpaca_key_id || ! ready /run/aurex/alpaca/alpaca_secret_key; then
+if ! has alpaca/alpaca_key_id || ! has alpaca/alpaca_secret_key; then
     echo "Brakuje kluczy Alpaki: /opt/aurex-bots/setup.sh keys"
     missing=1
 fi
-if ! ready /run/aurex/login/console-login; then
+if ! has login/console-login; then
     echo "Brakuje hasła konsoli: /opt/aurex-bots/setup.sh password"
     missing=1
 fi

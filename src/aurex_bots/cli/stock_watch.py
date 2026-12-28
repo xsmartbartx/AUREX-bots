@@ -211,7 +211,10 @@ def _wait_for_release(results: ResultBox, request: ControlRequest, ctx: Context)
 
 
 def _status(dog: StockWatchdog) -> str:
-    text = "bot działa" if dog.bot_works() else "bot milczy albo jest zatrzymany"
+    if dog.bot_works():
+        text = "bot działa"
+    else:
+        text = "bot jest wyłączony" if dog.bot_is_off() else "bot milczy"
     level = dog.kill_switch.account_level
     return text if level is KillSwitchLevel.NONE else f"{text}, blokada konta {level.name}"
 

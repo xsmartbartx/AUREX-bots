@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ from aurex_bots.control import (
     valid_for,
 )
 from aurex_bots.core import ConfigurationError, Initiator, KillSwitchLevel
+from aurex_bots.integration.alpaca import AlpacaTransportError
 from aurex_bots.stocks import (
     CHANNEL_FILE,
     BotRelease,
@@ -42,7 +44,7 @@ from aurex_bots.stocks import (
     load_stock_watchdog,
 )
 from aurex_bots.stocks.lock import WATCHDOG_LOCK
-from aurex_bots.watchdog import Command, SqliteChannel
+from aurex_bots.watchdog import Command, Pulse, SqliteChannel
 from tests.unit.cli.test_stock_bot import ROOT, LiveAlpaca, Rig
 
 PHRASE = "przykładowe hasło testowe"
@@ -682,6 +684,118 @@ def test_watchdog_kills_without_the_bot_program(site: Site) -> None:
     assert view is not None
     assert view.level == KillSwitchLevel.FLATTEN.name
     assert (site.path / "view" / WATCHDOG_LEDGER).is_file()
+
+
+def watch_with_the_program(site: Site, seconds: int, *, alive_for: int | None = None) -> str:
+    """Strażnik obok programu bota, który pracuje przez pierwsze ``alive_for`` sekund."""
+    passed = site.rig.time.now - 1000
+    for second in range(0, seconds if alive_for is None else alive_for, 10):
+        site.rig.after.append((passed + second, site.service.step))
+    return watch(site, seconds)
+
+
+SILENT = "PAUSE_ACCOUNT: brak pulsu bota"
+
+
+@pytest.mark.parametrize("was_running", [False, True])
+def test_bot_switched_off_by_the_owner_raises_no_alarm(site: Site, *, was_running: bool) -> None:
+    if was_running:
+        site.ask(ControlAction.START, signed=True)
+        site.ask(ControlAction.STOP)
+    site.restart()
+
+    text = watch_with_the_program(site, 3000)
+
+    assert "bot jest wyłączony" in text
+    assert "brak pulsu" not in text
+    assert "blokada" not in text
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_dead_program_raises_the_alarm(site: Site, *, running: bool) -> None:
+    if running:
+        site.ask(ControlAction.START, signed=True)
+    assert SILENT not in watch_with_the_program(site, 900, alive_for=100)
+    assert SILENT in watch(site, 1000)
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_program_that_did_not_come_back_raises_the_alarm(site: Site, *, running: bool) -> None:
+    if running:
+        site.ask(ControlAction.START, signed=True)
+    else:
+        site.run(3)
+    site.restart()
+    assert SILENT in watch(site, 1000)
+
+
+@pytest.mark.parametrize("last", ["zwykły", "zatrzymany", "czekający"])
+@pytest.mark.parametrize("reason", ["dysk", "sieć"])
+def test_bot_that_cannot_get_up_raises_the_alarm(
+    site: Site, monkeypatch: pytest.MonkeyPatch, reason: str, last: str
+) -> None:
+    site.ask(ControlAction.START, signed=True)
+    site.restart()
+    if last != "zwykły":
+        # Tak zostawiał puls program w starszej wersji albo zatrzymany tuż po starcie.
+        flags = {"stopped": last == "zatrzymany", "waiting": last == "czekający"}
+        with SqliteChannel(site.path / "stocks" / BOT / CHANNEL_FILE) as channel:
+            pulse = channel.last_pulse(BOT)
+            assert pulse is not None
+            channel.send_pulse(pulse.model_copy(update=flags))
+
+    def fail(*_: object, **__: object) -> None:
+        if reason == "sieć":
+            msg = "zegar: brak pewnej odpowiedzi"
+            raise AlpacaTransportError(msg)
+        msg = "database or disk is full"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.setattr("aurex_bots.cli.stock_service.open_bot", fail)
+    text = watch_with_the_program(site, 1100)
+
+    assert SILENT in text
+    assert site.view.state is RunState.TROUBLE
+
+
+def test_failed_first_step_after_the_start_is_not_a_switched_off_bot(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site.run(3)
+
+    def fail(*_: object) -> None:
+        msg = "zegar: brak pewnej odpowiedzi"
+        raise AlpacaTransportError(msg)
+
+    monkeypatch.setattr("aurex_bots.stocks.StockBot.tick", fail)
+    site.ask(ControlAction.START, signed=True)
+    assert SILENT in watch_with_the_program(site, 1100)
+
+
+def test_switched_off_bot_leaves_its_positions_guarded(site: Site) -> None:
+    site.rig.alpaca.hold("AAA", "10")  # bez stop-lossa
+    site.rig.start += timedelta(minutes=30)  # sesja trwa
+
+    text = watch_with_the_program(site, 1100)
+
+    assert "bez pełnego stop-lossa: AAA" in text
+    assert SILENT not in text
+    assert site.rig.alpaca.positions == {}
+
+
+def test_program_pulse_keeps_what_the_bot_last_reported(site: Site) -> None:
+    site.run(1)
+    with SqliteChannel(site.path / "stocks" / BOT / CHANNEL_FILE) as channel:
+        first = channel.last_pulse(BOT)
+        assert first is not None
+        empty = Pulse(bot_id=BOT, sent_at=first.sent_at, level=KillSwitchLevel.NONE, waiting=True)
+        assert first == empty
+        channel.send_pulse(first.model_copy(update={"rejections_in_row": 12, "waiting": False}))
+        site.run(40)
+        later = channel.last_pulse(BOT)
+    assert later is not None
+    assert (later.rejections_in_row, later.waiting) == (12, True)
+    assert later.sent_at > first.sent_at
 
 
 def test_watchdog_steps_aside_only_for_a_signed_release(site: Site) -> None:

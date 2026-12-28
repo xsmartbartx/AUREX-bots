@@ -71,7 +71,7 @@ from aurex_bots.stocks import (
     liquidate,
     read_memory,
 )
-from aurex_bots.watchdog import SqliteChannel
+from aurex_bots.watchdog import Pulse, SqliteChannel
 
 _POLL_S = 1.0
 _PUBLISH_S = 30.0
@@ -156,6 +156,7 @@ class BotService:
         self._queue: list[ControlRequest] = []
         self._broken: set[str] = set()
         self._tick_at = self._open_at = self._publish_at = self._benchmark_at = ctx.monotonic()
+        self._pulse_at = self._tick_at
         #: Najbliższy odczyt konta dla panelu, gdy Alpaca odrzuciła klucze.
         self._look_at = self._publish_at
         self._last = BotView(
@@ -187,6 +188,9 @@ class BotService:
             self._reopen()
         if self._session is not None and now() >= self._tick_at:
             self._tick(self._session)
+        if self._session is None and now() >= self._pulse_at:
+            self._pulse_at = now() + TICK_S
+            self._guarded("Puls dla strażnika", self._pulse)
         if now() >= self._publish_at:
             self._publish()
         if self._session is not None:
@@ -281,11 +285,26 @@ class BotService:
             return
         session, self._session = self._session, None
         try:
-            session.bot.stop(reason)
+            session.bot.stop(reason, last_pulse=False)
             session.observer.tick()
         finally:
             session.observer.close()
             session.bot.close()
+
+    def _pulse(self) -> None:
+        """Puls programu bez bota: „wyłączony przez właściciela" albo żaden.
+
+        Bot, który miał działać, a nie wstał, ma dla strażnika milczeć. Dlatego zostaje wtedy jego
+        ostatni puls, a jeśli mówił o planowym zatrzymaniu, przestaje obowiązywać.
+        """
+        with SqliteChannel(self._directory / CHANNEL_FILE, timeout_s=_POLL_S) as channel:
+            last = channel.last_pulse(self._bot_id)
+            if self._wanted and (last is None or not last.stopped):
+                return
+            now = self._ctx.clock.now()
+            last = last or Pulse(bot_id=self._bot_id, sent_at=now, level=KillSwitchLevel.NONE)
+            state = {"sent_at": now, "stopped": False, "waiting": not self._wanted}
+            channel.send_pulse(last.model_copy(update=state))
 
     def _set_wanted(self, *, running: bool) -> None:
         self._wanted = running

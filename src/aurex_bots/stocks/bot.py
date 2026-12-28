@@ -235,10 +235,15 @@ class StockBot:
             self._keeper.keep(lots, removed=splitting, is_open=clock.is_open)
         self._pulse()
 
-    def stop(self, reason: str) -> None:
-        """Planowe zatrzymanie. Pozycje zostają pod stop-lossami, które leżą w Alpace."""
+    def stop(self, reason: str, *, last_pulse: bool = True) -> None:
+        """Planowe zatrzymanie. Pozycje zostają pod stop-lossami, które leżą w Alpace.
+
+        ``last_pulse``: strażnik ma nie czekać na następne pulsy. Program, który działa dalej albo
+        ma sam wstać, tego nie obiecuje, żeby jego awaria nie wyglądała na decyzję właściciela.
+        """
         self.journal.record_stopped(reason)
-        self._pulse(stopped=True)
+        if last_pulse:
+            self._pulse(stopped=True)
 
     def close(self) -> None:
         self._channel.close()

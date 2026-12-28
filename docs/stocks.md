@@ -102,7 +102,9 @@ i właściciel zatwierdził je 27.12.2026.
 | Alpaca nie odpowiada | od razu | tylko alarm; ta przerwa nie liczy się jako cisza bota |
 
 Progi czasu są dłuższe niż u bota na krypto, bo stop-lossy leżą w Alpace i działają bez bota. Bot
-zatrzymany przez Ctrl+C nie jest traktowany jako awaria. Zamknięcie zlecone poza sesją czeka w
+zatrzymany przez Ctrl+C ani wyłączony w konsoli nie jest traktowany jako awaria. Na serwerze program
+bota wysyła puls także przy wyłączonym bocie, więc strażnik zauważy, gdy stanie sam program. Bot, który
+miał działać, a nie może wstać, liczy się jako milczący. Zamknięcie zlecone poza sesją czeka w
 Alpace na otwarcie. Blokadę strażnika zdejmuje `resume`.
 
 Sam bot zgłasza niezgodność konta z dziennikiem, wstrzymanie po limicie strat, brak danych i każde

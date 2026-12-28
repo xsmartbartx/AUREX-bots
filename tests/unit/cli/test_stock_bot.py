@@ -350,7 +350,7 @@ def test_watchdog_raises_the_alarm_for_a_silent_bot(tmp_path: Path, published: l
 
     assert code == 0, text
     assert "nie działają" not in text
-    assert "bot milczy albo jest zatrzymany, blokada konta" in text
+    assert "bot milczy, blokada konta" in text
     assert "Brak pulsu bota" in "\n".join(rig.alerts.telegram)
     assert any("BLOKADA" in message for message in rig.alerts.phone)
     assert "Strażnik zatrzymany: koniec zaplanowanego czasu" in "\n".join(rig.alerts.telegram)
@@ -397,7 +397,7 @@ def test_watchdog_on_the_server_works_without_alert_channels(tmp_path: Path) -> 
     assert code == 0, text
     reason = "nie ma sekretów żadnego kanału"
     assert re.search(f"Alerty wyłączone: .*{reason}", text)
-    assert "bot milczy albo jest zatrzymany, blokada konta" in text
+    assert "bot milczy, blokada konta" in text
     assert rig.alpaca.positions == {}
     # Bez zgody na pracę bez alarmów pomyłka w katalogu dalej zatrzymuje program.
     code, text = rig.watch("--seconds", "60", "--alerts", str(alerts))

@@ -32,6 +32,9 @@ class Pulse(DomainModel):
     mismatches: tuple[str, ...] = ()
     #: Bot zatrzymany planowo: brak kolejnych pulsów nie jest awarią.
     stopped: bool = False
+    #: Bot wyłączony przez właściciela, ale jego program działa i wysyła pulsy dalej. Ich brak jest
+    #: awarią programu, więc ``stopped``, które wyłącza liczenie ciszy, tu nie wystarcza.
+    waiting: bool = False
 
 
 class Command(DomainModel):

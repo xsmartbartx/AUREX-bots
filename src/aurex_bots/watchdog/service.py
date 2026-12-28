@@ -154,8 +154,16 @@ class BaseWatchdog(ABC):
 
     def bot_works(self) -> bool:
         """Czy bot jest w stanie wykonać polecenie."""
-        silent = self.silence() >= timedelta(seconds=self._config.pulse_timeout_seconds)
-        return not silent and self._pulse is not None and not self._pulse.stopped
+        return self._pulse is not None and not self._is_silent() and not self.bot_is_off()
+
+    def bot_is_off(self) -> bool:
+        """Czy bot nie działa, bo tak chce właściciel."""
+        if self._is_silent() or self._pulse is None:
+            return False
+        return self._pulse.stopped or self._pulse.waiting
+
+    def _is_silent(self) -> bool:
+        return self.silence() >= timedelta(seconds=self._config.pulse_timeout_seconds)
 
     def step(self) -> None:
         """Jeden przebieg kontroli."""
@@ -249,7 +257,7 @@ class BaseWatchdog(ABC):
     def _check_bot(self, situation: Situation | None) -> list[tuple[KillSwitchLevel, str]]:
         found = []
         silence = self.silence()
-        silent = silence >= timedelta(seconds=self._config.pulse_timeout_seconds)
+        silent = self._is_silent()
         self._condition("pulse", "brak pulsu bota", active=silent)
         if silent:
             found.append((KillSwitchLevel.PAUSE_ACCOUNT, "brak pulsu bota"))

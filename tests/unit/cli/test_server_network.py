@@ -63,6 +63,14 @@ def test_kill_switch_does_not_depend_on_the_proxy() -> None:
     assert not COMPOSE["networks"]["alpaca"]
 
 
+@pytest.fixture(autouse=True)
+def no_proxy_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ustawienia komputera nie mogą zmieniać wyniku ani wypuścić testu do prawdziwej Alpaki."""
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
+
+
 @pytest.fixture
 def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """Pośrednik, który zapisuje prośby i każdej odmawia."""
@@ -80,8 +88,6 @@ def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
                 link.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
 
     threading.Thread(target=serve, daemon=True).start()
-    for name in ("ALL_PROXY", "NO_PROXY", "all_proxy", "no_proxy", "https_proxy"):
-        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{server.getsockname()[1]}")
     yield asked
 

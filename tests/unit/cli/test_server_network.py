@@ -160,7 +160,8 @@ def test_kill_tries_its_own_container_first(
     result = subprocess.run(  # noqa: S603 - skrypt z repozytorium
         [str(tmp_path / "kill.sh")],
         env=env | {"FAIL": fail, "CODE": code},
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
         check=False,
     )
@@ -168,4 +169,7 @@ def test_kill_tries_its_own_container_first(
     found = [re.search(r"compose (run|exec) .*-T (\w+) ", c) for c in calls]
     assert [f"{m[1]} {m[2]}" for m in found if m] == tried
     assert result.returncode == expected
-    assert ("żadna próba się nie udała" in result.stderr) == (expected == 1)
+    assert ("żadna próba się nie udała" in result.stdout) == (expected == 1)
+    # Link do panelu Alpaki od razu po pierwszej nieudanej próbie, a nie po wszystkich.
+    before_second = result.stdout.partition("Wyłącznik, działający kontener bota:")[0]
+    assert ("https://app.alpaca.markets/paper/" in before_second) == ("kill" in fail)

@@ -6,6 +6,8 @@
 set -u
 cd /opt/aurex-bots || exit 1
 
+panel=https://app.alpaca.markets/paper/dashboard/overview
+
 attempt() {
     where=$1
     shift
@@ -23,10 +25,12 @@ attempt() {
 set -- stocks kill --secrets /run/aurex/alpaca \
     --unlock "w konsoli, strona Sterowanie, Zdejmij blokadę" "$@"
 attempt "nowy kontener" docker compose run --rm --no-deps -T kill "$@"
+# Następne próby mogą potrwać kilka minut, więc link jest już teraz.
+echo "Próbuję dalej. Nie musisz czekać, pozycje zamkniesz też w panelu Alpaki: $panel" >&2
 attempt "działający kontener bota" docker compose exec -T bot aurex-bots "$@"
 attempt "działający kontener strażnika" docker compose exec -T watchdog aurex-bots "$@"
-cat >&2 <<'TEXT'
+cat >&2 <<TEXT
 UWAGA: żadna próba się nie udała. Pozycje mogą być nadal otwarte.
-Zamknij je w panelu Alpaki: https://app.alpaca.markets/paper/dashboard/overview
+Zamknij je w panelu Alpaki: $panel
 TEXT
 exit "$code"

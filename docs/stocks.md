@@ -227,7 +227,7 @@ miejsca zostało, i niczego nie uruchamia.
 | Skrypt | Co robi |
 | --- | --- |
 | `kill.sh` | wyłącznik; działa też bez konsoli, przy zatrzymanym bocie albo pośredniku i przy pełnym dysku |
-| `rollback.sh` | wraca do poprzedniej wersji, także gdy kopia dzienników się nie uda |
+| `rollback.sh` | wraca do poprzedniej wersji, także gdy kopia dzienników się nie uda. Po powrocie do `d49674b` nie uruchamiaj bota: starsza wersja nie ma pośrednika |
 | `setup.sh` | klucze, hasło i kanały alarmów; bez opcji wypisuje, co umie |
 | `network.sh` | sprawdza, że bot i strażnik widzą Alpakę, a nie widzą serwera, chmury ani reszty internetu, także przez pośrednika; wynik konsoli tylko wypisuje; niczego nie zmienia |
 | `backup.sh` | kopia dzienników, audytu i raportów, bez kluczy; programy muszą stać |

@@ -88,7 +88,7 @@ uv run aurex-bots stocks watchdog
 `stocks watchdog` to osobny program, zbudowany na tych samych częściach co
 [strażnik bota na krypto](watchdog.md). Co 30 sekund sam czyta konto w Alpace. Umie anulować i
 zamykać, kupić nie potrafi. Progi są w [`config/watchdog-stocks.yaml`](../config/watchdog-stocks.yaml)
-i **czekają na Twoje zatwierdzenie**.
+i właściciel zatwierdził je 27.12.2026.
 
 | Co się dzieje | Próg | Reakcja strażnika |
 | --- | --- | --- |
@@ -233,8 +233,10 @@ ssh nexora /opt/aurex-bots/setup.sh alerts-test           # wiadomość próbna 
 - Dane trafiają do pliku dopiero po udanej wiadomości próbnej. Program, którego dotyczą, uruchamia się
   wtedy ponownie.
 - Dopisek `pushover`, np. `alerts watchdog pushover`, dodaje głośny alarm w sprawach pilnych.
-- `start.sh` na końcu wypisuje, które alarmy są włączone. Co i kiedy przychodzi:
-  [`monitoring.md`](monitoring.md).
+- `start.sh` na końcu wypisuje, które alarmy są włączone i któremu brakuje pliku. Co i kiedy
+  przychodzi: [`monitoring.md`](monitoring.md).
+- `alerts-test` kończy się kodem 0, gdy wszystkie wpisane kanały wysłały wiadomość, 1, gdy któryś nie
+  działa, i 3, gdy nie ma żadnego.
 
 ### Próba na atrapie
 
@@ -314,8 +316,8 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 2. Badanie komendą `stocks backtest`: zrobione 24.12.2026, żadna strategia nie przeszła.
 3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):
    0,5% na transakcję, bez dźwigni, najwyżej 10% kapitału w jednej spółce, 5% straty dziennie, 20%
-   obsunięcia. Zatwierdzona przez właściciela 23.12.2026; limity całego konta (6% i 25%) to nadal
-   propozycja.
+   obsunięcia. Zatwierdzona przez właściciela 23.12.2026, a limity całego konta (6% i 25%) i progi
+   strażnika 27.12.2026.
 4. Bot, panel i konsola: gotowe, sprawdzone na atrapie Alpaki.
 5. Wdrożenie na serwer po niezależnym przeglądzie i potwierdzeniu właściciela. Bot rusza wstrzymany.
 6. Próba wyłącznika na koncie paper, alarmy na telefon, a potem zdjęcie blokady przez właściciela.

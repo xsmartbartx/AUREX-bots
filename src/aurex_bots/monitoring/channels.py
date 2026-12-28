@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -153,33 +153,68 @@ class PushoverChannel:
         raise DeliveryError(msg, permanent=response.is_client_error)
 
 
+class NoChannelsError(ConfigurationError):
+    """W katalogu nie ma sekretów żadnego kanału."""
+
+
+def _pair(directory: Path, service: str, *names: str) -> list[SecretStr]:
+    """Oba sekrety kanału albo pusta lista. Połowa pary to błąd, a nie brak kanału."""
+    found = [value for name in names if (value := read_secret(directory, name)) is not None]
+    if found and len(found) != len(names):
+        msg = f"{service} wymaga dwóch plików: {' i '.join(names)}"
+        raise ConfigurationError(msg)
+    return found
+
+
+def _telegram(directory: Path, transport: httpx.BaseTransport | None) -> Channel | None:
+    pair = _pair(directory, "Telegram", "telegram-token", "telegram-chat-id")
+    return TelegramChannel(pair[0], pair[1], transport=transport) if pair else None
+
+
+def _pushover(directory: Path, transport: httpx.BaseTransport | None) -> Channel | None:
+    pair = _pair(directory, "Pushover", "pushover-token", "pushover-user")
+    return PushoverChannel(pair[0], pair[1], transport=transport) if pair else None
+
+
 def load_channels(
-    directory: Path, *, transport: httpx.BaseTransport | None = None
+    directory: Path,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    skipped: Callable[[str, str], None] | None = None,
 ) -> tuple[Channel, ...]:
-    """Kanały, dla których właściciel wgrał sekrety. Połowa pary to błąd, a nie brak kanału."""
+    """Kanały, dla których właściciel wgrał sekrety.
+
+    ``skipped`` dostaje nazwę kanału, którego nie da się wczytać, i powód, a pozostałe działają.
+    Bez niego taki kanał jest błędem.
+    """
     if not directory.is_dir():
         msg = f"Brak katalogu z sekretami: {directory}"
         raise ConfigurationError(msg)
     channels: list[Channel] = []
-    token, chat = (
-        read_secret(directory, "telegram-token"),
-        read_secret(directory, "telegram-chat-id"),
-    )
-    if token and chat:
-        channels.append(TelegramChannel(token, chat, transport=transport))
-    elif token or chat:
-        msg = "Telegram wymaga dwóch plików: telegram-token i telegram-chat-id"
-        raise ConfigurationError(msg)
-    app, user = read_secret(directory, "pushover-token"), read_secret(directory, "pushover-user")
-    if app and user:
-        channels.append(PushoverChannel(app, user, transport=transport))
-    elif app or user:
-        msg = "Pushover wymaga dwóch plików: pushover-token i pushover-user"
-        raise ConfigurationError(msg)
-    if not channels:
+    broken = False
+    loaders = {TelegramChannel.name: _telegram, PushoverChannel.name: _pushover}
+    for name, load in loaders.items():
+        try:
+            channel = load(directory, transport)
+        except ConfigurationError as exc:
+            if skipped is None:
+                raise
+            skipped(name, str(exc))
+            broken = True
+        else:
+            if channel is not None:
+                channels.append(channel)
+    if not channels and not broken:
         msg = f"W katalogu {directory} nie ma sekretów żadnego kanału"
-        raise ConfigurationError(msg)
+        raise NoChannelsError(msg)
     return tuple(channels)
 
 
-__all__ = ["TEST_MESSAGE", "Chat", "PushoverChannel", "TelegramChannel", "load_channels"]
+__all__ = [
+    "TEST_MESSAGE",
+    "Chat",
+    "NoChannelsError",
+    "PushoverChannel",
+    "TelegramChannel",
+    "load_channels",
+]

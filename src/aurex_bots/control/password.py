@@ -18,7 +18,7 @@ from pydantic import Field, SecretStr, ValidationError
 from aurex_bots.control.request import ControlRequest, is_signed_by
 from aurex_bots.core import ConfigurationError
 from aurex_bots.core.models import DomainModel
-from aurex_bots.platform.secrets import read_secret, write_secret
+from aurex_bots.platform.secrets import read_secret, write_secrets
 
 LOGIN_FILE = "console-login"
 KEY_FILE = "control-key.pub"
@@ -89,10 +89,14 @@ def set_password(console: Path, control: Path, password: str, *, actor: str) -> 
         key_salt=key_salt,
     )
     public = _signing_key(password, key_salt, *cost).public_key().public_bytes_raw()
-    # Najpierw klucz: gdyby drugi zapis się nie udał, stare hasło przestaje podpisywać, a nowe
-    # jeszcze nie wpuszcza. Odwrotnie konsola wysyłałaby prośby, których nikt nie przyjmie.
-    write_secret(control, KEY_FILE, SecretStr(public.hex()))
-    write_secret(console, LOGIN_FILE, SecretStr(saved.model_dump_json()))
+    # Najpierw klucz: gdyby program przerwano między plikami, stare hasło przestaje podpisywać, a
+    # nowe jeszcze nie wpuszcza. Odwrotnie konsola wysyłałaby prośby, których nikt nie przyjmie.
+    write_secrets(
+        {
+            control / KEY_FILE: SecretStr(public.hex()),
+            console / LOGIN_FILE: SecretStr(saved.model_dump_json()),
+        }
+    )
 
 
 def read_password_file(directory: Path) -> PasswordFile | None:

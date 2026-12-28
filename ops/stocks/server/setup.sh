@@ -38,13 +38,20 @@ alerts)
     reload "$who"
     ;;
 alerts-test)
-    failed=0
+    # Program bez żadnego kanału (kod 3) to nie błąd, chyba że kanałów nie ma żaden z nich.
+    result=3
     for who in bot watchdog; do
         echo "Kanały alarmów, $who:"
+        code=0
         docker compose run --rm --no-deps -T setup \
-            alerts test --secrets "/run/aurex/alerts-$who" </dev/null || failed=1
+            alerts test --secrets "/run/aurex/alerts-$who" </dev/null || code=$?
+        case "$code" in
+        0) [ "$result" = 1 ] || result=0 ;;
+        3) ;;
+        *) result=1 ;;
+        esac
     done
-    exit "$failed"
+    exit "$result"
     ;;
 *) usage ;;
 esac

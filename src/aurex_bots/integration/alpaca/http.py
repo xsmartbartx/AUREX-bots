@@ -24,7 +24,7 @@ from aurex_bots.integration.alpaca.errors import (
     AlpacaTransportError,
 )
 from aurex_bots.platform.logging import get_logger
-from aurex_bots.platform.secrets import read_secret, write_secret
+from aurex_bots.platform.secrets import read_secret, write_secrets
 
 PAPER_URL = "https://paper-api.alpaca.markets"
 DATA_URL = "https://data.alpaca.markets"
@@ -59,8 +59,9 @@ def is_paper_key(key_id: SecretStr) -> bool:
 
 
 def save_keys(directory: Path, keys: AlpacaKeys) -> None:
-    write_secret(directory, _KEY_ID_FILE, keys.key_id)
-    write_secret(directory, _SECRET_KEY_FILE, keys.secret_key)
+    write_secrets(
+        {directory / _KEY_ID_FILE: keys.key_id, directory / _SECRET_KEY_FILE: keys.secret_key}
+    )
 
 
 def read_keys(directory: Path) -> AlpacaKeys | None:

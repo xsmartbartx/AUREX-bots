@@ -960,6 +960,10 @@ def main(argv: Sequence[str] | None = None, ctx: Context | None = None) -> int:
         if hint is not None:
             context.echo(hint)
         return 1
+    except (KeyboardInterrupt, EOFError):
+        # Ctrl+C albo Ctrl+D przy pytaniu to decyzja właściciela, a nie błąd programu.
+        context.echo("\nPrzerwane.")
+        return 130
 
 
 def main_entry() -> None:

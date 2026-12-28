@@ -12,9 +12,11 @@ fi
 found=$(docker compose run --rm --no-deps -T --entrypoint sh setup -c '
     cd /run/aurex || exit
     for file in alpaca/alpaca_key_id alpaca/alpaca_secret_key login/console-login \
-        alerts-bot/telegram-chat-id alerts-bot/pushover-user \
-        alerts-watchdog/telegram-chat-id alerts-watchdog/pushover-user; do
-        if [ -s "$file" ]; then echo "$file"; fi
+        alerts-bot/telegram-token alerts-bot/telegram-chat-id \
+        alerts-bot/pushover-token alerts-bot/pushover-user \
+        alerts-watchdog/telegram-token alerts-watchdog/telegram-chat-id \
+        alerts-watchdog/pushover-token alerts-watchdog/pushover-user; do
+        if [ -s "$file" ] && [ -r "$file" ]; then echo "$file"; fi
     done
     echo sprawdzone' </dev/null) || true
 has() { printf '%s\n' "$found" | grep -qx "$1"; }
@@ -61,9 +63,17 @@ if [ -n "$stopped" ]; then
     echo "Sprawdź miejsce na dysku: df -h /var/lib, a potem: docker compose logs --tail 50 $stopped" >&2
     exit 1
 fi
+# Kanał ma dwa pliki. Z jednym nie działa, więc nie wolno pisać, że jest włączony.
+channel() {
+    if has "$2" && has "$3"; then
+        channels="$channels $1"
+    elif has "$2" || has "$3"; then
+        channels="$channels $1 (niepełny, nie działa)"
+    fi
+}
 for who in bot watchdog; do
     channels=
-    if has "alerts-$who/telegram-chat-id"; then channels=" Telegram"; fi
-    if has "alerts-$who/pushover-user"; then channels="$channels Pushover"; fi
+    channel Telegram "alerts-$who/telegram-token" "alerts-$who/telegram-chat-id"
+    channel Pushover "alerts-$who/pushover-token" "alerts-$who/pushover-user"
     echo "Alarmy, $who:${channels:- wyłączone. Włącza je /opt/aurex-bots/setup.sh alerts $who}"
 done

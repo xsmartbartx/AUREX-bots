@@ -24,7 +24,7 @@ from aurex_bots.monitoring import (
     TelegramChannel,
     Urgency,
 )
-from aurex_bots.platform.secrets import write_secret
+from aurex_bots.platform.secrets import write_secrets
 
 _TELEGRAM_TOKEN = re.compile(r"[0-9]{5,}:[A-Za-z0-9_-]{30,}")
 _PUSHOVER_KEY = re.compile(r"[A-Za-z0-9]{30}")
@@ -45,8 +45,7 @@ def cmd_alerts_setup(args: argparse.Namespace, ctx: Context) -> int:
     except (ConfigurationError, DeliveryError) as exc:
         ctx.echo(f"{exc}. Niczego nie zapisałem.")
         return 1
-    for name, value in values.items():
-        write_secret(args.secrets, name, value)
+    write_secrets({args.secrets / name: value for name, value in values.items()})
     ctx.echo("Wysłałem wiadomość próbną i zapisałem dane kanału. Sprawdź, czy doszła.")
     if args.channel == "pushover":
         ctx.echo("Alarm powtarza się co minutę, aż go potwierdzisz w aplikacji.")

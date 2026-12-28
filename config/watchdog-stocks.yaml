@@ -1,6 +1,6 @@
-# Progi strażnika bota na akcje (docs/stocks.md). Wartości startowe do zatwierdzenia przez
-# właściciela. Limity strat są luźniejsze niż w config/risk-policy-stocks.yaml, bo strażnik ma
-# wkroczyć dopiero wtedy, gdy limity bota nie zadziałały.
+# Progi strażnika bota na akcje (docs/stocks.md). Zatwierdzone przez właściciela 27.12.2026: 7% straty
+# dziennie, 27% od szczytu i 15 minut ciszy bota. Limity strat są luźniejsze niż w
+# config/risk-policy-stocks.yaml, bo strażnik ma wkroczyć dopiero wtedy, gdy limity bota nie zadziałały.
 pulse_timeout_seconds: 900     # cisza -> konto wstrzymane; samo pobieranie danych trwa kilka minut
 takeover_seconds: 86400        # doba ciszy przy otwartych pozycjach -> strażnik je zamyka
 unprotected_seconds: 900       # brak stopu w czasie sesji; przed splitem bot zdejmuje go na 10 minut

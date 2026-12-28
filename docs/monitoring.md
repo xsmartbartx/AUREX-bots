@@ -72,8 +72,9 @@ uv run aurex-bots alerts setup --secrets /etc/aurex-bots/secrets                
 uv run aurex-bots alerts setup --secrets /etc/aurex-bots/secrets --channel pushover
 ```
 
-Programy na serwerze mają jeszcze opcję `--alerts-optional`: gdy danych kanału brakuje albo są
-niepełne, piszą o tym w logu i działają bez alarmów. Bez tej opcji program wtedy nie startuje.
+Programy na serwerze mają jeszcze opcję `--alerts-optional`: kanał, którego danych brakuje albo nie
+da się odczytać, jest wymieniony w logu i pominięty, a pozostałe działają. Bez żadnego kanału program
+pracuje bez alarmów. Bez tej opcji błąd w danych kanału zatrzymuje start.
 
 Wystarczy jeden kanał. Strażnikowi daj osobnego bota w Telegramie i osobny token Pushovera,
 żeby awaria albo blokada jednego nie uciszyła obu.

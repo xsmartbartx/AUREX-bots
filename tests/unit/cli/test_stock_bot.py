@@ -385,19 +385,17 @@ def test_watchdog_alarms_also_on_a_full_disk(
     assert phone.count("strażnik nie może pisać w dzienniku") == 1
 
 
-@pytest.mark.parametrize("half", [False, True])
-def test_watchdog_on_the_server_works_without_alert_channels(tmp_path: Path, *, half: bool) -> None:
+def test_watchdog_on_the_server_works_without_alert_channels(tmp_path: Path) -> None:
     rig = Rig(tmp_path, "10:00")
     rig.alpaca.hold("AAA", "10")
     alerts = write_alert_secrets(tmp_path / "alerts")
     for file in alerts.iterdir():
-        if not half or file.name != "telegram-token":
-            file.unlink()
+        file.unlink()
 
     code, text = rig.watch("--seconds", "1000", "--alerts", str(alerts), "--alerts-optional")
 
     assert code == 0, text
-    reason = "Telegram wymaga dwóch plików" if half else "nie ma sekretów żadnego kanału"
+    reason = "nie ma sekretów żadnego kanału"
     assert re.search(f"Alerty wyłączone: .*{reason}", text)
     assert "bot milczy albo jest zatrzymany, blokada konta" in text
     assert rig.alpaca.positions == {}
@@ -405,6 +403,28 @@ def test_watchdog_on_the_server_works_without_alert_channels(tmp_path: Path, *, 
     code, text = rig.watch("--seconds", "60", "--alerts", str(alerts))
     assert code == 1
     assert reason in text
+
+
+@pytest.mark.parametrize("damage", ["brak", "prawa", "bajty", "pusty"])
+def test_one_broken_channel_does_not_silence_the_other(tmp_path: Path, damage: str) -> None:
+    rig = Rig(tmp_path, "10:00")
+    rig.alpaca.hold("AAA", "10")
+    alerts = write_alert_secrets(tmp_path / "alerts")
+    file = alerts / "pushover-user"
+    if damage == "brak":
+        file.unlink()
+    elif damage == "prawa":
+        file.chmod(0o000 if os.geteuid() else 0o644)
+    else:
+        file.write_bytes(b"\xff\xfe" if damage == "bajty" else b"")
+
+    code, text = rig.watch("--seconds", "1000", "--alerts", str(alerts), "--alerts-optional")
+
+    assert code == 0, text
+    assert "Alerty, telefon: NIE DZIAŁA (" in text
+    assert "Alerty: telegram\n" in text
+    assert "Brak pulsu bota" in "\n".join(rig.alerts.telegram)
+    assert rig.alerts.phone == []
 
 
 def test_watchdog_refuses_wrong_keys_at_start(tmp_path: Path) -> None:

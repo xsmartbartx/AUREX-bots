@@ -142,6 +142,19 @@ def test_refused_message_is_not_saved(directory: Path) -> None:
     assert owner.saved == {}
 
 
+@pytest.mark.parametrize("key", [KeyboardInterrupt, EOFError])
+def test_interrupted_question_ends_quietly(directory: Path, key: type[BaseException]) -> None:
+    owner = Owner(directory)
+
+    def interrupted(_question: str) -> str:
+        raise key
+
+    owner.ask = interrupted  # type: ignore[method-assign]
+    assert owner.run() == 130
+    assert owner.text.endswith("Przerwane.\n")
+    assert owner.saved == {}
+
+
 def test_only_a_person_can_enter_the_channel(directory: Path) -> None:
     owner = Owner(directory, TOKEN)
     owner.keyboard = False

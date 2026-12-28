@@ -95,9 +95,10 @@ def test_start_runs_the_programs_when_everything_is_there(tmp_path: Path) -> Non
 
 
 def test_start_says_which_alerts_are_on(tmp_path: Path) -> None:
-    alerts = ("alerts-bot/telegram-chat-id", "alerts-bot/pushover-user")
+    names = ("telegram-token", "telegram-chat-id", "pushover-token", "pushover-user")
+    alerts = (*(f"alerts-bot/{n}" for n in names), *(f"alerts-watchdog/{n}" for n in names[:3]))
     result = start(tmp_path, *KEYS, PASSWORD, alerts=alerts)
 
     assert result.returncode == 0, result.stderr
     assert "Alarmy, bot: Telegram Pushover\n" in result.stdout
-    assert "Alarmy, watchdog: wyłączone." in result.stdout
+    assert "Alarmy, watchdog: Telegram Pushover (niepełny, nie działa)\n" in result.stdout

@@ -333,6 +333,18 @@ def test_trial_alarm(ctx: Context, alerts: AlertServer, secrets: Path) -> None:
     assert "telegram: NIE DZIAŁA (Telegram odmówił: 403)" in output(ctx)
 
 
+def test_trial_alarm_names_a_broken_channel_and_sends_the_other(
+    ctx: Context, alerts: AlertServer, secrets: Path
+) -> None:
+    (secrets / "pushover-user").unlink()
+    assert main(["alerts", "test", "--secrets", str(secrets)], ctx) == 1
+    assert "telefon: NIE DZIAŁA (Pushover wymaga dwóch plików" in output(ctx)
+    assert len(alerts.telegram) == 1
+    for file in secrets.iterdir():
+        file.unlink()
+    assert main(["alerts", "test", "--secrets", str(secrets)], ctx) == 3
+
+
 def test_finding_the_telegram_chat(ctx: Context, alerts: AlertServer, secrets: Path) -> None:
     command = ["alerts", "telegram-chats", "--secrets", str(secrets)]
     assert main(command, ctx) == 0

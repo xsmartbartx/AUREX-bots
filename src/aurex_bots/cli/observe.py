@@ -19,6 +19,7 @@ from aurex_bots.monitoring import (
     Channel,
     DeliveryError,
     MetricsServer,
+    NoChannelsError,
     Notifier,
     Outbox,
     Reading,
@@ -50,11 +51,15 @@ def _channels(ctx: Context, secrets: Path | None, *, optional: bool) -> tuple[Ch
     if secrets is None:
         ctx.echo("Alerty wyłączone: nie podano katalogu z sekretami kanałów")
         return ()
-    try:
+    if not optional:
         return load_channels(secrets, transport=ctx.alert_transport)
-    except ConfigurationError as exc:
-        if not optional:
-            raise
+    try:
+        return load_channels(
+            secrets,
+            transport=ctx.alert_transport,
+            skipped=lambda name, why: ctx.echo(f"Alerty, {name}: NIE DZIAŁA ({why})"),
+        )
+    except (ConfigurationError, OSError) as exc:
         ctx.echo(f"Alerty wyłączone: {exc}")
         return ()
 
@@ -223,16 +228,26 @@ def watchdog_readings(program: PaperWatchdog) -> list[Reading]:
 
 
 def cmd_alerts_test(args: argparse.Namespace, ctx: Context) -> int:
-    failed = False
-    for channel in load_channels(args.secrets, transport=ctx.alert_transport):
+    """Kod 0: wszystkie kanały wysłały, 1: któryś nie działa, 3: nie ma żadnego kanału."""
+    broken: list[str] = []
+
+    def skipped(name: str, why: str) -> None:
+        broken.append(name)
+        ctx.echo(f"{name}: NIE DZIAŁA ({why})")
+
+    try:
+        channels = load_channels(args.secrets, transport=ctx.alert_transport, skipped=skipped)
+    except NoChannelsError as exc:
+        ctx.echo(f"{exc}")
+        return 3
+    for channel in channels:
         try:
             channel.send(TEST_MESSAGE, Urgency.CRITICAL)
         except DeliveryError as exc:
-            failed = True
-            ctx.echo(f"{channel.name}: NIE DZIAŁA ({exc})")
+            skipped(channel.name, str(exc))
         else:
             ctx.echo(f"{channel.name}: wysłano, sprawdź, czy doszło")
-    return int(failed)
+    return int(bool(broken))
 
 
 def cmd_alerts_chats(args: argparse.Namespace, ctx: Context) -> int:

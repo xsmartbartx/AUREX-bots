@@ -3,6 +3,7 @@
 from aurex_bots.monitoring.channels import (
     TEST_MESSAGE,
     Chat,
+    NoChannelsError,
     PushoverChannel,
     TelegramChannel,
     load_channels,
@@ -20,6 +21,7 @@ __all__ = [
     "DeliveryError",
     "LedgerTotals",
     "MetricsServer",
+    "NoChannelsError",
     "Note",
     "Notifier",
     "Outbox",

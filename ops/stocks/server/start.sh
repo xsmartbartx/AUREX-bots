@@ -1,5 +1,5 @@
 #!/bin/sh
-# Uruchamia wszystkie cztery programy. Bot po pierwszym starcie jest wstrzymany.
+# Uruchamia wszystkie programy. Bot po pierwszym starcie jest wstrzymany.
 set -eu
 cd /opt/aurex-bots
 # Wolne miejsce tam, gdzie Docker trzyma kontenery. Puste, gdy nie da się tego odczytać.
@@ -43,7 +43,7 @@ docker compose up --detach --remove-orphans
 # Po pełnym dysku Docker potrafi pokazywać „Up” przy programie, który nie działa. Wtedy „up” go
 # omija, więc prawdziwy stan pokazuje dopiero inspect, a podnosi go restart.
 down() {
-    for service in bot watchdog console lab; do
+    for service in egress bot watchdog console lab; do
         id=$(docker compose ps --all --quiet "$service")
         state=$([ -z "$id" ] || docker inspect --format '{{.State.Status}}' "$id" || true)
         [ "$state" = running ] || printf '%s ' "$service"

@@ -82,8 +82,8 @@ if [ "$dry" = 1 ]; then
   serwer    obraz aurex-bots:$tag wczytany przez SSH
   katalog   $root i w nim releases/$tag, secrets/{alpaca,login,control,alerts-bot,alerts-watchdog}, history, backups
   pliki     compose.yaml, $(cd ops/stocks/server && echo *.sh)
-  kontenery aurex-bots-{bot,watchdog,console,lab}-1
-  sieci     aurex-bots_alpaca, aurex-bots_console
+  kontenery aurex-bots-{bot,watchdog,egress,console,lab}-1
+  sieci     aurex-bots_alpaca, aurex-bots_egress, aurex-bots_console
   wolumeny  aurex-bots_{data,view,console,lab} na dysku, aurex-bots_inbox w pamięci
   port      127.0.0.1:8090
 PLAN
@@ -156,7 +156,7 @@ else
 fi
 [ "$health" = 200 ]
 REMOTE
-    say "Porty serwera widoczne z kontenerów"
-    remote "$root/network.sh" || echo "  UWAGA: sprawdzenie się nie udało, powtórz: ssh $host $root/network.sh"
+    say "Sieć kontenerów"
+    remote "$root/network.sh" || echo "  UWAGA: sieć nie jest taka, jak ma być. Powtórz: ssh $host $root/network.sh"
 fi
 exit "$code"

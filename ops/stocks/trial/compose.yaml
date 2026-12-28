@@ -1,14 +1,15 @@
 # Próba na atrapie Alpaki, na Macu. Dokłada się do ops/stocks/compose.yaml; opis: docs/stocks.md.
 #
-# Kontenery, limity, wolumeny i prawa są takie jak na serwerze. Inne są tylko: nazwa projektu,
-# adres Alpaki (atrapa w sieci bez wyjścia), zegar i napis „dane przykładowe" w panelu.
+# Kontenery, limity, wolumeny, prawa i pośrednik są takie jak na serwerze. Inne są tylko: nazwa
+# projektu, zegar, napis „dane przykładowe" w panelu i to, kto odpowiada: w sieci bez wyjścia nazwy
+# Alpaki, Telegrama i Pushovera prowadzą do atrapy, a programy ufają tylko jej certyfikatowi.
 # TRIAL_REPO i SHIFT_SECONDS podstawia prepare.sh.
 name: aurex-bots-trial
 
 x-trial: &trial
   entrypoint: [python, /trial/run/launch.py]
   environment: &environment
-    TRIAL_EXCHANGE: http://exchange:8000
+    SSL_CERT_FILE: /trial/trust/cert
     TRIAL_SHIFT: "SHIFT_SECONDS"
     TRIAL_COMPANIES: "8000"
     PYTHONPATH: /trial
@@ -21,14 +22,20 @@ services:
     init: true
     entrypoint: [python, /trial/run/exchange.py]
     environment: *environment
-    networks: [alpaca]
-    volumes: &code
+    networks:
+      alpaca:
+        aliases: [paper-api.alpaca.markets, data.alpaca.markets, api.telegram.org, api.pushover.net]
+    volumes:
       - TRIAL_REPO/tests:/trial/tests:ro
       - TRIAL_REPO/ops/stocks/trial:/trial/run:ro
+      - trust:/trial/trust
 
   bot:
     <<: *trial
-    volumes: *code
+    volumes: &code
+      - TRIAL_REPO/tests:/trial/tests:ro
+      - TRIAL_REPO/ops/stocks/trial:/trial/run:ro
+      - trust:/trial/trust:ro
   watchdog:
     <<: *trial
     volumes: *code
@@ -36,6 +43,9 @@ services:
     <<: *trial
     volumes: *code
   setup:
+    <<: *trial
+    volumes: *code
+  kill:
     <<: *trial
     volumes: *code
   console:
@@ -58,3 +68,12 @@ services:
 networks:
   alpaca:
     internal: true
+    # Pośrednik łączy się tylko z adresami publicznymi, więc atrapa musi taki mieć. Ta sieć istnieje
+    # wyłącznie w Dockerze i nic z niej nie wychodzi.
+    ipam:
+      config: [{ subnet: 11.0.0.0/24 }]
+
+volumes:
+  # Certyfikat atrapy, w pamięci.
+  trust:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,uid=10001,gid=10001,mode=0755" }

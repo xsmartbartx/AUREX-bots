@@ -185,12 +185,26 @@ wdrożeniem i po nim.
 | Rodzaj | Nazwy |
 | --- | --- |
 | Katalog | `/opt/aurex-bots`: `compose.yaml`, 9 skryptów, `releases`, `secrets`, `history`, `backups` |
-| Kontenery | `aurex-bots-bot-1`, `aurex-bots-watchdog-1`, `aurex-bots-console-1`, `aurex-bots-lab-1` |
-| Sieci | `aurex-bots_alpaca`, `aurex-bots_console` |
+| Kontenery | `aurex-bots-bot-1`, `-watchdog-1`, `-egress-1`, `-console-1`, `-lab-1` |
+| Sieci | `aurex-bots_alpaca`, `aurex-bots_egress`, `aurex-bots_console` |
 | Wolumeny | `aurex-bots_data`, `_view`, `_console`, `_lab` na dysku i `_inbox` w pamięci |
 | Port | `127.0.0.1:8090` |
 
 Wszystkie kontenery działają bez roota i dodatkowych uprawnień, a system plików mają tylko do odczytu.
+
+**Sieć.** Bot i strażnik są w sieci bez bramy, więc nie mają drogi do serwera, do chmury ani do
+internetu. Łączą się przez pośrednika, kontener `egress`:
+
+- przepuszcza tylko port 443 i cztery nazwy: `paper-api.alpaca.markets`, `data.alpaca.markets`,
+  `api.telegram.org` i `api.pushover.net`,
+- sam rozwiązuje nazwę, odrzuca adresy inne niż publiczne i łączy się z tym, który sprawdził,
+- nie ma kluczy i nie widzi treści, bo szyfrowanie sięga od programu do celu,
+- ogranicza czas, długość prośby i liczbę połączeń, osobno dla każdego programu.
+
+Gdy pośrednik stoi, bot i strażnik zgłaszają to tak samo jak brak odpowiedzi z Alpaki, a alarmy na
+telefon czekają, bo idą tą samą drogą. Docker podnosi go sam, a `start.sh` to sprawdza. Stop-lossy
+leżą w Alpace i działają dalej. `kill.sh` pośrednika nie potrzebuje: najpierw uruchamia osobny
+kontener z własnym wyjściem do Alpaki, a dopiero potem próbuje w kontenerach bota i strażnika.
 
 **Pierwsze uruchomienie** robi właściciel w swoim Terminalu, bo tylko on wpisuje klucze i hasło:
 
@@ -210,10 +224,10 @@ miejsca zostało, i niczego nie uruchamia.
 
 | Skrypt | Co robi |
 | --- | --- |
-| `kill.sh` | wyłącznik; działa też bez konsoli, przy zatrzymanym bocie i przy pełnym dysku |
+| `kill.sh` | wyłącznik; działa też bez konsoli, przy zatrzymanym bocie albo pośredniku i przy pełnym dysku |
 | `rollback.sh` | wraca do poprzedniej wersji, także gdy kopia dzienników się nie uda |
 | `setup.sh` | klucze, hasło i kanały alarmów; bez opcji wypisuje, co umie |
-| `network.sh` | pokazuje, które porty serwera widać z kontenerów bota i konsoli; niczego nie zmienia |
+| `network.sh` | sprawdza, że bot i strażnik widzą Alpakę, a nie widzą serwera, chmury ani reszty internetu, także przez pośrednika; wynik konsoli tylko wypisuje; niczego nie zmienia |
 | `backup.sh` | kopia dzienników, audytu i raportów, bez kluczy; programy muszą stać |
 | `remove.sh` | usuwa wszystko z tabeli wyżej poza kopiami, po wpisaniu słowa; z `--dry-run` tylko wypisuje. Klucze trzeba potem unieważnić w Alpace |
 
@@ -240,9 +254,10 @@ ssh nexora /opt/aurex-bots/setup.sh alerts-test           # wiadomość próbna 
 
 ### Próba na atrapie
 
-`ops/stocks/trial` uruchamia te same kontenery z tymi samymi limitami, ale ze zmyśloną giełdą i
-przesuniętym zegarem. Panel ma wtedy napis „dane przykładowe". Telegram i Pushover też są zmyślone:
-wiadomości wypisuje log kontenera `exchange`.
+`ops/stocks/trial` uruchamia te same kontenery z tymi samymi limitami i tym samym pośrednikiem, ale
+ze zmyśloną giełdą i przesuniętym zegarem. Panel ma wtedy napis „dane przykładowe". Nazwy Alpaki,
+Telegrama i Pushovera prowadzą w sieci próby do kontenera `exchange`, a wiadomości na telefon wypisuje
+jego log. Nic nie wychodzi do internetu.
 
 ```bash
 docker build --platform linux/arm64 -f ops/stocks/Dockerfile -t aurex-bots:local .
@@ -251,13 +266,14 @@ ops/stocks/trial/prepare.sh KATALOG 2027-01-11T09:24   # czas nowojorski
 
 Atrapa nie pamięta pozycji po restarcie, więc bot zobaczy wtedy rozbieżność i wstrzyma zakupy.
 
-Pomiar 24.12.2026 na Macu, 8 tys. zmyślonych spółek:
+Pomiar 24.12.2026 na Macu, 8 tys. zmyślonych spółek (pośrednik 28.12.2026):
 
 | Kontener | Limit | Zwykle | Najwięcej |
 | --- | --- | --- | --- |
 | bot | 768 MB, 0,5 rdzenia | 114 MB | 183 MB przy pobieraniu danych |
 | strażnik | 256 MB, 0,25 rdzenia | 56 MB | 56 MB |
 | konsola | 256 MB, 0,25 rdzenia | 63 MB | 64 MB |
+| pośrednik | 64 MB, 0,25 rdzenia | 30 MB | 37 MB przy pobieraniu danych |
 | badania | 2 GB, 1 rdzeń | 52 MB | 1,6 GB przez około minutę backtestu |
 
 ## Historia do badania

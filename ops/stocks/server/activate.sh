@@ -41,4 +41,10 @@ for file in .new-*; do
     mv "$file" "${file#.new-}"
 done
 echo "Wersja: $tag"
-exec ./start.sh
+code=0
+./start.sh || code=$?
+# Starsze wersje nie mają pośrednika. Jego kontener usuwa wtedy start.sh, a pusta sieć by została.
+if ! grep -q '^  egress:' compose.yaml && docker network inspect aurex-bots_egress >/dev/null 2>&1; then
+    docker network rm aurex-bots_egress || true
+fi
+exit "$code"

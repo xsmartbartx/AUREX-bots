@@ -2,7 +2,8 @@
 
 Zegar giełdy jest przesunięty o tyle samo co w programach (``TRIAL_SHIFT``, w sekundach).
 Atrapa udaje też Telegram i Pushover: wiadomości do właściciela wypisuje w swoim logu, a to, co on
-pisze do bota, przyjmuje pod ``/trial/said``.
+pisze do bota, przyjmuje pod ``/trial/said``. Odpowiada pod prawdziwymi nazwami, ale tylko w sieci
+próby, z własnym certyfikatem.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import json
 import os
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 from uuid import uuid4
@@ -19,6 +21,9 @@ from zoneinfo import ZoneInfo
 import httpx
 import numpy as np
 import uvicorn
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import Response
@@ -28,6 +33,8 @@ from tests.unit.stocks.fake_alpaca import FakeAlpaca
 NEW_YORK = ZoneInfo("America/New_York")
 SHIFT = timedelta(seconds=float(os.environ.get("TRIAL_SHIFT", "0")))
 PAGE = 10_000
+NAMES = ("paper-api.alpaca.markets", "data.alpaca.markets", "api.telegram.org", "api.pushover.net")
+TRUST = Path("/trial/trust/cert")
 _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
@@ -151,7 +158,48 @@ def app(exchange: Exchange) -> Starlette:
     return Starlette(routes=[Route("/{path:path}", forward, methods=methods)])
 
 
+def certificate() -> tuple[str, str]:
+    """Certyfikat dla programów z próby i klucz do niego; zwraca ścieżki obu plików.
+
+    Klucz jest stały i jawny, żeby certyfikat przetrwał restart atrapy. Ufają mu tylko kontenery
+    próby.
+    """
+    key = ec.derive_private_key(20261224, ec.SECP256R1())
+    if not TRUST.exists():
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "atrapa")])
+        now = datetime.now(UTC)
+        made = (
+            x509.CertificateBuilder(name, name, key.public_key(), x509.random_serial_number())
+            .not_valid_before(now - timedelta(days=1))
+            .not_valid_after(now + timedelta(days=30))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in NAMES]), False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), True)
+            .sign(key, hashes.SHA256())
+        )
+        draft = TRUST.with_suffix(".new")
+        draft.write_bytes(made.public_bytes(serialization.Encoding.PEM))
+        draft.rename(TRUST)
+    private = Path("/tmp/key")  # noqa: S108 - osobny kontener
+    private.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return str(TRUST), str(private)
+
+
 if __name__ == "__main__":
     today = shifted_now().astimezone(NEW_YORK).date()
     size = int(os.environ.get("TRIAL_COMPANIES", "8000"))
-    uvicorn.run(app(Exchange(size, today)), host="0.0.0.0", port=8000, log_level="warning")  # noqa: S104
+    exchange = Exchange(size, today)
+    cert, key = certificate()
+    uvicorn.run(
+        app(exchange),
+        host="0.0.0.0",  # noqa: S104
+        port=443,
+        log_level="warning",
+        ssl_certfile=cert,
+        ssl_keyfile=key,
+    )

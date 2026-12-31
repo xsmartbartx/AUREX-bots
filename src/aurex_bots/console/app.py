@@ -319,6 +319,7 @@ class Console:
             strategy=None if bot is None else self._catalog.find(bot.strategy),
             none_passed=self._catalog.none_passed,
             chart=equity_chart(points),
+            last_session=self._history.last_session(),
             decisions=self._history.decisions(5),
             RunState=RunState,
         )

@@ -127,6 +127,86 @@ def test_wide_spread_waits_and_then_gives_up(make) -> None:
     assert rig.bot.journal.has_session(MONDAY)
 
 
+# --- dlaczego bot kupił tyle, ile kupił --------------------------------------------------------
+
+LOOKED = {"rising_market": True, "basket": 3}
+
+
+def test_session_without_signals_is_told_from_a_closed_market_filter(make) -> None:
+    rig = make({TUESDAY: ["+AAA 0.1", "?BBB"]})
+    rig.at(MONDAY, "09:35")
+    assert rig.report() == LOOKED
+    rig.strategy.rising_market = False
+    rig.at(TUESDAY, "09:35")
+    assert rig.report() == {"basket": 3, "signals": 2}
+    assert rig.alpaca.orders == []
+
+
+def test_every_signal_ends_in_one_counter(make) -> None:
+    rig = make({MONDAY: ["+AAA 0.1", "+BBB 0.1", "+BRK.B 0.1"], TUESDAY: ["+BBB 0.1", "?BRK.B"]})
+    rig.alpaca.quote("BRK.B", "200000")  # jedna akcja przekracza limit na spółkę
+    rig.alpaca.fail_next("POST", "/orders", lambda: httpx.Response(403, json={"message": "nie"}))
+    rig.at(MONDAY, "09:35", "09:36", "09:37")
+    fates = {"bought": 1, "refused": 1, "over_limits": 1}
+    assert rig.report() == {**LOOKED, "signals": 3, **fates}
+    assert rig.alpaca.positions == {"BBB": Decimal(45)}
+
+    # Trzymana spółka nie jest już sygnałem, a dla drugiej zabrakło miejsca.
+    rig.at(TUESDAY, "09:35")
+    assert rig.report() == {**LOOKED, "signals": 1, "no_room": 1}
+
+
+def test_order_without_a_fill_is_not_called_a_refusal(make) -> None:
+    rig = make()
+    rig.alpaca.fills = False
+    rig.at(MONDAY, "09:35", "09:45", "09:46", "09:47")
+    assert rig.report() == {**LOOKED, "signals": 1, "unfilled": 1}
+
+
+def test_purchase_is_counted_also_after_a_restart(make) -> None:
+    rig = make()
+    rig.at(MONDAY, "09:35")
+    rig.restart()
+    rig.at(MONDAY, "09:36", "09:37")
+    assert rig.report() == {**LOOKED, "signals": 1, "bought": 1}
+
+
+def test_blocked_bot_says_that_it_did_not_try(tmp_path: Path) -> None:
+    rig = Rig(tmp_path / "bot", {MONDAY: ["+AAA 0.1"]}, waiting=True)
+    rig.at(MONDAY, "09:35")
+    assert rig.report() == {**LOOKED, "signals": 1, "not_tried": 1, "blocked": True}
+    rig.bot.close()
+
+
+@pytest.mark.parametrize("spread", [False, True])
+def test_signal_that_waited_too_long_was_not_tried(make, spread: bool) -> None:
+    rig = make()
+    if spread:
+        rig.alpaca.quotes["AAA"] = (Decimal(90), Decimal(110))
+        rig.at(MONDAY, "09:35")
+    rig.at(MONDAY, "12:00")
+    assert rig.report() == {**LOOKED, "signals": 1, "not_tried": 1}
+
+
+def test_orders_are_the_same_with_and_without_the_report(tmp_path: Path) -> None:
+    def trade(name: str, *, scans: bool) -> tuple[list[tuple[object, ...]], bool]:
+        steps = {MONDAY: ["+AAA 0.1", "+BBB 0.05", "?BRK.B"], TUESDAY: ["-AAA", "+BRK.B 0.2"]}
+        rig = Rig(tmp_path / name, steps)
+        rig.strategy.scans = scans
+        for day in (MONDAY, TUESDAY, WEDNESDAY):
+            rig.at(day, "08:50", "09:35", "09:36", "09:37", "12:00", "15:55", "17:00")
+        fields = ("symbol", "side", "type", "qty", "limit_price", "stop_price", "status")
+        sent = [tuple(o.get(k) for k in fields) for o in rig.alpaca.orders]
+        reported = rig.report() is not None
+        rig.bot.close()
+        return sent, reported
+
+    (with_report, yes), (without, no) = trade("a", scans=True), trade("b", scans=False)
+    assert (yes, no) == (True, False)
+    assert with_report == without
+    assert len(without) > 4
+
+
 # --- częściowe wykonania i brakujące stopy ----------------------------------------------------
 
 

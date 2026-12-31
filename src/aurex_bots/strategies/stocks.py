@@ -70,9 +70,22 @@ class StockEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class EntryScan:
+    """Z czego strategia wybierała wejścia. Tylko do wyjaśnienia, na zlecenia nie wpływa."""
+
+    rising_market: bool
+    #: Liczba spółek w koszyku.
+    basket: int
+    #: Kolumny z sygnałem, także przy zamkniętym filtrze rynku i ponad liczbę wolnych miejsc.
+    signals: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class StockDecision:
     exits: Mapping[int, str] = field(default_factory=dict)
     entries: tuple[StockEntry, ...] = ()
+    #: ``None``, gdy tego dnia strategia w ogóle nie szukała wejść.
+    scan: EntryScan | None = None
 
 
 class StockSignals(Protocol):
@@ -131,7 +144,7 @@ class _Base:
             rising_market=rising,
         )
 
-    def entries(
+    def decision(
         self,
         row: int,
         holdings: StockHoldings,
@@ -140,18 +153,23 @@ class _Base:
         candidates: BoolArray,
         score: FloatArray,
         rationale: str,
-    ) -> tuple[StockEntry, ...]:
+    ) -> StockDecision:
         """Najlepsi kandydaci na wolne miejsca; przy remisie decyduje kolejność kolumn."""
-        free = self.params.slots - (len(holdings.held) - len(exits))
-        if free <= 0 or not self.rising_market[row]:
-            return ()
         with np.errstate(invalid="ignore"):
             allowed = candidates & self.eligible[row] & np.isfinite(score) & (self.atr[row] > 0)
         blocked = {c for c, n in holdings.stopped.items() if n <= self.params.cooldown_days}
         allowed[[*holdings.held, *blocked]] = False
         columns = np.flatnonzero(allowed)
+        scan = EntryScan(
+            rising_market=bool(self.rising_market[row]),
+            basket=int(np.count_nonzero(self.eligible[row])),
+            signals=tuple(columns.tolist()),
+        )
+        free = self.params.slots - (len(holdings.held) - len(exits))
+        if free <= 0 or not scan.rising_market:
+            return StockDecision(exits, scan=scan)
         best = columns[np.argsort(-score[columns], kind="stable")][:free]
-        return tuple(
+        entries = tuple(
             StockEntry(
                 column=int(c),
                 stop_share=float(np.clip(self.params.stop_atr * self.atr[row, c], *_STOP_RANGE)),
@@ -159,6 +177,7 @@ class _Base:
             )
             for c in best
         )
+        return StockDecision(exits, entries, scan)
 
 
 # --- rotacja momentum ------------------------------------------------------------------------
@@ -193,11 +212,8 @@ class _MomentumSignals:
             for c in sorted(holdings.held)
             if c not in kept and not np.isnan(base.close[row, c])
         }
-        return StockDecision(
-            exits,
-            base.entries(
-                row, holdings, exits, candidates=strong, score=score, rationale="momentum"
-            ),
+        return base.decision(
+            row, holdings, exits, candidates=strong, score=score, rationale="momentum"
         )
 
 
@@ -255,9 +271,8 @@ class _PullbackSignals:
             dipped = (close > base.trend[row]) & (self.rsi[row] < self.params.entry_rsi)
             # Najpierw spółki, które spadły najmocniej względem swojej zwykłej zmienności.
             drop = (self.exit_mean[row] / close - 1) / base.atr[row]
-        return StockDecision(
-            exits,
-            base.entries(row, holdings, exits, candidates=dipped, score=drop, rationale="spadek"),
+        return base.decision(
+            row, holdings, exits, candidates=dipped, score=drop, rationale="spadek"
         )
 
 
@@ -310,11 +325,8 @@ class _BreakoutSignals:
             broke = (close > self.highest[row]) & (close > base.trend[row])
             # Najpierw wybicia najsilniejsze względem zwykłej zmienności spółki.
             strength = (close / self.highest[row] - 1) / base.atr[row]
-        return StockDecision(
-            exits,
-            base.entries(
-                row, holdings, exits, candidates=broke, score=strength, rationale="wybicie"
-            ),
+        return base.decision(
+            row, holdings, exits, candidates=broke, score=strength, rationale="wybicie"
         )
 
 
@@ -344,6 +356,7 @@ class Breakout:
 __all__ = [
     "Breakout",
     "BreakoutParams",
+    "EntryScan",
     "MomentumRotation",
     "MomentumRotationParams",
     "Pullback",

@@ -111,6 +111,20 @@
   {% if none_passed %}<p>Żadna z dotąd zbadanych strategii nie przeszła badania. Ten bot sprawdza, czy program działa, a nie czy zarabia. <a href="/strategies">Wszystkie wyniki</a></p>{% endif %}
 </section>
 
+{% if last_session %}
+<section class="card">
+  <h2>Zakupy w sesji {{ last_session.day.strftime("%d.%m.%Y") }}</h2>
+  {% if last_session.report %}
+  <p>{{ last_session.report|session_result(bot.strategy) }}</p>
+  <dl class="tiles">
+    {% for name, count in last_session.report|session_counts %}
+    <div><dt>{{ name }}</dt><dd>{{ count }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% else %}<p class="muted">Dla tej sesji bot nie zapisał powodu. Od następnej będzie go tu widać.</p>{% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>Pozycje</h2>
   {% if bot.positions %}
@@ -156,6 +170,6 @@
 <section class="card">
   <h2>Ostatnie decyzje</h2>
   {% if decisions %}{{ decisions_table(decisions) }}<p><a href="/history">Cała historia</a></p>
-  {% else %}<p class="muted">Bot nie podjął jeszcze żadnej decyzji.</p>{% endif %}
+  {% else %}<p class="muted">Bot nie miał jeszcze nic do kupienia ani do sprzedania.</p>{% endif %}
 </section>
 {% endblock %}

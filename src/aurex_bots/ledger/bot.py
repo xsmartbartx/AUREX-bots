@@ -21,6 +21,7 @@ from aurex_bots.core import (
     Severity,
 )
 from aurex_bots.core.types import new_id
+from aurex_bots.ledger.session import EntryReport
 from aurex_bots.ledger.store import EventKind, Ledger, LedgerError
 
 
@@ -151,8 +152,12 @@ class BotLedger:
         """Polecenie z zewnątrz, zapisane po wykonaniu."""
         self._append(EventKind.COMMAND, command_id, at, body)
 
-    def record_session(self, day: date, body: Mapping[str, object]) -> None:
-        """Koniec decyzji w sesji giełdowej ``day``."""
+    def record_session(
+        self, day: date, body: Mapping[str, object], *, entries: EntryReport | None = None
+    ) -> None:
+        """Koniec decyzji w sesji giełdowej ``day``. ``entries``: skąd taka liczba zakupów."""
+        if entries is not None:
+            body = {**body, "entries": entries.model_dump(mode="json")}
         self._append(EventKind.SESSION, day.isoformat(), self._clock.now(), body)
 
     def record_alert(self, name: str, severity: Severity, message: str) -> None:
@@ -188,12 +193,18 @@ class BotLedger:
 
     def entries_tried(self, since: datetime) -> frozenset[str]:
         """Instrumenty, o których wejściu ``risk`` decydował od ``since``, z każdym wynikiem."""
+        return frozenset(self.entry_decisions(since))
+
+    def entry_decisions(self, since: datetime) -> dict[str, str | None]:
+        """Instrument i ``decision_id`` zgody na wejście od ``since``; ``None`` po odmowie."""
         decisions = self._ledger.events(EventKind.DECISION, bot_id=self._bot_id, since=since)
-        return frozenset(
-            e.body["intent"]["instrument_id"]
+        return {
+            e.body["intent"]["instrument_id"]: (
+                None if e.body["decision"]["outcome"] == "rejected" else e.key
+            )
             for e in decisions
             if e.body["intent"]["action"] == IntentAction.OPEN.value
-        )
+        }
 
     def order_times(self, since: datetime) -> tuple[datetime, ...]:
         """Chwile decyzji, z których od ``since`` powstały zlecenia."""

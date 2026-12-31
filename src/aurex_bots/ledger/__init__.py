@@ -9,6 +9,7 @@ from aurex_bots.ledger.bot import (
 )
 from aurex_bots.ledger.export import export_fills
 from aurex_bots.ledger.report import DailyReport, build_daily_report
+from aurex_bots.ledger.session import EntryReport
 from aurex_bots.ledger.store import EventKind, Ledger, LedgerError, LedgerEvent
 
 __all__ = [
@@ -16,6 +17,7 @@ __all__ = [
     "BotLedger",
     "BufferedBotLedger",
     "DailyReport",
+    "EntryReport",
     "EventKind",
     "Ledger",
     "LedgerError",

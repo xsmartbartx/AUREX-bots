@@ -53,6 +53,12 @@ Przebieg sesji, w czasie nowojorskim:
 | do 15:50 | powtarza niewykonaną sprzedaż |
 | przez cały czas | co 30 sekund porównuje konto ze swoim dziennikiem i pilnuje stop-lossów |
 
+Na koniec decyzji bot zapisuje w dzienniku, skąd wzięła się liczba zakupów, a panel pokazuje to dla
+ostatniej sesji: czy filtr rynku był otwarty, ile spółek było w koszyku, ile dało sygnał i co się z
+każdym sygnałem stało. Sygnały liczą się także przy zamkniętym filtrze, choć strategia wtedy nie
+kupuje. Nie ma wśród nich spółek, które bot już trzyma, ani tych po niedawnym stop-lossie. To same
+liczby, bez cen, i nie wpływają na decyzje.
+
 Zasady, które wynikają z działania Alpaki:
 
 - Wejście to zlecenie OTO ze stop-lossem, ważne do odwołania, bo stop ze zlecenia dziennego wygasa
@@ -152,7 +158,7 @@ Strona w przeglądarce, decyzja: [ADR-B13](adr/ADR-B13-konsola.md). Działa tylk
 
 | Strona | Co pokazuje |
 | --- | --- |
-| Panel | napis „konto paper", stan bota i strażnika, kapitał, limity, pozycje ze stop-lossami, zlecenia, ostatnie decyzje |
+| Panel | napis „konto paper", stan bota i strażnika, kapitał, limity, pozycje ze stop-lossami, zlecenia, powód braku zakupów w ostatniej sesji, ostatnie decyzje |
 | Sterowanie | pauza, wyłącznik, zatrzymanie, start, zdjęcie blokady i odpowiedzi programów |
 | Historia | transakcje, decyzje z powodem, także odrzucone, i alarmy strażnika |
 | Strategie | wyniki wszystkich badań; żadna strategia nie przeszła |

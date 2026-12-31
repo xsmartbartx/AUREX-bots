@@ -110,6 +110,17 @@ class StockBook:
             and (symbol is None or broker_symbol(t.order.instrument_id) == symbol)
         ]
 
+    def entry_for(self, decision_id: str) -> TrackedOrder | None:
+        """Zlecenie wejścia, które powstało z tej decyzji ``risk``."""
+        return next(
+            (
+                t
+                for t in self._orders.values()
+                if t.kind is OrderKind.ENTRY and t.order.decision_id == decision_id
+            ),
+            None,
+        )
+
     def add(self, order: Order, kind: OrderKind, *, mid: Decimal | None = None) -> TrackedOrder:
         """``mid``: środek rynku przy składaniu; od niego liczy się poślizg."""
         tracked = TrackedOrder(order=order, kind=kind, status=OrderStatus.SUBMITTED)

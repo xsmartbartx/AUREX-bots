@@ -15,6 +15,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from markupsafe import Markup, escape
 
 from aurex_bots.console.reading import EquityPoint
+from aurex_bots.ledger import EntryReport
 
 WARSAW = ZoneInfo("Europe/Warsaw")
 NEW_YORK = ZoneInfo("America/New_York")
@@ -67,6 +68,47 @@ def reason(rationale: str) -> str:
         return _SCORED[name].format(number(float(score)))
     except (KeyError, ValueError):
         return rationale
+
+
+#: Czego zabrakło, gdy żadna spółka z koszyka nie dała sygnału.
+_NO_SIGNAL = {
+    "stock_breakout": "żadna spółka z koszyka nie wybiła się na nowy szczyt",
+    "stock_pullback": "żadna spółka z koszyka nie cofnęła się w trendzie wzrostowym",
+}
+
+
+def session_result(report: EntryReport, strategy: str) -> str:
+    """Jedno zdanie: czy bot coś kupił, a jeśli nie, to dlaczego."""
+    if report.bought:
+        return f"Bot kupił akcje. Spółek: {report.bought}."
+    if not report.rising_market:
+        return (
+            "Bot nic nie kupił, bo filtr rynku jest zamknięty: szeroki rynek jest poniżej swojej "
+            "długiej średniej, a wtedy strategia nie kupuje niczego."
+        )
+    if not report.signals:
+        reason = _NO_SIGNAL.get(strategy, "żadna spółka z koszyka nie dała sygnału")
+        return f"Bot nic nie kupił, bo {reason}."
+    if report.blocked:
+        return "Bot nic nie kupił, bo trzymała go blokada."
+    return "Bot nic nie kupił, choć były sygnały. Poniżej widać, co się z nimi stało."
+
+
+def session_counts(report: EntryReport) -> list[tuple[str, int]]:
+    """Koszyk i sygnały zawsze, a reszta tylko wtedy, gdy kogoś dotyczy."""
+    rows = [
+        ("Kupione", report.bought),
+        ("Brak miejsca w portfelu", report.no_room),
+        ("Odrzucone przez kontrolę ryzyka", report.over_limits),
+        ("Odrzucone przez Alpakę", report.refused),
+        ("Zlecenie bez wykonania", report.unfilled),
+        ("Bez zlecenia: blokada, szeroki spread albo za późno", report.not_tried),
+    ]
+    return [
+        ("Spółki w koszyku", report.basket),
+        ("Spółki z sygnałem", report.signals),
+        *((name, count) for name, count in rows if count),
+    ]
 
 
 def ago(delta: timedelta) -> str:
@@ -257,6 +299,8 @@ def templates() -> Environment:
         minute=minute,
         ago=ago,
         reason=reason,
+        session_result=session_result,
+        session_counts=session_counts,
     )
     return env
 
@@ -274,6 +318,8 @@ __all__ = [
     "minute",
     "number",
     "quantity",
+    "session_counts",
+    "session_result",
     "signed",
     "templates",
 ]

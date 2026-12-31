@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
@@ -15,6 +16,7 @@ from aurex_bots.console.app import Console, ConsoleSettings
 from aurex_bots.console.reading import EquityPoint
 from aurex_bots.console.render import equity_chart, reason
 from aurex_bots.control import (
+    BOT_LEDGER,
     BOT_VIEW,
     LAB_VIEW,
     WATCHDOG_VIEW,
@@ -40,6 +42,7 @@ from aurex_bots.control import (
     set_password,
 )
 from aurex_bots.core import ConfigurationError, FixedClock
+from aurex_bots.ledger import BotLedger, EntryReport, Ledger
 from tests import factories as f
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -134,6 +137,10 @@ class Browser:
             ),
         )
         publish(self.path / "view", BOT_VIEW, view.model_copy(update=changes))
+
+    def publish_session(self, day: date, report: EntryReport | None) -> None:
+        with Ledger(self.path / "view" / BOT_LEDGER, self.clock) as ledger:
+            BotLedger(ledger, BOT, self.clock).record_session(day, {}, entries=report)
 
 
 @pytest.fixture
@@ -438,6 +445,33 @@ def test_panel_says_the_strategy_did_not_pass(owner: Browser) -> None:
     assert "100\u00a0250,50" in page
     assert "+250,50 USD" in page
     assert "blisko limitu" in page
+
+
+def looked(**counts: Any) -> EntryReport:
+    return EntryReport(**{"rising_market": True, "basket": 200, "signals": 0, **counts})
+
+
+@pytest.mark.parametrize(
+    ("report", "sentence", "rows"),
+    [
+        (looked(rising_market=False, signals=3), "filtr rynku jest zamknięty", 2),
+        (looked(), "żadna spółka z koszyka nie wybiła się na nowy szczyt", 2),
+        (looked(signals=2, not_tried=2, blocked=True), "bo trzymała go blokada", 3),
+        (looked(signals=9, no_room=5, over_limits=3, refused=1), "choć były sygnały", 5),
+        (looked(signals=5, bought=4, unfilled=1), "Bot kupił akcje. Spółek: 4.", 4),
+        (None, "bot nie zapisał powodu", 0),
+    ],
+)
+def test_panel_says_why_the_bot_bought_nothing(
+    owner: Browser, report: EntryReport | None, sentence: str, rows: int
+) -> None:
+    owner.publish_bot()
+    assert "Zakupy w sesji" not in owner.get("/")
+    owner.publish_session(date(2026, 12, 31), looked(signals=1, bought=1))
+    owner.publish_session(date(2027, 1, 4), report)
+    card = owner.get("/").partition("Zakupy w sesji 04.01.2027")[2].partition("</section>")[0]
+    assert sentence in card
+    assert card.count("<dt>") == rows
 
 
 def test_position_without_a_full_stop_stands_out(owner: Browser) -> None:

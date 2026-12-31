@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 from aurex_bots.core import Clock, Fill, OrderSide, PositionIntent, RiskDecision, RiskOutcome
-from aurex_bots.ledger import EventKind, Ledger, load_fills
+from aurex_bots.ledger import EntryReport, EventKind, Ledger, load_fills
 from aurex_bots.processing.pnl import PnlSummary
 
 _PURPOSES = {
@@ -47,6 +47,13 @@ class Decision:
     rationale: str
     reasons: tuple[str, ...]
     forced: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LastSession:
+    day: date
+    #: ``None``, gdy bot nie zapisał powodu, np. w starszej wersji.
+    report: EntryReport | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +133,18 @@ class History:
             )
         return found
 
+    def last_session(self) -> LastSession | None:
+        """Ostatnia sesja giełdowa, w której bot skończył decyzje."""
+        with self._open() as ledger:
+            if ledger is None:
+                return None
+            events = ledger.latest(EventKind.SESSION, bot_id=self._bot_id, limit=1)
+        if not events:
+            return None
+        saved = events[0].body.get("entries")
+        report = None if saved is None else EntryReport.model_validate(saved)
+        return LastSession(date.fromisoformat(events[0].key), report)
+
     def equity(self) -> list[EquityPoint]:
         """Kapitał w chwilach decyzji bota, rozrzedzony do kilkuset punktów."""
         with self._open() as ledger:
@@ -163,4 +182,4 @@ def symbol_of(instrument_id: str) -> str:
     return instrument_id.rpartition(".")[0].replace("/", ".") or instrument_id
 
 
-__all__ = ["Alarm", "Decision", "EquityPoint", "History", "Trade", "symbol_of"]
+__all__ = ["Alarm", "Decision", "EquityPoint", "History", "LastSession", "Trade", "symbol_of"]

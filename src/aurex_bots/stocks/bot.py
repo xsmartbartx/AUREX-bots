@@ -12,6 +12,7 @@ w daną spółkę ``risk`` decyduje raz na sesję. Dlatego przerwany proces po p
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -40,7 +41,7 @@ from aurex_bots.integration.alpaca import (
     AlpacaSession,
     AlpacaTradingClient,
 )
-from aurex_bots.ledger import BotLedger, Ledger
+from aurex_bots.ledger import BotLedger, EntryReport, Ledger
 from aurex_bots.processing.stock_instrument import (
     VENUE,
     broker_symbol,
@@ -394,7 +395,8 @@ class StockBot:
         elif not waiting:
             self.host.on_proposals({}, ())
             body = {"data_until": panel.days[-1].isoformat(), "positions": sorted(lots)}
-            self.journal.record_session(day, body)
+            report = self._entry_report(decision, panel, session)
+            self.journal.record_session(day, body, entries=report)
 
     def _entries(
         self, decision: StockDecision, session: AlpacaSession
@@ -418,6 +420,44 @@ class StockBot:
                     rationale=entry.rationale,
                 )
         return ready, len(ready) < len(wanted)
+
+    def _entry_report(
+        self, decision: StockDecision, panel: StockPanel, session: AlpacaSession
+    ) -> EntryReport | None:
+        """Co się stało z każdym sygnałem tej sesji. Liczone z zapisów, więc także po restarcie."""
+        scan = decision.scan
+        if scan is None:
+            return None
+        decided = self.journal.entry_decisions(session.opens_at)
+        chosen = {stock_id(panel.symbols[e.column]) for e in decision.entries}
+        # Kupionej spółki strategia nie wymienia już jako sygnału, bo bot ją trzyma.
+        signals = {stock_id(panel.symbols[c]) for c in scan.signals} | decided.keys()
+        fates: Counter[str] = Counter()
+        for instrument_id in signals:
+            if instrument_id in decided:
+                fates[self._fate(decided[instrument_id])] += 1
+            elif instrument_id in chosen:
+                fates["not_tried"] += 1
+            elif scan.rising_market:  # przy zamkniętym filtrze strategia w ogóle nie wybiera
+                fates["no_room"] += 1
+        return EntryReport(
+            rising_market=scan.rising_market,
+            basket=scan.basket,
+            signals=len(signals),
+            blocked=self.host.kill_switch.is_bot_blocked(self._bot_id),
+            **fates,
+        )
+
+    def _fate(self, decision_id: str | None) -> str:
+        """Pole :class:`EntryReport`, do którego trafia sygnał po decyzji ``risk``."""
+        if decision_id is None:
+            return "over_limits"
+        order = self.book.entry_for(decision_id)
+        if order is None:
+            return "not_tried"  # program przerwał pracę między zgodą a zleceniem
+        if order.filled > 0:
+            return "bought"
+        return "refused" if order.status is OrderStatus.REJECTED else "unfilled"
 
     def _holdings(self, panel: StockPanel, lots: Mapping[str, Lot]) -> StockHoldings:
         """Stan po zamknięciu poprzedniej sesji, liczony tak samo jak w backteście."""

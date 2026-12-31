@@ -2,23 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections import Counter
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 
-from aurex_bots.processing.stock_panel import StockPanel
+from aurex_bots.processing.stock_panel import BoolArray, FloatArray, StockPanel
 from aurex_bots.strategies.stocks import (
     Breakout,
     BreakoutParams,
+    EntryScan,
     MomentumRotation,
     MomentumRotationParams,
     Pullback,
     PullbackParams,
+    StockEntry,
     StockHoldings,
     StockSignals,
     StockStrategy,
     StockUniverseRules,
+    _Base,
     liquid_universe,
 )
 from tests.unit.stock_panels import panel
@@ -260,6 +265,108 @@ def test_decisions_do_not_use_the_future(strategy: StockStrategy) -> None:
         assert cut.decide(row, holdings) == decision
         traded += len(decision.entries)
     assert traded > 0
+
+
+def _entries_without_scan(
+    base: _Base,
+    row: int,
+    holdings: StockHoldings,
+    exits: Mapping[int, str],
+    *,
+    candidates: BoolArray,
+    score: FloatArray,
+    rationale: str,
+) -> tuple[StockEntry, ...]:
+    """Wybór wejść z wersji sprzed ``EntryScan``, przepisany bez zmian."""
+    free = base.params.slots - (len(holdings.held) - len(exits))
+    if free <= 0 or not base.rising_market[row]:
+        return ()
+    with np.errstate(invalid="ignore"):
+        allowed = candidates & base.eligible[row] & np.isfinite(score) & (base.atr[row] > 0)
+    blocked = {c for c, n in holdings.stopped.items() if n <= base.params.cooldown_days}
+    allowed[[*holdings.held, *blocked]] = False
+    columns = np.flatnonzero(allowed)
+    best = columns[np.argsort(-score[columns], kind="stable")][:free]
+    return tuple(
+        StockEntry(
+            column=int(c),
+            stop_share=float(np.clip(base.params.stop_atr * base.atr[row, c], 0.01, 0.50)),
+            rationale=f"{rationale} {score[c]:.4g}",
+        )
+        for c in best
+    )
+
+
+@pytest.mark.parametrize(
+    "strategy", [momentum(), pullback(trend_days=15, entry_rsi=45), breakout()]
+)
+def test_counting_signals_does_not_change_the_decision(
+    strategy: StockStrategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked = Counter[str]()
+    decide = _Base.decision
+
+    def both(base: _Base, row: int, holdings: StockHoldings, exits: Any, **rest: Any) -> Any:
+        before = _entries_without_scan(base, row, holdings, exits, **rest)
+        decision = decide(base, row, holdings, exits, **rest)
+        assert (decision.exits, decision.entries) == (exits, before)
+        scan = decision.scan
+        assert scan is not None
+        assert {e.column for e in decision.entries} <= set(scan.signals)
+        full = scan.rising_market and len(before) < len(scan.signals)
+        checked.update(entered=bool(before), closed=not scan.rising_market, full=full)
+        return decision
+
+    monkeypatch.setattr(_Base, "decision", both)
+    random = np.random.default_rng(11)
+    closes = 100 * np.exp(np.cumsum(random.normal(0.002, 0.03, size=(200, 8)), axis=0))
+    prices = panel(
+        {f"S{i}": closes[:, i].tolist() for i in range(8)},
+        market=(100 * np.exp(np.cumsum(random.normal(0.0, 0.01, 200)))).tolist(),
+    )
+    rules = StockUniverseRules(size=6, min_price=1, turnover_days=5, min_history_days=10)
+    ready = strategy.prepare(prices, liquid_universe(prices, rules))
+    for row in range(strategy.warmup, 200):
+        columns = [int(c) for c in random.permutation(8)]
+        held, stopped = random.integers(0, 4), random.integers(0, 3)
+        ready.decide(
+            row,
+            StockHoldings(
+                held=dict.fromkeys(columns[:held], 2),
+                stopped={c: int(random.integers(0, 5)) for c in columns[held : held + stopped]},
+            ),
+        )
+    assert min(checked["entered"], checked["closed"], checked["full"]) > 5
+
+
+class TestScan:
+    # Dwa wybicia i jedna spółka bez sygnału.
+    PRICES: ClassVar = {
+        "WEAK": [100, 101, 100, 101, 100, 102],
+        "STRONG": [100, 101, 100, 101, 100, 110],
+        "FLAT": [100, 101, 100, 101, 100, 101],
+    }
+
+    def scan(self, holdings: StockHoldings, **options: Any) -> tuple[EntryScan | None, int]:
+        prices = panel(self.PRICES, **options)
+        decision = signals(breakout(slots=1), prices).decide(5, holdings)
+        return decision.scan, len(decision.entries)
+
+    def test_counts_signals_above_the_free_places(self) -> None:
+        assert self.scan(StockHoldings()) == (EntryScan(True, 3, (0, 1)), 1)
+        assert self.scan(StockHoldings(held={2: 3})) == (EntryScan(True, 3, (0, 1)), 0)
+
+    def test_counts_signals_also_in_a_falling_market(self) -> None:
+        falling = [100, 99, 98, 97, 96, 95]
+        assert self.scan(StockHoldings(), market=falling) == (EntryScan(False, 3, (0, 1)), 0)
+
+    def test_leaves_out_what_is_held_or_was_just_stopped(self) -> None:
+        scan, _ = self.scan(StockHoldings(held={1: 1}, stopped={0: 1}))
+        assert scan == EntryScan(True, 3, ())
+
+    def test_no_scan_when_the_strategy_does_not_look(self) -> None:
+        ready = signals(momentum(lookback_days=2, trend_days=2), TestMomentum.PRICES)
+        assert ready.decide(4, StockHoldings()).scan is None
 
 
 def test_warmup_covers_the_longest_window() -> None:

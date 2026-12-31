@@ -17,7 +17,7 @@ from aurex_bots.core.enums import Initiator
 from aurex_bots.ledger import EventKind
 from aurex_bots.processing.stock_panel import BoolArray, StockPanel
 from aurex_bots.stocks import CHANNEL_FILE, StockBot, StockBotPlan, StockData
-from aurex_bots.strategies.stocks import StockDecision, StockEntry, StockHoldings
+from aurex_bots.strategies.stocks import EntryScan, StockDecision, StockEntry, StockHoldings
 from aurex_bots.watchdog import Command, SqliteChannel
 from tests import factories as f
 from tests.unit.stock_panels import FIRST, panel
@@ -42,7 +42,10 @@ LIMITS = {
 
 
 class Script:
-    """Decyzje według dnia handlu: ``+AAA 0.1`` kupno ze stopem 10% niżej, ``-AAA`` sprzedaż."""
+    """Decyzje według dnia handlu: ``+AAA 0.1`` kupno ze stopem 10% niżej, ``-AAA`` sprzedaż.
+
+    ``?AAA`` to sygnał, dla którego w portfelu nie ma miejsca.
+    """
 
     name: ClassVar[str] = "script"
     version: ClassVar[str] = "0.1.0"
@@ -53,6 +56,8 @@ class Script:
         self.day = MONDAY
         self.symbols: tuple[str, ...] = ()
         self.seen: list[StockHoldings] = []
+        self.rising_market = True
+        self.scans = True
 
     def prepare(self, prices: StockPanel, eligible: BoolArray) -> Script:
         self.symbols = prices.symbols
@@ -60,15 +65,19 @@ class Script:
 
     def decide(self, row: int, holdings: StockHoldings) -> StockDecision:
         self.seen.append(holdings)
-        exits, entries = {}, []
+        exits, entries, found = {}, [], []
         for step in self.steps.get(self.day, ()):
             symbol, _, stop = step[1:].partition(" ")
             column = self.symbols.index(symbol)
-            if step.startswith("+") and column not in holdings.held:
-                entries.append(StockEntry(column, float(stop), "scenariusz"))
-            elif step.startswith("-") and column in holdings.held:
-                exits[column] = "scenariusz"
-        return StockDecision(exits, tuple(entries))
+            if step.startswith("-"):
+                if column in holdings.held:
+                    exits[column] = "scenariusz"
+            elif column not in holdings.held:
+                found.append(column)
+                if step.startswith("+") and self.rising_market:
+                    entries.append(StockEntry(column, float(stop), "scenariusz"))
+        scan = EntryScan(self.rising_market, len(self.symbols), tuple(found))
+        return StockDecision(exits, tuple(entries), scan if self.scans else None)
 
 
 class Rig:
@@ -166,6 +175,12 @@ class Rig:
 
     def sent(self, side: str) -> list[str]:
         return [o["symbol"] for o in self.alpaca.orders if o["side"] == side]
+
+    def report(self) -> dict[str, object] | None:
+        """Niezerowe pola zapisu o wejściach z ostatniej sesji."""
+        [*_, last] = self.bot.ledger.events(EventKind.SESSION)
+        found = last.body.get("entries")
+        return None if found is None else {k: v for k, v in found.items() if v}
 
     def alerts(self) -> list[str]:
         return [e.body["message"] for e in self.bot.ledger.events(EventKind.ALERT)]

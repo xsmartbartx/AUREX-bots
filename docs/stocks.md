@@ -127,6 +127,9 @@ dziennika. Restart strażnika przed zwolnieniem miejsca gubi wpisy, które trzym
 
 ### Powrót po blokadzie
 
+Blokadę można zdjąć dopiero po pierwszym uruchomieniu bota. Wcześniej konsola i `resume` odmawiają,
+a blokady zostają.
+
 Blokady są dwie: na koncie w Alpace i w dzienniku bota. `resume` zdejmuje tę drugą, także u
 strażnika, i nie uruchamia bota. Działa po `unlock`, przy zatrzymanym bocie i strażniku oraz po
 wpisaniu słowa w terminalu. Skrypt nie może odpowiedzieć za człowieka.

@@ -38,6 +38,7 @@ from aurex_bots.core import ConfigurationError, Initiator, KillSwitchLevel
 from aurex_bots.integration.alpaca import AlpacaTransportError
 from aurex_bots.stocks import (
     CHANNEL_FILE,
+    LEDGER_FILE,
     BotRelease,
     ProcessLock,
     StockWatchdog,
@@ -418,6 +419,38 @@ def test_release_brings_the_bot_back_after_a_kill(site: Site) -> None:
     site.run(2)
     assert site.view.state is RunState.RUNNING
     assert site.view.blocks == ()
+
+
+@pytest.mark.parametrize("killed", [True, False])
+def test_release_before_the_first_start_is_refused(site: Site, *, killed: bool) -> None:
+    assert SILENT in watch(site, 1000)  # blokada strażnika z czasu, gdy bot jeszcze nie działał
+    if killed:
+        assert site.ask(ControlAction.KILL).status is ResultStatus.DONE
+        watch(site, 5)
+    site.run(40)  # świeży stan dla panelu
+    blocks = [(b.level, b.trigger) for b in site.view.blocks]
+    assert blocks
+    suspended = site.rig.alpaca.suspended
+
+    answer = site.ask(ControlAction.RELEASE, signed=True)
+
+    assert answer.status is ResultStatus.REFUSED
+    assert "Najpierw użyj „Uruchom bota”" in answer.message
+    site.run(40)
+    assert [(b.level, b.trigger) for b in site.view.blocks] == blocks
+    assert site.rig.alpaca.suspended == suspended
+    # Odmowa niczego nie zapisuje w katalogu bota.
+    assert not (site.path / "stocks" / BOT / LEDGER_FILE).exists()
+
+    assert site.ask(ControlAction.START, signed=True).status is ResultStatus.DONE
+    assert any("pierwszy start" in b.trigger for b in site.view.blocks)
+    answer = site.ask(ControlAction.RELEASE, signed=True)
+    assert answer.status is ResultStatus.DONE, answer.message
+    text = watch_with_the_program(site, 120)
+    assert "bot działa" in text.splitlines()[-2]
+    assert "blokada" not in text.splitlines()[-2]
+    assert site.view.blocks == ()
+    assert not site.rig.alpaca.suspended
 
 
 def test_release_waits_for_a_position_to_disappear(site: Site) -> None:

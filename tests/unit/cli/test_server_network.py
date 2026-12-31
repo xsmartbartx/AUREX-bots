@@ -170,6 +170,6 @@ def test_kill_tries_its_own_container_first(
     assert [f"{m[1]} {m[2]}" for m in found if m] == tried
     assert result.returncode == expected
     assert ("żadna próba się nie udała" in result.stdout) == (expected == 1)
-    # Link do panelu Alpaki od razu po pierwszej nieudanej próbie, a nie po wszystkich.
-    before_second = result.stdout.partition("Wyłącznik, działający kontener bota:")[0]
-    assert ("https://app.alpaca.markets/paper/" in before_second) == ("kill" in fail)
+    # Link do panelu Alpaki przed pierwszą próbą, bo i ona może trwać półtorej minuty.
+    before_first = result.stdout.partition("Wyłącznik, nowy kontener:")[0]
+    assert "https://app.alpaca.markets/paper/" in before_first

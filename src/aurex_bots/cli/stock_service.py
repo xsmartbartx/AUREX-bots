@@ -396,6 +396,15 @@ class BotService:
             raise _Superseded(_NAMES[newer.action])
 
     def _lift(self, request: ControlRequest) -> None:
+        if not (self._directory / LEDGER_FILE).is_file():
+            # Dziennik zakłada bot przy pierwszym starcie. Odblokowanie samego konta nic by nie
+            # dało: strażnik pamięta swoją blokadę i zaraz założyłby ją znowu.
+            text = (
+                "Bot nie był jeszcze uruchomiony, blokada zostaje. Najpierw użyj „Uruchom bota”: "
+                "pierwszy start niczego nie kupi. Potem zdejmij blokadę."
+            )
+            self._desk.refuse(request, text)
+            return
         self._desk.accept(request, "Czekam, aż strażnik odda swój dziennik.")
         self._close_session("zdejmowanie blokady")
         self._open_at = self._ctx.monotonic()
@@ -403,31 +412,30 @@ class BotService:
         account = client.account()
         limit = effective_limits(self._config.risk, self._policy.limits).bot_max_drawdown_pct
         released = False
-        if (self._directory / LEDGER_FILE).is_file():
-            with self._hold_journals(request) as release:
-                blockade = release.blockade(account.equity, max_drawdown_pct=limit)
-                if blockade is not None:
-                    if blockade.flattens and (client.positions() or client.open_orders()):
-                        text = "Na koncie zostały pozycje albo zlecenia. Najpierw użyj wyłącznika."
-                        self._desk.refuse(request, text)
-                        return
-                    if blockade.after_drawdown and not _consents(request, blockade.drawdown_pct):
-                        self._desk.refuse(
-                            request,
-                            f"Kapitał jest o {blockade.drawdown_pct:.1f}% niższy niż szczyt. "
-                            "Zdjęcie blokady wymaga zgody na dokładnie taki spadek.",
-                        )
-                        return
-                    source = f"hasło w konsoli, {request.actor}"
-                    if (trigger := release.newer_block(request.issued_at)) is not None:
-                        raise _Superseded(trigger)
-                    self._yield_to_newer(request)
-                    release.release(
-                        blockade,
-                        reason=release_reason(blockade, source),
-                        decided_at=request.issued_at,
+        with self._hold_journals(request) as release:
+            blockade = release.blockade(account.equity, max_drawdown_pct=limit)
+            if blockade is not None:
+                if blockade.flattens and (client.positions() or client.open_orders()):
+                    text = "Na koncie zostały pozycje albo zlecenia. Najpierw użyj wyłącznika."
+                    self._desk.refuse(request, text)
+                    return
+                if blockade.after_drawdown and not _consents(request, blockade.drawdown_pct):
+                    self._desk.refuse(
+                        request,
+                        f"Kapitał jest o {blockade.drawdown_pct:.1f}% niższy niż szczyt. "
+                        "Zdjęcie blokady wymaga zgody na dokładnie taki spadek.",
                     )
-                    released = True
+                    return
+                source = f"hasło w konsoli, {request.actor}"
+                if (trigger := release.newer_block(request.issued_at)) is not None:
+                    raise _Superseded(trigger)
+                self._yield_to_newer(request)
+                release.release(
+                    blockade,
+                    reason=release_reason(blockade, source),
+                    decided_at=request.issued_at,
+                )
+                released = True
         # Konto na końcu: gdyby coś wcześniej zawiodło, Alpaca dalej odrzuca nowe zlecenia.
         self._yield_to_newer(request)
         if account.trade_suspended_by_user:

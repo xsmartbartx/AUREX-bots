@@ -13,7 +13,9 @@ import pytest
 from aurex_bots.core import ConfigurationError, Lifecycle
 from aurex_bots.integration.alpaca import DATA_URL, AlpacaHttp, AlpacaTradingClient
 from aurex_bots.ledger import EventKind
+from aurex_bots.stocks import CHANNEL_FILE
 from aurex_bots.strategies.stocks import StockHoldings
+from aurex_bots.watchdog import SqliteChannel
 from tests.unit.stocks.rig import MONDAY, TUESDAY, WEDNESDAY, Rig, order_flatten
 
 
@@ -186,6 +188,39 @@ def test_signal_that_waited_too_long_was_not_tried(make, spread: bool) -> None:
         rig.at(MONDAY, "09:35")
     rig.at(MONDAY, "12:00")
     assert rig.report() == {**LOOKED, "signals": 1, "not_tried": 1}
+
+
+@pytest.mark.parametrize("error", [ValueError, KeyError, RuntimeError])
+def test_broken_report_does_not_stop_the_bot(
+    make, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    def broken(_decision_id: str) -> None:
+        raise error("treść błędu")
+
+    rig = make()
+    monkeypatch.setattr(rig.bot.book, "entry_for", broken)
+    rig.at(MONDAY, "09:35")
+    assert rig.alpaca.positions == {"AAA": Decimal(45)}
+    rig.alpaca._cancel(rig.alpaca.orders[1])
+    assert rig.stops() == []
+
+    rig.at(MONDAY, "09:36")  # w tym kroku bot kończy sesję i liczy powód
+    assert rig.stops() == [(Decimal(45), Decimal("90.00"))]
+    rig.at(MONDAY, "09:37", "09:45", "12:00")
+    assert rig.report() is None
+    assert len(list(rig.bot.ledger.events(EventKind.SESSION))) == 1
+    [alert] = rig.alerts()
+    assert error.__name__ in alert
+    assert "treść błędu" not in alert
+    assert rig.sent("buy") == ["AAA"]
+    with SqliteChannel(rig.directory / CHANNEL_FILE) as channel:
+        pulse = channel.last_pulse("stocks-test")
+    assert pulse is not None
+    assert pulse.sent_at == rig.clock.now()
+
+    # Następna sesja idzie zwykłą drogą, także gdy raport dalej nie działa.
+    rig.at(TUESDAY, "09:35", "09:36")
+    assert rig.bot.journal.has_session(TUESDAY)
 
 
 def test_orders_are_the_same_with_and_without_the_report(tmp_path: Path) -> None:

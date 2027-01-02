@@ -9,6 +9,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from aurex_bots.core import Clock, Fill, OrderSide, PositionIntent, RiskDecision, RiskOutcome
 from aurex_bots.ledger import EntryReport, EventKind, Ledger, load_fills
 from aurex_bots.processing.pnl import PnlSummary
@@ -52,7 +54,7 @@ class Decision:
 @dataclass(frozen=True, slots=True)
 class LastSession:
     day: date
-    #: ``None``, gdy bot nie zapisał powodu, np. w starszej wersji.
+    #: ``None``, gdy zapisu nie ma albo pochodzi z innej wersji i nie da się go odczytać.
     report: EntryReport | None
 
 
@@ -141,8 +143,10 @@ class History:
             events = ledger.latest(EventKind.SESSION, bot_id=self._bot_id, limit=1)
         if not events:
             return None
-        saved = events[0].body.get("entries")
-        report = None if saved is None else EntryReport.model_validate(saved)
+        try:
+            report = EntryReport.model_validate(events[0].body.get("entries"))
+        except ValidationError:
+            report = None
         return LastSession(date.fromisoformat(events[0].key), report)
 
     def equity(self) -> list[EquityPoint]:

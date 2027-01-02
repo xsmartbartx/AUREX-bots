@@ -459,7 +459,7 @@ def looked(**counts: Any) -> EntryReport:
         (looked(signals=2, not_tried=2, blocked=True), "bo trzymała go blokada", 3),
         (looked(signals=9, no_room=5, over_limits=3, refused=1), "choć były sygnały", 5),
         (looked(signals=5, bought=4, unfilled=1), "Bot kupił akcje. Spółek: 4.", 4),
-        (None, "bot nie zapisał powodu", 0),
+        (None, "nie ma zapisanego powodu", 0),
     ],
 )
 def test_panel_says_why_the_bot_bought_nothing(
@@ -472,6 +472,26 @@ def test_panel_says_why_the_bot_bought_nothing(
     card = owner.get("/").partition("Zakupy w sesji 04.01.2027")[2].partition("</section>")[0]
     assert sentence in card
     assert card.count("<dt>") == rows
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        {**looked().model_dump(), "nowe_pole": 1},
+        {**looked().model_dump(), "basket": "dużo"},
+        {"basket": 200},
+        ["lista"],
+        "tekst",
+    ],
+)
+def test_unreadable_reason_does_not_hide_the_panel(owner: Browser, saved: object) -> None:
+    owner.publish_bot()
+    with Ledger(owner.path / "view" / BOT_LEDGER, owner.clock) as ledger:
+        BotLedger(ledger, BOT, owner.clock).record_session(date(2027, 1, 4), {"entries": saved})
+    page = owner.get("/")
+    assert "Zakupy w sesji 04.01.2027" in page
+    assert "nie ma zapisanego powodu" in page
+    assert "Ostatnie decyzje" in page
 
 
 def test_position_without_a_full_stop_stands_out(owner: Browser) -> None:

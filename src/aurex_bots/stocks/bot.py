@@ -395,8 +395,15 @@ class StockBot:
         elif not waiting:
             self.host.on_proposals({}, ())
             body = {"data_until": panel.days[-1].isoformat(), "positions": sorted(lots)}
-            report = self._entry_report(decision, panel, session)
+            report, problem = None, ""
+            try:
+                report = self._entry_report(decision, panel, session)
+            except Exception as exc:  # wyjaśnienie dla panelu nie może zatrzymać bota
+                problem = type(exc).__name__
             self.journal.record_session(day, body, entries=report)
+            if problem:
+                text = f"nie udało się policzyć powodu zakupów ({problem}), bot pracuje dalej"
+                self._alert("brak powodu zakupów", text)
 
     def _entries(
         self, decision: StockDecision, session: AlpacaSession

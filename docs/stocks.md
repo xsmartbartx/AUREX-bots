@@ -23,7 +23,8 @@ uv run aurex-bots stocks resume    # zdejmuje blokadę w dzienniku bota, gdy bot
 
 Wyłącznik zamyka całe konto, także pozycje otwarte ręcznie. Przy zamkniętej giełdzie zlecenia
 czekają na otwarcie; wtedy trzeba uruchomić go jeszcze raz po otwarciu, żeby potwierdzić wynik.
-**Sprawdzony tylko na atrapie Alpaki**, próba na koncie paper jest w planie poniżej.
+**Na koncie paper sprawdzony 31.12.2026, gdy było puste.** Zamykanie otwartych pozycji sprawdziliśmy
+tylko na atrapie Alpaki.
 
 ## Bot
 
@@ -33,7 +34,7 @@ uv run aurex-bots stocks run       # działa, aż go zatrzymasz (Ctrl+C)
 
 **Pierwszy start tylko pokazuje konto:** bot jest wstrzymany i nic nie kupi, dopóki nie zatrzymasz go
 i nie potwierdzisz zgody komendą `stocks resume`. Tak samo zachowa się, gdy straci swój dziennik.
-**Bot działał dotąd tylko na atrapie Alpaki, nigdy na koncie paper.**
+**Bot działa na koncie paper od 31.12.2026.** W pierwszej sesji nic nie kupił.
 
 ### Próba techniczna
 
@@ -345,7 +346,9 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
    0,5% na transakcję, bez dźwigni, najwyżej 10% kapitału w jednej spółce, 5% straty dziennie, 20%
    obsunięcia. Zatwierdzona przez właściciela 23.12.2026, a limity całego konta (6% i 25%) i progi
    strażnika 27.12.2026.
-4. Bot, panel i konsola: gotowe, sprawdzone na atrapie Alpaki.
-5. Wdrożenie na serwer po niezależnym przeglądzie i potwierdzeniu właściciela. Bot rusza wstrzymany.
-6. Próba wyłącznika na koncie paper, alarmy na telefon, a potem zdjęcie blokady przez właściciela.
-   To próba programu: sprawdzonej strategii nadal nie ma.
+4. Bot, panel i konsola: gotowe, na serwerze.
+5. Bot działa na koncie paper od 31.12.2026, blokadę zdjął właściciel. To próba programu:
+   sprawdzonej strategii nadal nie ma.
+6. Wyłącznik sprawdzony na koncie paper 31.12.2026, z konsoli i skryptem, ale na pustym koncie.
+   Zamykania otwartych pozycji na prawdziwym koncie paper jeszcze nie sprawdziliśmy.
+7. Zostały alarmy na telefon.

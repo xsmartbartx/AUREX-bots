@@ -74,6 +74,8 @@ Dane: dzienne zwroty 48 branż ważone kapitalizacją i dzienne czynniki rynku z
 - **Okres oceny: 1.07.1963–30.12.2016.** Połowy: do końca 1989 r. i od 1990 r.
 - **Import odcina wszystko po 30.12.2016**, zanim cokolwiek trafi do programu, logu albo na ekran, bo
   pliki zawierają też okres zamrożony.
+- Z pliku branż import bierze tylko pierwszą tabelę, ze zwrotami ważonymi kapitalizacją. Tabelę z równymi
+  wagami pomija. Znaczniki −99,99 i −999 to brak zwrotu, a nie strata.
 - Lata 1927–1963 liczy sam wariant bazowy, tylko informacyjnie.
 - **Kontrola danych przed wynikiem:** daty, braki i liczba kolumn, bez oglądania zwrotów.
 
@@ -91,6 +93,9 @@ Jak ze zwrotów powstają ceny i zlecenia:
 - **Sharpe obu stron liczy się ponad stopę wolną od ryzyka** z tej samej biblioteki. Od zwrotu konta
   odejmuję ją tylko za część, która była w pozycjach. Gotówka ma więc zerową nadwyżkę, tak jakby
   leżała w bonach skarbowych.
+- **Tak samo liczy się średni wynik w R:** od wyniku każdej transakcji odejmuję to, co jej bieżąca wartość
+  zarobiłaby przez ten czas w bonach. Bez tego samo trzymanie czegokolwiek dawałoby dodatnie R, bo bony
+  płaciły w tych latach średnio kilka procent rocznie.
 - **Limit 20% od szczytu nie zatrzymuje bota.** Przez pół wieku przekroczy go prawie każdy portfel
   akcji i dalszy ciąg nic by nie mówił o strategii. Raport poda największe obsunięcie i daty
   przekroczeń. Wyłączony jest też limit 50 000 USD na zlecenie, bo konto rośnie przez 53 lata. Obie
@@ -105,7 +110,7 @@ Jak ze zwrotów powstają ceny i zlecenia:
 | Sharpe wyższy niż rynek: cały okres | tak |
 | Sharpe wyższy niż rynek: lata 1963–1989 | tak |
 | Sharpe wyższy niż rynek: lata 1990–2016 | tak |
-| Średni wynik transakcji w R po kosztach, dolna granica 95% (losowanie całych miesięcy) | > 0 |
+| Średni wynik transakcji w R po kosztach i ponad bony, dolna granica 95% (losowanie całych miesięcy) | > 0 |
 
 **Gdy choć jedno nie przejdzie, badanie się kończy i etapu 2 nie liczymy.**
 
@@ -126,8 +131,9 @@ i wycofanych. Ich cen nie pobierałem.
 - **Luka:** wycofane fundusze XWEB (internet) i XLFS (usługi finansowe) według mojej wiedzy istniały, ale
   na liście Alpaki ich nie ma. Wynik może być przez to trochę za dobry albo za słaby.
 
-Danego dnia liczą się tylko fundusze z ceną od 5 USD i średnim obrotem od 1 mln USD z 63 sesji. KBE i
-KRE liczą się razem do limitu 10%, bo banki regionalne z KRE to większa część KBE.
+Kupić wolno tylko fundusz z ceną od 5 USD i średnim obrotem od 1 mln USD z 63 sesji. Próg dotyczy samych
+wejść: fundusz, który spadnie poniżej niego w trakcie trzymania, zostaje w portfelu do linii wyjścia
+albo stop-lossa. KBE i KRE liczą się razem do limitu 10%, bo banki regionalne z KRE to większa część KBE.
 
 Koszty: opłata 0,3 bps, połowa spreadu 5 bps, poślizg 5 bps plus wpływ zlecenia zależny od obrotu,
 dywidendy po 15% podatku, stop-loss z luką cenową i dodatkowymi 20 bps, wycofanie funduszu jak w
@@ -138,7 +144,7 @@ dywidendy po 15% podatku, stop-loss z luką cenową i dodatkowymi 20 bps, wycofa
 | Kryterium | Próg |
 | --- | --- |
 | Liczba transakcji | ≥ 200 |
-| Średni wynik transakcji w R po kosztach, dolna granica 95% | > 0 |
+| Średni wynik transakcji w R po kosztach, jak w poprzednim badaniu, dolna granica 95% | > 0 |
 | Zysk netto od 1.07.2021 | > 0 |
 | Sharpe wyższy niż przy trzymaniu SPY, liczony jak w poprzednim badaniu | tak |
 | Deflated Sharpe Ratio na połączonym szeregu obu etapów, przy 100 próbach | ≥ 0,95 |

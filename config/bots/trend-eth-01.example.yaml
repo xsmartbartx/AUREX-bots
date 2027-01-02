@@ -1,0 +1,20 @@
+# Drugi bot tej samej strategii: osobny instrument i osobne subkonto, więc strata jednego
+# nie zmniejsza wielkości pozycji drugiego (karta docs/strategies/time-series-momentum.md).
+bot_id: trend-eth-01
+strategy: time_series_momentum
+strategy_version: 0.1.0
+mode: L1
+lifecycle: draft
+venue: KRAKEN
+account: sub-trend-02
+instruments: [ETH/USD]
+risk:
+  risk_per_trade_pct: 0.25
+  daily_loss_limit_pct: 2.0
+  max_drawdown_pct: 10.0
+  max_effective_leverage: 2.0
+  max_orders_per_minute: 10
+signals:
+  sources: []
+  min_source_status: approved
+models: {}

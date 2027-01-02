@@ -1,0 +1,26 @@
+# Badanie strategii time_series_momentum 0.1.0.
+#
+# Odpowiada karcie docs/strategies/time-series-momentum.md, zapisanej przed pierwszym
+# backtestem. Zmiana dat, wariantów lub progów po obejrzeniu wyniku to nowe badanie: nowa
+# wersja strategii i nowe próby doliczane do Deflated Sharpe Ratio.
+strategy: time_series_momentum
+strategy_version: "0.1.0"
+card: docs/strategies/time-series-momentum.md
+capital: 10000               # USD na instrument; założenie, kwota pilota jest otwarta
+research: { start: 2017-01-01, end: 2025-12-21 }   # dzień `end` już nie należy do okresu
+frozen: { start: 2025-12-21, end: 2026-12-21 }     # backtest odmówi, gdy dostanie te dane
+base:
+  horizons_days: [30, 90, 180]
+  enter_votes: 3
+  exit_votes: 1
+  atr_days: 20
+  stop_atr: 3
+horizon_scales: [0.5, 1, 2]
+stop_atr: [2, 3, 4]
+cscv_blocks: 16
+bootstrap_samples: 10000
+bootstrap_seed: 20261221
+criteria:
+  min_dsr: 0.95
+  max_pbo: 0.25
+  min_trades: 200

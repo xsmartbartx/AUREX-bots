@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Błąd{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Nie udało się</h1>
+  <p class="notice critical" role="alert">{{ message or "Konsola nie obsłużyła tej prośby." }}</p>
+  <p><a href="/">Wróć do panelu</a></p>
+  <p>Wyłącznik działa też bez konsoli, z terminala serwera:</p>
+  <pre>{{ settings.kill_command }}</pre>
+</section>
+{% endblock %}

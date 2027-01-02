@@ -1,0 +1,77 @@
+# Badanie trendu na funduszach ETF z branż USA, w dwóch etapach.
+#
+# Odpowiada karcie docs/strategies/etf-study-2027-01.md, zapisanej przed pobraniem danych i przed
+# pierwszym backtestem. Zmiana dat, wariantów, koszyka, kosztów lub progów po obejrzeniu wyniku to
+# nowe badanie: nowa wersja strategii i kolejne próby.
+card: docs/strategies/etf-study-2027-01.md
+capital: 100000                # USD
+risk_per_trade_pct: 0.5
+frozen: { start: 2025-12-22, end: 2026-12-22 }     # nie pobieramy go i nie oglądamy
+earlier_trials: 91             # 64 z kryptowalut i 27 z akcji
+cscv_blocks: 16
+bootstrap_samples: 10000
+bootstrap_seed: 20270102
+# Które z nich obowiązują w którym etapie, mówi karta: PBO w etapie 1, liczba transakcji w etapie 2.
+criteria: { min_dsr: 0.95, max_pbo: 0.25, min_trades: 200 }
+strategies:
+  - name: etf_industry_trend
+    version: "0.1.0"
+    card: docs/strategies/etf-study-2027-01.md
+    # 2,8 = 2 × 1,4: mnożnik z publikacji razy poprawka za brak cen najwyższych i najniższych.
+    base: { slots: 20, entry_days: 20, exit_days: 40, keltner_multiple: 2.8 }
+    grid: { entry_days: [10, 20, 40], exit_days: [20, 40, 80] }
+
+# Etap 1: dzienne zwroty 48 branż z biblioteki Kennetha Frencha.
+stage1:
+  source: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
+  industries_file: 48_Industry_Portfolios_daily_CSV.zip
+  factors_file: F-F_Research_Data_Factors_daily_CSV.zip
+  history_start: 1926-07-01
+  background: { start: 1927-07-01, end: 1963-07-01 } # tylko informacyjnie, sam wariant bazowy
+  research: { start: 1963-07-01, end: 2016-12-31 }   # import odcina wszystko po 30.12.2016
+  second_half_from: 1990-01-01
+  market_symbol: RYNEK         # cały rynek akcji USA z tej samej biblioteki
+  fund_fee_pct: 0.35           # rocznie, odjęte od zwrotów branż; od rynku nie
+  # Limit obsunięcia nie zatrzymuje tu bota, a limit 50 000 USD na zlecenie nie blokuje konta,
+  # które przez 53 lata rośnie. Zmiana dotyczy tylko tej symulacji.
+  halt_on_drawdown: false
+  universe: { size: 48, min_price: 0.01, turnover_days: 1, min_history_days: 252 }
+  execution: &execution
+    entry_limit_pct: 1
+    stop_extra_bps: 20
+    stop_waits_session: true   # stop-loss też dopiero po następnym zamknięciu
+    dividend_tax_pct: 15
+    delisting:
+      after_sessions: 5
+      haircut_pct: 1
+      failure_drop_pct: 50
+      failure_window: 63
+      failure_haircut_pct: 95
+  costs:
+    half_spread_bps: 5
+    slippage: { base_bps: 10, impact_bps: 0 }
+    latency_ms: 0
+    source: "Obrotu branż nie ma w danych: 10 bps to poślizg z etapu 2 przy zleceniu za 1% dziennego obrotu"
+
+# Etap 2: prawdziwe fundusze z Alpaki. Liczony tylko wtedy, gdy etap 1 spełni wszystkie kryteria.
+stage2:
+  history_start: 2016-01-01    # sam rozbieg wskaźników
+  research: { start: 2017-02-01, end: 2025-12-22 }   # ostatnia sesja to 19.12.2025
+  second_half_from: 2021-07-01
+  market_symbol: SPY
+  halt_on_drawdown: true
+  # Wybrane 2.01.2027 po samych nazwach z listy Alpaki z 24.12.2026, przed pobraniem cen.
+  symbols:
+    [XLB, XLC, XLE, XLF, XLI, XLK, XLP, XLRE, XLU, XLV, XLY,
+     KBE, KCE, KIE, KRE, XAR, XBI, XES, XHB, XHE, XHS, XME, XOP, XPH, XRT, XSD, XSW, XTH, XTL, XTN]
+  counted_together: { banks: [KBE, KRE] }            # razem do limitu 10%, jak dwie klasy akcji
+  min_turnover: 1000000        # USD, średnia z turnover_days sesji
+  universe: { size: 30, min_price: 5, turnover_days: 63, min_history_days: 252 }
+  execution:
+    <<: *execution
+    stop_waits_session: false
+  costs:
+    half_spread_bps: 5
+    slippage: { base_bps: 5, impact_bps: 50 }
+    latency_ms: 0
+    source: "Założenia z 2.01.2027; poślizg jak w badaniu stocks-2026-12"

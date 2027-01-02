@@ -1,0 +1,85 @@
+# Badanie trendu na wielu rynkach: akcje, obligacje, złoto i surowce, w dwóch etapach.
+#
+# Odpowiada karcie docs/strategies/markets-study-2027-01.md, zapisanej przed pobraniem danych i
+# przed pierwszym backtestem. Zmiana dat, wariantów, koszyka, kosztów lub progów po obejrzeniu
+# wyniku to nowe badanie: nowa wersja strategii i kolejne próby.
+card: docs/strategies/markets-study-2027-01.md
+capital: 100000                # USD
+risk_per_trade_pct: 0.5
+frozen: { start: 2025-12-22, end: 2026-12-22 }     # nie pobieramy go i nie oglądamy
+earlier_trials: 100            # 64 z kryptowalut, 27 z akcji i 9 z branż
+cscv_blocks: 16
+bootstrap_samples: 10000
+bootstrap_seed: 20270103
+# Które z nich obowiązują w którym etapie, mówi karta: PBO w etapie 1, liczba transakcji w etapie 2.
+criteria: { min_dsr: 0.95, max_pbo: 0.25, min_trades: 200 }
+strategies:
+  - name: multi_market_trend
+    version: "0.1.0"
+    card: docs/strategies/markets-study-2027-01.md
+    # Te same liczby co w etf_industry_trend 0.1.0, przeniesione bez zmian.
+    base: { slots: 20, entry_days: 20, exit_days: 40, keltner_multiple: 2.8 }
+    grid: { entry_days: [10, 20, 40], exit_days: [20, 40, 80] }
+
+# Etap 1: długa historia z bezpłatnych źródeł. Import odcina wszystko po 30.12.2016.
+stage1:
+  history_start: 1979-10-01
+  research: { start: 1981-01-01, end: 2016-12-31 }
+  second_half_from: 1999-01-01
+  market_symbol: RYNEK         # cały rynek akcji USA, bez opłat i kosztów
+  factors_file: F-F_Research_Data_Factors_daily_CSV.zip   # sesje giełdy w USA i stopa wolna od ryzyka
+  # `fund` to fundusz z etapu 2, a `fee_pct` jego dzisiejsza opłata roczna, odjęta od zwrotów.
+  markets:
+    - { name: USA,      fund: SPY, group: akcje,     fee_pct: 0.0945, kind: us_stocks }
+    - { name: EUROPA,   fund: VGK, group: akcje,     fee_pct: 0.06, kind: regional_stocks, file: Europe_3_Factors_Daily_CSV.zip }
+    - { name: JAPONIA,  fund: EWJ, group: akcje,     fee_pct: 0.49, kind: regional_stocks, file: Japan_3_Factors_Daily_CSV.zip }
+    - { name: PACYFIK,  fund: EPP, group: akcje,     fee_pct: 0.47, kind: regional_stocks, file: Asia_Pacific_ex_Japan_3_Factors_Daily_CSV.zip }
+    - { name: OBLIG-4,  fund: IEI, group: obligacje, fee_pct: 0.15, kind: zero_coupon, file: feds200628.csv, years: 4 }
+    - { name: OBLIG-7,  fund: IEF, group: obligacje, fee_pct: 0.15, kind: zero_coupon, file: feds200628.csv, years: 7 }
+    - { name: OBLIG-15, fund: TLT, group: obligacje, fee_pct: 0.15, kind: zero_coupon, file: feds200628.csv, years: 15 }
+    - { name: ZLOTO,    fund: GLD, group: złoto,     fee_pct: 0.40, kind: gold, file: XUDLGPD.csv }
+    - { name: ROPA,     fund: USO, group: surowce,   fee_pct: 0.86, kind: futures, file: PET_PRI_FUT_S1_D.xls, series: [RCLC1, RCLC2], expiry: crude_oil }
+    - { name: GAZ,      fund: UNG, group: surowce,   fee_pct: 1.17, kind: futures, file: NG_PRI_FUT_S1_D.xls, series: [RNGC1, RNGC2], expiry: natural_gas }
+  # Sam koszyk bez reguły: po tyle na rynek, wyrównywane co miesiąc.
+  hold_weight_pct: 10
+  # Limit obsunięcia nie zatrzymuje tu bota, a limit 50 000 USD na zlecenie nie zmniejsza pozycji.
+  # Zmiana dotyczy tylko tej symulacji.
+  halt_on_drawdown: false
+  universe: { size: 10, min_price: 0.01, turnover_days: 1, min_history_days: 252 }
+  execution: &execution
+    entry_limit_pct: 1
+    stop_extra_bps: 20
+    stop_waits_session: true   # stop-loss też dopiero po następnym zamknięciu
+    dividend_tax_pct: 15
+    delisting:
+      after_sessions: 5
+      haircut_pct: 1
+      failure_drop_pct: 50
+      failure_window: 63
+      failure_haircut_pct: 95
+  costs:
+    half_spread_bps: 5
+    slippage: { base_bps: 5, impact_bps: 0 }
+    latency_ms: 0
+    source: "Założenia z 2.01.2027: spread jak w badaniu etf-2027-01, poślizg bez wpływu zlecenia, bo jest małe wobec obrotu"
+
+# Etap 2: prawdziwe fundusze z Alpaki. Liczony tylko wtedy, gdy etap 1 spełni wszystkie kryteria.
+stage2:
+  history_start: 2016-01-01    # sam rozbieg wskaźników
+  research: { start: 2017-02-01, end: 2025-12-22 }   # ostatnia sesja to 19.12.2025
+  second_half_from: 2021-07-01
+  market_symbol: SPY           # próg do pobicia; ten sam fundusz jest też w koszyku
+  halt_on_drawdown: true
+  symbols: [SPY, VGK, EWJ, EPP, IEI, IEF, TLT, GLD, USO, UNG]
+  counted_together: {}
+  min_turnover: 1000000        # USD, średnia z turnover_days sesji
+  hold_weight_pct: 10
+  universe: { size: 10, min_price: 5, turnover_days: 63, min_history_days: 252 }
+  execution:
+    <<: *execution
+    stop_waits_session: false
+  costs:
+    half_spread_bps: 5
+    slippage: { base_bps: 5, impact_bps: 50 }
+    latency_ms: 0
+    source: "Założenia z 2.01.2027; jak w badaniu etf-2027-01"

@@ -1,0 +1,32 @@
+# Cennik Kraken Pro, rynek spot, para krypto do waluty (np. BTC/USD, ETH/USD).
+#
+# Kraken przestał podawać opłaty w publicznym API: od 8.09.2026 pola `fees` i `fees_maker`
+# w AssetPairs są zawsze puste (https://docs.kraken.com/exchange/changelog). Cennik trzeba
+# więc sprawdzać na stronie i aktualizować tutaj razem z datą `checked_on`. Stawki dla
+# konkretnego konta da dopiero prywatny endpoint TradeVolume (krok 16, wymaga klucza).
+#
+# Nie obejmuje: par stablecoin/FX, USDG, USDe, xStocks (osobne cenniki) ani progów według
+# aktywów na koncie i zniżki 0,02 pp. na wybranych parach (pominięte, bo tylko obniżają koszt).
+#
+# Stawki jako ułamek: 0.0080 = 0,80%.
+source: "https://www.kraken.com/pro/fees"
+checked_on: 2026-12-21
+volume_currency: USD
+tiers:
+  - { min_volume: 0,         maker_rate: 0.0040, taker_rate: 0.0080 }
+  - { min_volume: 2500,      maker_rate: 0.0030, taker_rate: 0.0060 }
+  - { min_volume: 10000,     maker_rate: 0.0022, taker_rate: 0.0038 }
+  - { min_volume: 25000,     maker_rate: 0.0020, taker_rate: 0.0035 }
+  - { min_volume: 50000,     maker_rate: 0.0015, taker_rate: 0.0030 }
+  - { min_volume: 100000,    maker_rate: 0.0012, taker_rate: 0.0025 }
+  - { min_volume: 250000,    maker_rate: 0.0010, taker_rate: 0.0022 }
+  - { min_volume: 500000,    maker_rate: 0.0008, taker_rate: 0.0020 }
+  - { min_volume: 1000000,   maker_rate: 0.0006, taker_rate: 0.0018 }
+  - { min_volume: 2500000,   maker_rate: 0.0004, taker_rate: 0.0015 }
+  - { min_volume: 5000000,   maker_rate: 0.0002, taker_rate: 0.0012 }
+  - { min_volume: 10000000,  maker_rate: 0,      taker_rate: 0.0010 }
+  - { min_volume: 50000000,  maker_rate: 0,      taker_rate: 0.0009 }
+  - { min_volume: 100000000, maker_rate: 0,      taker_rate: 0.0008 }
+  - { min_volume: 250000000, maker_rate: 0,      taker_rate: 0.0007 }
+  - { min_volume: 400000000, maker_rate: 0,      taker_rate: 0.0006 }
+  - { min_volume: 500000000, maker_rate: 0,      taker_rate: 0.0005 }

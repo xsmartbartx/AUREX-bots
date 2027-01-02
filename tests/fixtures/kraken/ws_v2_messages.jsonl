@@ -1,0 +1,8 @@
+{"channel": "status", "type": "update", "data": [{"version": "2.0.10", "system": "online", "api_version": "v2", "connection_id": 123456789}]}
+{"method": "subscribe", "result": {"channel": "ticker", "event_trigger": "bbo", "snapshot": true, "symbol": "BTC/USD"}, "success": true, "time_in": "2026-12-21T12:00:00.000000Z", "time_out": "2026-12-21T12:00:00.000100Z", "req_id": 1}
+{"method": "subscribe", "error": "Currency pair not supported", "success": false, "symbol": "FOO/BAR", "time_in": "2026-12-21T12:00:00.000000Z", "time_out": "2026-12-21T12:00:00.000100Z"}
+{"channel": "heartbeat"}
+{"channel": "ticker", "type": "snapshot", "data": [{"symbol": "BTC/USD", "bid": 100510.0, "bid_qty": 2.5, "ask": 100510.1, "ask_qty": 1.25, "last": 100510.0, "volume": 2100.5, "vwap": 100300.2, "low": 99500.0, "high": 101200.0, "change": 510.0, "change_pct": 0.51, "timestamp": "2026-12-21T12:00:00.123456789Z"}]}
+{"channel": "ohlc", "type": "update", "timestamp": "2026-12-21T12:00:30.000000000Z", "data": [{"symbol": "BTC/USD", "open": 100500.0, "high": 100520.0, "low": 100490.0, "close": 100510.0, "trades": 12, "volume": 0.75, "vwap": 100505.0, "interval_begin": "2026-12-21T12:00:00.000000000Z", "interval": 1, "timestamp": "2026-12-21T12:00:30.000000Z"}]}
+{"channel": "trade", "type": "update", "data": [{"symbol": "BTC/USD", "side": "buy", "price": 100510.1, "qty": 0.01, "ord_type": "market", "trade_id": 80000010, "timestamp": "2026-12-21T12:00:31.000001Z"}]}
+{"channel": "book", "type": "update", "data": []}

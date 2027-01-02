@@ -1,0 +1,27 @@
+# Bot na akcje z USA na serwerze (docs/stocks.md). Tylko konto paper w Alpace.
+#
+# To próba techniczna, a nie strategia, która przeszła bramkę B2. Startuje wstrzymany: handel zaczyna
+# się dopiero wtedy, gdy właściciel zdejmie blokadę hasłem w konsoli.
+bot_id: stocks-paper-01
+strategy: stock_breakout      # wariant bazowy z karty: szczyt ze 126 sesji, stop 4 ATR
+strategy_version: 0.1.0
+mode: L2
+lifecycle: paper
+technical_trial:
+  decided_on: 2026-12-24
+  reason: >-
+    Decyzja właściciela: po wdrożeniu i próbie wyłącznika bot handluje na paper strategią breakout,
+    żeby sprawdzić program. Zysku się nie spodziewa. Strategia nie przeszła bramki B2.
+venue: ALPACA
+account: paper
+instruments: [SPY]            # nieużywane: listę spółek bot układa sam przed każdą sesją
+risk:                         # limity zatwierdzone przez właściciela 23.12.2026
+  risk_per_trade_pct: 0.5
+  daily_loss_limit_pct: 5.0
+  max_drawdown_pct: 20.0
+  max_effective_leverage: 1.0
+  max_orders_per_minute: 10
+signals:
+  sources: []
+  min_source_status: approved
+models: {}

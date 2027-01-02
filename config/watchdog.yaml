@@ -1,0 +1,13 @@
+# Progi strażnika (docs/watchdog.md). Wartości startowe do zatwierdzenia przez właściciela.
+# Limity strat są luźniejsze niż w config/risk-policy.yaml, bo strażnik ma wkroczyć dopiero
+# wtedy, gdy limity bota nie zadziałały.
+pulse_timeout_seconds: 60      # cisza -> konto wstrzymane
+takeover_seconds: 900          # cisza przy otwartej pozycji -> strażnik zamyka pozycję
+unprotected_seconds: 120       # pozycja bez pełnego stop-lossa -> zamknięcie
+compliance_seconds: 90         # tyle ma żywy bot na zamknięcie, zanim zrobi to strażnik
+close_retry_seconds: 30        # ponowienie niewykonanego zamknięcia
+max_quote_age_seconds: 30      # starszych cen strażnik nie używa do liczenia strat
+max_rejections_in_row: 5       # odrzucenia zleceń jedno po drugim -> konto wstrzymane
+max_exposure_pct: 50.0         # wartość pozycji / kapitał -> konto wstrzymane
+max_daily_loss_pct: 4.0        # polityka: 3%
+max_drawdown_pct: 17.0         # polityka: 15%

@@ -1,0 +1,224 @@
+# Bot na akcje, strażnik, konsola i program badań na serwerze aarch64. Opis: docs/stocks.md.
+#
+# Tylko konto paper. Na zewnątrz kontenera wychodzi jeden port, konsoli, i tylko na 127.0.0.1.
+# Kto ma do czego dostęp:
+#
+#                     klucze  skrót hasła  klucz publ.  data  view    inbox   console  lab    sieć
+#   bot, watchdog     odczyt  -            odczyt       zapis zapis   odczyt  -        -      tylko egress
+#   egress            -       -            -            -     -       -       -        -      4 nazwy, port 443
+#   console           -       odczyt       -            -     odczyt  zapis   zapis    odczyt bez wyjścia
+#   lab               -       -            -            -     -       odczyt  -        zapis  brak
+#   kill, setup       jednorazowo, na polecenie właściciela, prosto do internetu
+#
+# Bot i strażnik są w sieci bez bramy, więc nie mają drogi do serwera ani do internetu. Łączą się
+# przez pośrednika egress, który przepuszcza tylko nazwy z listy. Wyłącznik kill go nie potrzebuje.
+#
+# Kluczy, hasła i danych kanałów alarmów nie ma w obrazie ani w zmiennych. Właściciel wpisuje je przez
+# setup.sh. Alarmy są osobne: bot czyta tylko alerts-bot, a strażnik tylko alerts-watchdog. Gdy katalog
+# jest pusty, program działa bez alarmów.
+name: aurex-bots
+
+x-program: &program
+  image: aurex-bots:local
+  pull_policy: never
+  platform: linux/arm64
+  init: true
+  restart: unless-stopped
+  # Zatrzymanie czeka na koniec kroku. Zabicie w trakcie też jest bezpieczne: po starcie bot
+  # uzgadnia zlecenia z Alpaką.
+  stop_grace_period: 2m
+  user: "10001:10001"
+  read_only: true
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 64
+  cpus: 0.25
+  mem_limit: 256m
+  memswap_limit: 256m
+  # Gdy serwerowi zabraknie pamięci, system zamyka najpierw te programy, a nie platformę.
+  oom_score_adj: 500
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+# httpx czyta tę zmienną sam, więc obejmuje Alpakę i alarmy.
+x-through-egress: &through-egress
+  HTTPS_PROXY: http://proxy:8080
+
+services:
+  bot:
+    <<: *program
+    depends_on: [egress]
+    environment: *through-egress
+    command:
+      - stocks
+      - service
+      - --secrets=/run/aurex/alpaca
+      - --requests=/var/lib/aurex/inbox
+      - --view=/var/lib/aurex/view
+      - --control-key=/run/aurex/control
+      - --alerts=/run/aurex/alerts
+      - --alerts-optional
+    cpus: 0.5
+    # Zapas na pełną listę spółek z Alpaki: przy 12 tys. bot dotknął 512 MB (docs/stocks.md).
+    mem_limit: 768m
+    memswap_limit: 768m
+    networks: [egress]
+    volumes:
+      - data:/app/data
+      - view:/var/lib/aurex/view
+      - inbox:/var/lib/aurex/inbox:ro
+      - ./secrets/alpaca:/run/aurex/alpaca:ro
+      - ./secrets/control:/run/aurex/control:ro
+      - ./secrets/alerts-bot:/run/aurex/alerts:ro
+
+  watchdog:
+    <<: *program
+    depends_on: [egress]
+    environment: *through-egress
+    command:
+      - stocks
+      - watchdog
+      - --secrets=/run/aurex/alpaca
+      - --requests=/var/lib/aurex/inbox
+      - --view=/var/lib/aurex/view
+      - --control-key=/run/aurex/control
+      - --alerts=/run/aurex/alerts
+      - --alerts-optional
+    networks: [egress]
+    volumes:
+      - data:/app/data
+      - view:/var/lib/aurex/view
+      - inbox:/var/lib/aurex/inbox:ro
+      - ./secrets/alpaca:/run/aurex/alpaca:ro
+      - ./secrets/control:/run/aurex/control:ro
+      - ./secrets/alerts-watchdog:/run/aurex/alerts:ro
+
+  # Jedyna droga bota i strażnika na zewnątrz. Nie ma kluczy ani wolumenów, a treści nie widzi.
+  egress:
+    <<: *program
+    entrypoint: [python, -m, aurex_bots.platform.egress]
+    command:
+      # Ta nazwa jest tylko w sieci egress, więc od strony internetu nic nie nasłuchuje.
+      - --host=proxy
+      - --port=8080
+      - --allow=paper-api.alpaca.markets
+      - --allow=data.alpaca.markets
+      - --allow=api.telegram.org
+      - --allow=api.pushover.net
+    stop_grace_period: 10s
+    mem_limit: 64m
+    memswap_limit: 64m
+    networks:
+      alpaca:
+      egress:
+        aliases: [proxy]
+
+  console:
+    <<: *program
+    command:
+      - console
+      - run
+      - --host=0.0.0.0
+      - --url=http://127.0.0.1:8090
+      - --login=/run/aurex/login
+      - --home=/var/lib/aurex/console
+      - --requests=/var/lib/aurex/inbox
+      - --view=/var/lib/aurex/view
+      - --lab=/var/lib/aurex/lab
+      - --kill-command=/opt/aurex-bots/kill.sh
+      - --password-command=/opt/aurex-bots/setup.sh password
+    stop_grace_period: 10s
+    networks: [console]
+    ports: ["127.0.0.1:8090:8090"]
+    volumes:
+      - view:/var/lib/aurex/view:ro
+      - inbox:/var/lib/aurex/inbox
+      - console:/var/lib/aurex/console
+      - lab:/var/lib/aurex/lab:ro
+      - ./secrets/login:/run/aurex/login:ro
+
+  lab:
+    <<: *program
+    command:
+      - stocks
+      - lab
+      - --requests=/var/lib/aurex/inbox
+      - --lab=/var/lib/aurex/lab
+      - --history=/var/lib/aurex/history/history.duckdb
+      - --memory-mb=2048
+    stop_grace_period: 30s
+    cpus: 1
+    # Badanie oddaje procesor każdemu innemu programowi, który go potrzebuje.
+    cpu_shares: 64
+    mem_limit: 2048m
+    memswap_limit: 2048m
+    oom_score_adj: 1000
+    network_mode: none
+    volumes:
+      - lab:/var/lib/aurex/lab
+      - inbox:/var/lib/aurex/inbox:ro
+      - ./history:/var/lib/aurex/history:ro
+
+  # Jednorazowo, przez kill.sh: wyłącznik, który nie zależy od bota, strażnika ani pośrednika.
+  kill:
+    <<: *program
+    profiles: [setup]
+    restart: "no"
+    networks: [alpaca]
+    volumes:
+      - data:/app/data
+      - ./secrets/alpaca:/run/aurex/alpaca:ro
+
+  # Jednorazowo, przez setup.sh: klucze, hasło i dane kanałów alarmów wpisuje właściciel.
+  setup:
+    <<: *program
+    profiles: [setup]
+    restart: "no"
+    networks: [alpaca]
+    volumes:
+      - ./secrets/alpaca:/run/aurex/alpaca
+      - ./secrets/login:/run/aurex/login
+      - ./secrets/control:/run/aurex/control
+      - ./secrets/alerts-bot:/run/aurex/alerts-bot
+      - ./secrets/alerts-watchdog:/run/aurex/alerts-watchdog
+
+  # Jednorazowo, przez backup.sh: kopia dzienników na wyjście, bez kluczy i bez sieci.
+  backup:
+    <<: *program
+    profiles: [setup]
+    restart: "no"
+    network_mode: none
+    entrypoint: [tar, --create, --gzip, --file=-, --directory=/copy, .]
+    command: []
+    volumes:
+      - data:/copy/data:ro
+      - console:/copy/console:ro
+      - lab:/copy/lab:ro
+
+networks:
+  # Wyjście do internetu: pośrednik oraz jednorazowe kill i setup.
+  alpaca:
+  # Bot, strażnik i pośrednik. Samo internal zostawia drogę do serwera przez bramę sieci, a z
+  # isolated bramy nie ma.
+  egress:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  console:
+    # Bez tłumaczenia adresów odpowiedzi z internetu nie wracają, więc konsola nic nie wyśle.
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+
+volumes:
+  data:
+  view:
+  console:
+  lab:
+  # Skrzynka próśb w pamięci, wspólna dla kontenerów: zapełniona nie zajmie dysku serwera.
+  inbox:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=2m,nr_inodes=1000,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec

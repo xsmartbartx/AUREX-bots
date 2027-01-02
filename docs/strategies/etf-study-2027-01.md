@@ -201,3 +201,38 @@ wyżej liczy się właśnie tak. Ta zmiana może próg tylko podnieść.
   ([zastrzeżenie](basket-study-2026-12.md#kryteria)). Progu to nie zmienia.
 
 Strategia, która nie przejdzie tego badania, nie trafi do bota. Bot na koncie paper działa bez zmian.
+
+## Wynik badania (2.01.2027)
+
+**Etap 1 nie przeszedł: spełnił pięć z sześciu kryteriów, a potrzebne były wszystkie.** Od 1990 r.
+strategia miała Sharpe niższy niż rynek. Zgodnie z kartą badanie się kończy: etapu 2 nie liczymy, okres
+zamrożony zostaje nieotwarty, a strategia nie trafia do bota. Pełny raport:
+[`results/etf-2027-01-stage1.md`](results/etf-2027-01-stage1.md).
+
+| Wariant bazowy | Wynik | Próg | |
+| --- | ---: | ---: | --- |
+| Deflated Sharpe Ratio przy 100 próbach | 0,98 | ≥ 0,95 | ✓ |
+| PBO | 0,21 | < 0,25 | ✓ |
+| Sharpe, cały okres | 0,64 | > 0,40 (rynek) | ✓ |
+| Sharpe, 1963–1989 | 0,90 | > 0,33 (rynek) | ✓ |
+| Sharpe, 1990–2016 | **0,43** | > 0,45 (rynek) | ✗ |
+| Średni wynik w R ponad bony, dolna granica 95% | 0,19 | > 0 | ✓ |
+
+Ponad bony strategia dała średnio 6,8% rocznie, a rynek 5,1%. Jej największe obsunięcie to 36%, rynku 59%.
+
+Wnioski:
+
+1. **Przewaga pochodzi sprzed 1990 r.** Później Sharpe spadł z 0,90 do 0,43, a rynku wzrósł z 0,33 do
+   0,45. Podobny spadek na nowszych danych opisywała krytyka, którą karta podaje wyżej.
+2. **Zabrakło 0,02, czyli mniej, niż wynosi niepewność pomiaru.** Na 27 latach błąd Sharpe to ok. 0,2. Wynik
+   nie dowodzi więc, że strategia jest gorsza od rynku. Nie pokazuje jednak, że jest lepsza, a o to
+   pytało kryterium.
+3. **Od 1990 r. pomagała tylko w złej dekadzie.** W latach 2000–2009, z dwoma krachami, miała Sharpe 0,36,
+   a rynek −0,03. W latach 90. i 2010–2016 rynek miał Sharpe około dwa razy wyższy od niej.
+4. **Prawdziwego bota zatrzymałby limit 20% od szczytu**, pierwszy raz 27.06.1974. Konto przekroczyło go
+   dwa razy, drugi raz 17.09.2008.
+5. Warianty z wejściem po 40 sesjach miały wyższy Sharpe (0,68–0,74) niż bazowy. Nie wybieram ich po
+   obejrzeniu wyniku, bo właśnie przed tym miała chronić karta.
+
+Limitów, wariantów, kosztów ani progów po tym wyniku nie zmieniam. Każda kolejna próba to nowa karta
+i następne próby doliczane do 100.

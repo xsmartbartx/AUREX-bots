@@ -326,6 +326,10 @@ SPY ([wynik](strategies/stock-study-2026-12.md#wynik-badania-24122026)). Reguły
 w karcie badania, zapisanej **przed** pobraniem danych i przed
 pierwszym wynikiem ([metodologia](validation-methodology.md)).
 
+Drugie badanie, `etf_industry_trend` (trend na branżach), też nie przeszło: na danych od 1963 r. strategia
+była lepsza od rynku, ale tylko do 1990 r. ([wynik](strategies/etf-study-2027-01.md#wynik-badania-2012027)).
+Bot jej nie zna.
+
 ## Backtester
 
 `src/aurex_bots/quant_lab/stocks.py` prowadzi bota sesja po sesji tą samą drogą co na koncie paper:
@@ -341,7 +345,8 @@ dziś po cenie otwarcia. Symulator dolicza to, czego Alpaca paper nie liczy:
 
 1. Historia od 2016 r. w DuckDB (`stocks history`): pobrana, 7966 symboli. Przegląd
    nazw i kontrola znanych splitów i dywidend zrobione przed pierwszym wynikiem.
-2. Badanie komendą `stocks backtest`: zrobione 24.12.2026, żadna strategia nie przeszła.
+2. Badanie komendą `stocks backtest`: zrobione 24.12.2026, żadna strategia nie przeszła. Trend na branżach
+   (`stocks industries-backtest`) zrobiony 2.01.2027, też nie przeszedł.
 3. Osobna polityka ryzyka dla akcji ([`config/risk-policy-stocks.yaml`](../config/risk-policy-stocks.yaml)):
    0,5% na transakcję, bez dźwigni, najwyżej 10% kapitału w jednej spółce, 5% straty dziennie, 20%
    obsunięcia. Zatwierdzona przez właściciela 23.12.2026, a limity całego konta (6% i 25%) i progi

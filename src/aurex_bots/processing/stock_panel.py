@@ -137,6 +137,31 @@ def previous_extreme(values: FloatArray, window: int, *, highest: bool) -> Float
     return result
 
 
+def rolling_extreme(values: FloatArray, window: int, *, highest: bool) -> FloatArray:
+    """Najwyższa albo najniższa wartość z ``window`` ostatnich sesji razem z bieżącą."""
+    result = np.full_like(values, np.nan)
+    if len(values) >= window:
+        view = sliding_window_view(values, window, axis=0)
+        result[window - 1 :] = view.max(axis=-1) if highest else view.min(axis=-1)
+    return result
+
+
+def exponential_mean(values: FloatArray, window: int) -> FloatArray:
+    """Średnia wykładnicza z wagą ``2 / (window + 1)``, od pierwszej znanej wartości.
+
+    Sesja bez handlu nie zmienia średniej, a sama ma ``NaN``.
+    """
+    weight = 2 / (window + 1)
+    result = np.full_like(values, np.nan)
+    mean = np.full(values.shape[1:], np.nan)
+    for row, now in enumerate(values):
+        known = ~np.isnan(now)
+        started = np.where(np.isnan(mean), now, mean + weight * (now - mean))
+        mean = np.where(known, started, mean)
+        result[row] = np.where(known, mean, np.nan)
+    return result
+
+
 def shifted(values: FloatArray, sessions: int) -> FloatArray:
     """Wartości sprzed ``sessions`` sesji."""
     result = np.full_like(values, np.nan)
@@ -176,8 +201,10 @@ __all__ = [
     "StockPanel",
     "atr_share",
     "column_index",
+    "exponential_mean",
     "previous_extreme",
     "relative_strength",
+    "rolling_extreme",
     "rolling_mean",
     "shifted",
 ]

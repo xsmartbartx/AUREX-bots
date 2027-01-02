@@ -105,6 +105,19 @@ def test_earlier_trials_make_the_deflated_sharpe_stricter() -> None:
     assert m.deflated_sharpe(trials[3], trials, earlier_trials=9) < alone
 
 
+def test_similar_trials_do_not_lower_the_hurdle() -> None:
+    returns = np.random.default_rng(7).normal(0.0006, 0.01, 2000)
+    alike = [returns, returns * 1.01]
+    loose = m.deflated_sharpe(returns, alike, earlier_trials=98)
+    strict = m.deflated_sharpe(returns, alike, earlier_trials=98, min_variance=1 / 1999)
+    assert strict < loose - 0.2
+    # Próby bardziej rozrzucone niż przypadek mają próg z własnego rozrzutu.
+    spread = [returns, -returns]
+    assert m.deflated_sharpe(returns, spread, min_variance=1e-9) == m.deflated_sharpe(
+        returns, spread
+    )
+
+
 def test_cluster_bootstrap_sees_dependence_inside_a_month() -> None:
     # Te same 40 wyników: raz jako niezależne, raz jako 4 miesiące po 10 jednakowych.
     clusters = [[1.0] * 10, [-1.0] * 10, [2.0] * 10, [0.0] * 10]

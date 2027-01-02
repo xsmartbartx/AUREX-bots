@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import itertools
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, ClassVar, NamedTuple, Protocol, Self
@@ -202,12 +202,18 @@ class Benchmark:
     equity: tuple[float, ...]
 
 
-def _by_entry_month[R: BacktestOutcome](variant: StudyVariant[R]) -> list[list[float]]:
+def month_interval(
+    settings: StudySettings, results: Iterable[tuple[datetime, float]]
+) -> tuple[float, float] | None:
+    """Przedział ufności średniej z losowania całych miesięcy wejścia w transakcje."""
     months: defaultdict[tuple[int, int], list[float]] = defaultdict(list)
-    for item in variant.result.trades:
-        opened = item.trade.opened_at
-        months[opened.year, opened.month].append(float(item.trade.r_multiple))
-    return list(months.values())
+    for opened, value in results:
+        months[opened.year, opened.month].append(value)
+    if len(months) < 2:
+        return None
+    return bootstrap_cluster_mean_interval(
+        list(months.values()), samples=settings.bootstrap_samples, seed=settings.bootstrap_seed
+    )
 
 
 def _assess[R: BacktestOutcome](
@@ -220,13 +226,8 @@ def _assess[R: BacktestOutcome](
     base = next(v for v in variants if v.label == plan.label(plan.base_params()))
     dsr = deflated_sharpe(base.returns, all_returns, earlier_trials=settings.earlier_trials)
     pbo = overfitting_probability([v.returns for v in variants], blocks=settings.cscv_blocks)
-    months = _by_entry_month(base)
-    interval = (
-        bootstrap_cluster_mean_interval(
-            months, samples=settings.bootstrap_samples, seed=settings.bootstrap_seed
-        )
-        if len(months) > 1
-        else None
+    interval = month_interval(
+        settings, ((t.trade.opened_at, float(t.trade.r_multiple)) for t in base.result.trades)
     )
     boundary = datetime.combine(settings.second_half_from, datetime.min.time(), tzinfo=UTC)
     # Stan na północ: na giełdzie akcji to zamknięcie ostatniej sesji pierwszej połowy.
@@ -269,6 +270,17 @@ def _assess[R: BacktestOutcome](
     )
 
 
+def check_variants[R: BacktestOutcome](
+    plans: Iterable[StrategyPlan], results: Mapping[str, Sequence[StudyVariant[R]]]
+) -> None:
+    """Odmawia oceny, gdy wyniki to nie wszystkie zgłoszone warianty we właściwej kolejności."""
+    for plan in plans:
+        expected = [plan.label(p) for p in plan.variants()]
+        if [v.label for v in results.get(plan.name, ())] != expected:
+            msg = f"{plan.name}: wyniki nie odpowiadają zgłoszonym wariantom"
+            raise ConfigurationError(msg)
+
+
 def assess_all[R: BacktestOutcome](
     settings: StudySettings,
     results: Mapping[str, Sequence[StudyVariant[R]]],
@@ -279,11 +291,7 @@ def assess_all[R: BacktestOutcome](
 
     ``hurdle`` to punkt odniesienia, który strategia musi pobić, np. trzymanie indeksu.
     """
-    for plan in settings.strategies:
-        expected = [plan.label(p) for p in plan.variants()]
-        if [v.label for v in results.get(plan.name, ())] != expected:
-            msg = f"{plan.name}: wyniki nie odpowiadają zgłoszonym wariantom"
-            raise ConfigurationError(msg)
+    check_variants(settings.strategies, results)
     everything = [v.returns for plan in settings.strategies for v in results[plan.name]]
     studies = tuple(
         _assess(settings, plan, results[plan.name], everything, hurdle)
@@ -302,4 +310,6 @@ __all__ = [
     "StudyVariant",
     "TradeRecord",
     "assess_all",
+    "check_variants",
+    "month_interval",
 ]

@@ -102,6 +102,7 @@ def simulate(
     policy: RiskPolicy | None = None,
     first: int = 1,
     costs: CostModel = COSTS,
+    rules: StockExecution = RULES,
     **risk: Any,
 ) -> StockResult:
     limits = {"daily_loss_limit_pct": 5, "max_drawdown_pct": 20, "max_effective_leverage": 1}
@@ -117,7 +118,7 @@ def simulate(
             risk={"risk_per_trade_pct": "0.5", "max_orders_per_minute": 10, **limits, **risk},
         ),
         policy=policy or stock_policy(),
-        rules=RULES,
+        rules=rules,
         capital=CAPITAL,
         trade_from=prices.days[first],
         trade_until=date(2030, 1, 1),
@@ -219,6 +220,31 @@ class TestStop:
 
         assert item.trade.exit_kind == "stop"
         assert item.trade.opened_at.date() == item.trade.closed_at.date()  # type: ignore[union-attr]
+
+    def test_waiting_stop_sells_in_the_next_session(self) -> None:
+        waiting = RULES.model_copy(update={"stop_waits_session": True})
+        prices = panel({"AAA": [100, 100, 85, None, 95, 95]})
+        steps = {0: ["+AAA 0.1"]}
+
+        [item] = run(prices, steps, rules=waiting).trades
+
+        # Przebity przy 85, bez handlu dzień później, sprzedany przy 95, choć to już nad stopem.
+        assert item.trade.exit_kind == "stop"
+        assert item.trade.exit_price == 95 * Decimal("0.99")
+        assert item.trade.closed_at == session_time(prices.days[4], OPEN)
+        [now] = run(prices, steps).trades
+        assert now.trade.exit_price == 85 * Decimal("0.99")
+
+    def test_price_back_above_the_stop_does_not_cancel_the_sale(self) -> None:
+        waiting = RULES.model_copy(update={"stop_waits_session": True})
+        prices = panel({"AAA": [100, 100, 85, 120, 130]})
+
+        result = run(prices, {0: ["+AAA 0.1"], 2: ["-AAA"]}, rules=waiting)
+
+        # Sygnał wyjścia z tej samej sesji nie sprzedaje drugi raz.
+        [item] = result.trades
+        assert item.trade.exit_price == 120 * Decimal("0.99")
+        assert result.open_trades == ()
 
     def test_strategy_hears_about_the_stop_and_the_holding_time(self) -> None:
         prices = panel({"AAA": [100, 100, (95, 96, 88, 95), 95, 95], "BBB": [50] * 5})

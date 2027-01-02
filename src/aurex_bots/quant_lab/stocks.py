@@ -84,6 +84,9 @@ class StockExecution(DomainModel):
     entry_limit_pct: NonNegativeAmount
     #: Dodatkowy poślizg stop-lossa ponad zwykły.
     stop_extra_bps: NonNegativeAmount
+    #: Dla danych z samym zamknięciem: stop-loss przebity dziś wykonuje się w następnej sesji.
+    #: Inaczej sprzedawałby po tej samej cenie, która go uruchomiła.
+    stop_waits_session: bool = False
     #: Podatek u źródła od dywidend.
     dividend_tax_pct: NonNegativeAmount = Field(le=100)
     delisting: DelistingRules
@@ -129,6 +132,8 @@ class _Position:
     quantity: Decimal
     opened_row: int
     traded_row: int
+    #: Stop-loss przebity w poprzedniej sesji czeka na sprzedaż.
+    stop_waiting: bool = False
     #: Gotówka za ułamek akcji, który został po splicie.
     from_fractions: Decimal = ZERO
 
@@ -219,7 +224,9 @@ class SimulatedStocks:
             if panel.dividend[row, column] != 0:
                 self._pay_dividend(instrument_id, position, _exact(panel.dividend[row, column]))
             self._prices[instrument_id] = opening
-            if opening <= position.stop:
+            if position.stop_waiting or (
+                opening <= position.stop and not self._rules.stop_waits_session
+            ):
                 self._stop(position, opening)
 
     def play_session(self) -> None:
@@ -229,9 +236,11 @@ class SimulatedStocks:
             low = self._price(self._panel.low[self._row, column])
             if low is None:
                 continue
-            if low <= position.stop:
+            crossed = low <= position.stop
+            if crossed and not self._rules.stop_waits_session:
                 self._stop(position, position.stop)
             else:
+                position.stop_waiting = crossed
                 self._prices[instrument_id] = _exact(self._panel.close[self._row, column])
 
     def holdings(self) -> StockHoldings:

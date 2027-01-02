@@ -73,19 +73,24 @@ def probabilistic_sharpe(
 
 
 def deflated_sharpe(
-    returns: FloatArray, trial_returns: Sequence[FloatArray], *, earlier_trials: int = 0
+    returns: FloatArray,
+    trial_returns: Sequence[FloatArray],
+    *,
+    earlier_trials: int = 0,
+    min_variance: float = 0.0,
 ) -> float:
     """Deflated Sharpe Ratio (Bailey, López de Prado 2014).
 
     ``trial_returns`` to zwroty wszystkich prób, także ocenianej. ``earlier_trials`` to próby z
     poprzednich badań: podnoszą liczbę szans na przypadkowy sukces, a rozrzut wyników bierzemy
-    z prób obecnych.
+    z prób obecnych. Bardzo podobne próby mają mały rozrzut, który zaniża próg; ``min_variance``
+    to najmniejsza dopuszczalna wariancja, np. ``1 / (T - 1)`` z samego przypadku.
     """
     deviation = float(np.std(returns))
     if deviation == 0:
         return 0.0
     centred = (returns - np.mean(returns)) / deviation
-    variance = float(np.var([sharpe(r) for r in trial_returns], ddof=1))
+    variance = max(min_variance, float(np.var([sharpe(r) for r in trial_returns], ddof=1)))
     return probabilistic_sharpe(
         sharpe(returns),
         expected_max_sharpe(len(trial_returns) + earlier_trials, variance),

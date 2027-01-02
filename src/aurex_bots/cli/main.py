@@ -762,6 +762,18 @@ def _cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
     return cmd_stocks_backtest(args, ctx)
 
 
+def _cmd_industries(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.etf_study import cmd_industries  # noqa: PLC0415 - ładuje się długo
+
+    return cmd_industries(args, ctx)
+
+
+def _cmd_industries_backtest(args: argparse.Namespace, ctx: Context) -> int:
+    from aurex_bots.cli.etf_study import cmd_industries_backtest  # noqa: PLC0415 - jak wyżej
+
+    return cmd_industries_backtest(args, ctx)
+
+
 def _cmd_stocks_lab(args: argparse.Namespace, ctx: Context) -> int:
     from aurex_bots.cli.stock_lab import cmd_stocks_lab  # noqa: PLC0415 - ładuje się długo
 
@@ -863,6 +875,7 @@ def _add_stock_study(commands: Any) -> argparse.ArgumentParser:
     _add_study_run(run)
     run.add_argument("--earlier-trials", type=int, default=0, help="próby spoza tego badania")
     run.set_defaults(func=_cmd_stocks_backtest, policy=Path("config/risk-policy-stocks.yaml"))
+    _add_industries(commands)
     lab = commands.add_parser("lab", help="badania na prośbę z konsoli, jedno naraz")
     lab.set_defaults(func=_cmd_stocks_lab)
     lab.add_argument("--requests", type=Path, required=True, help="prośby z konsoli")
@@ -879,6 +892,23 @@ def _add_stock_study(commands: Any) -> argparse.ArgumentParser:
         command.add_argument("--study", type=Path, default=DEFAULT_STOCKS_STUDY)
         command.add_argument("--history", type=Path, default=Path("data/stocks/history.duckdb"))
     return history
+
+
+def _add_industries(commands: Any) -> None:
+    """Etap 1 badania na funduszach ETF: długa historia branż z pobranych ręcznie plików."""
+    check = commands.add_parser("industries", help="kontrola danych o branżach, bez zwrotów")
+    check.set_defaults(func=_cmd_industries)
+    run = commands.add_parser("industries-backtest", help="trend na branżach od 1963 r.")
+    run.add_argument("--policy", type=Path, default=Path("config/risk-policy-stocks.yaml"))
+    run.add_argument("--fees", type=Path, default=Path("config/fees/alpaca-stocks.yaml"))
+    run.add_argument("--jobs", type=int, default=1, help="ile wariantów liczyć naraz")
+    run.add_argument("--out", type=Path, default=Path("reports/etf-stage1.md"))
+    run.set_defaults(func=_cmd_industries_backtest)
+    for command in (check, run):
+        command.add_argument("--study", type=Path, default=Path("config/research/etf-2027-01.yaml"))
+        command.add_argument(
+            "--data", type=Path, default=Path("data/french"), help="katalog z dwoma plikami zip"
+        )
 
 
 def _cmd_console(name: str) -> Callable[[argparse.Namespace, Context], int]:

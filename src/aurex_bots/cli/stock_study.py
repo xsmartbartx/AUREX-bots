@@ -36,7 +36,7 @@ def _run_shared(task: tuple[int, int]) -> StockVariant:
     return run_variant(config, market, policy, plan, plan.variants()[task[1]])
 
 
-def _run_all(
+def run_all(
     config: StockStudyConfig, market: StockMarket, policy: RiskPolicy, *, jobs: int, ctx: Context
 ) -> dict[str, list[StockVariant]]:
     global _shared  # noqa: PLW0603 - jedyna droga przekazania danych bez kopiowania
@@ -78,7 +78,7 @@ def cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
         ctx.echo(line)
     market = stock_market(config, panel, load_fee_schedule(args.fees))
     ctx.echo(f"Spółek: {len(panel.symbols)}, sesji: {len(panel.days)}")
-    study = conclude(config, market, _run_all(config, market, policy, jobs=args.jobs, ctx=ctx))
+    study = conclude(config, market, run_all(config, market, policy, jobs=args.jobs, ctx=ctx))
     for item in study.strategies:
         ctx.echo(f"{item.plan.name}: {'przechodzi' if item.passed else 'nie przechodzi'}")
         for check in item.checks:
@@ -102,4 +102,4 @@ def cmd_stocks_backtest(args: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
-__all__ = ["cmd_stocks_backtest"]
+__all__ = ["cmd_stocks_backtest", "run_all"]
